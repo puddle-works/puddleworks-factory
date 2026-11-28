@@ -77,37 +77,35 @@ repo you run from (a key it leaves out keeps its default). An argument to
 | `template`   | `puddle-works/puddle-template`  | Template repo each app repo is made from                      |
 | `secrets`    | `SWAMP_API_KEY`, `SWAMP_SIGNIN_TOKEN` | Org Actions secrets granted to a new repo; `[]` grants none |
 | `collective` | `@puddleworks`                  | Collective the apps are published under (`typeScope`)         |
-| `worktrees`  | `orca`                          | `orca` or `git`; `git` is used anyway when `orca` is not installed |
 | `engine`     | `steps`                         | `steps` follows the steps below; `stagecraft` drives a Stagecraft work item (see Driving Stagecraft) |
 
 ```bash
 O='{}'   # the arguments given to /factory-build, e.g. O='{"org":"acme"}'
 D='{"org":"puddle-works","template":"puddle-works/puddle-template",
     "secrets":["SWAMP_API_KEY","SWAMP_SIGNIN_TOKEN"],"collective":"@puddleworks",
-    "worktrees":"orca","engine":"steps"}'
+    "engine":"steps"}'
 F='{}'; if [ -f factory-build.json ]; then F=$(cat factory-build.json); fi
 S=$(jq -es --argjson a "$O" 'select(length == 2) |
     (.[1] | objects) as $o | .[0] * $o * $a |
     def ok($re): type == "string" and test($re);
     select((.org | ok("^[A-Za-z0-9][A-Za-z0-9-]*$")) and
       (.template | ok("^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+$")) and
-      (.collective | ok("^@[a-z0-9-]+$")) and (.worktrees | IN("orca", "git")) and
+      (.collective | ok("^@[a-z0-9-]+$")) and
       (.engine | IN("steps", "stagecraft")) and
       (.secrets | type == "array" and all(ok("^[A-Za-z_][A-Za-z0-9_]*$"))))' \
   <(echo "$D") <(printf %s "$F")) || {
   W="the arguments (O=)"; [ -f factory-build.json ] && W="factory-build.json or the arguments (O=)"
-  echo "$W must be one JSON object, with org a GitHub owner, template owner/repo, collective @name, worktrees orca or git, engine steps or stagecraft, and secrets a list of secret names: fix whichever is wrong" >&2; exit 1; }
+  echo "$W must be one JSON object, with org a GitHub owner, template owner/repo, collective @name, engine steps or stagecraft, and secrets a list of secret names: fix whichever is wrong" >&2; exit 1; }
 [ -f factory-build.json ] || echo "no factory-build.json here: using the defaults" >&2
 ORG=$(jq -r .org <<<"$S"); TEMPLATE=$(jq -r .template <<<"$S")
 SECRETS=$(jq -r '.secrets | join(" ")' <<<"$S"); COLLECTIVE=$(jq -r .collective <<<"$S")
-WT=$(jq -r .worktrees <<<"$S"); command -v orca >/dev/null || WT=git
 ENGINE=$(jq -r .engine <<<"$S")
 ```
 
 Shell variables don't last between Bash calls, so run this block again, from
 the swamp repo root (not an app worktree, where it falls back to the defaults),
 at the start of every Bash call that uses `$ORG`, `$TEMPLATE`, `$SECRETS`,
-`$COLLECTIVE`, `$WT` or `$ENGINE`, with the user's `/factory-build` arguments in the first
+`$COLLECTIVE` or `$ENGINE`, with the user's `/factory-build` arguments in the first
 line every time. If it stops, show the user its message and wait for the file or
 the arguments to be fixed. Don't carry on with the defaults.
 
@@ -162,8 +160,7 @@ Below:
   must list `@puddleworks/recipes`.
 - `NAME` is the app name, `SPEC` is the app spec to build from, `REPO` is the
   app repo's https URL (`https://github.com/ORG/NAME`), and `W` is the worktree
-  step 4 makes for the build (with Orca,
-  `~/orca/workspaces/NAME/draft-NAME`; with git, `NAME-draft` beside `APP`).
+  step 4 makes for the build, `NAME-draft` beside `APP`.
 - The contracts are in `docs/contracts/` in the puddleworks-factory repo.
 
 **When the spec came from Capture**, take Capture's own commands from the
@@ -423,33 +420,18 @@ Expect `<digits>+<login>@users.noreply.github.com`. If `git -C APP log`
 says `does not have any commits yet`, GitHub is still copying the template:
 wait a few seconds, delete `APP` and clone again.
 
-With `WT=git`, make the branch with a plain `git worktree add`, beside the checkout, and use
-its path as `W`; on a re-draft, `git -C APP worktree list --porcelain` shows the
-worktree on `draft/NAME`. Skip the Orca commands below.
+Make the branch with a plain `git worktree add`, beside the checkout, and use
+its path as `W`:
 
 ```bash
 git -C APP fetch origin --quiet
 git -C APP worktree add ../NAME-draft -b draft/NAME origin/main
 ```
 
-With `WT=orca`, add the checkout to Orca as a project, so the user can open the
-build from Orca (repeating it gives back the same id), and make the branch in a
-new Orca worktree:
-
-```bash
-ORCA_ID=$(orca repo add --path APP --json | jq -r .result.repo.id)
-git -C APP fetch origin --quiet
-orca worktree create --repo id:$ORCA_ID --name draft-NAME --branch draft/NAME \
-  --base-branch origin/main --no-parent --setup skip --activate --json \
-  | jq -r '.result.worktree.path'
-```
-
-The path it prints is `W`. Always pass `--no-parent`, or Orca links the build
-to a parent worktree picked from where it was run. If the branch already exists,
-this is a re-draft: find its worktree with
-`orca worktree list --repo id:$ORCA_ID --json | jq -r '.result.worktrees[] | select(.branch == "refs/heads/draft/NAME") | .path'`
-and reuse it as `W`, skip the clean-up below, and pass `overwrite=true` in
-step 5 only if the user agrees to replace the files.
+If the branch already exists, this is a re-draft: `git -C APP worktree list
+--porcelain` shows the worktree on `draft/NAME`. Reuse it as `W`, skip the
+clean-up below, and pass `overwrite=true` in step 5 only if the user agrees to
+replace the files.
 
 On a new branch, remove the template's placeholders so the draft replaces them,
 and give the repo its own swamp `repoId`:
