@@ -1895,7 +1895,7 @@ async function carriedReview(
  */
 export const model = {
   type: "@puddleworks/puddleworks-factory/draft",
-  version: "2026.11.23.1",
+  version: "2026.11.28.1",
   upgrades: [
     {
       toVersion: "2026.10.16.2",
@@ -2150,6 +2150,16 @@ export const model = {
         "any command in the input was passed on. An app whose " +
         "tests command readiness now refuses must write it as plain deno test " +
         "flags in ci.yml. No data migration required.",
+      upgradeAttributes: (old: Record<string, unknown>) => old,
+    },
+    {
+      toVersion: "2026.11.28.1",
+      description:
+        "The factory-build skill no longer uses Orca: step 4 always makes " +
+        "the draft/NAME branch with a plain git worktree beside the " +
+        "checkout, and the worktrees setting is gone (a factory-build.json " +
+        "that still sets it is read as before). No change to the model. No " +
+        "data migration required.",
       upgradeAttributes: (old: Record<string, unknown>) => old,
     },
   ],
