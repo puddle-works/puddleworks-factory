@@ -1,5 +1,98 @@
 # puddleworks-factory
 
+## In plain words
+
+This section describes the `main` branch, at version 2026.11.23.1, which is the
+version published on the swamp registry (24 November 2026). The rest of this
+README is the full reference.
+
+### What it is for
+
+Someone asks for a small tool: "tell me which notes need a follow-up", say. Once
+the request is agreed, Factory turns it into a working swamp extension,
+published on the swamp registry, with as little hand work as possible and
+without cutting corners on quality or safety.
+
+Factory is one of three separate Puddleworks apps. One app agrees what is
+wanted, Factory builds it, and a third puts it in front of people. They share no
+code. They pass files to each other in agreed formats (the contracts below), so
+each one can be used or replaced on its own.
+
+### Who does what
+
+- **An AI coding agent does the building.** It follows the `factory-build`
+  skill, which ships in this package, step by step.
+- **Factory's methods do the checking and the record keeping.** Each one checks
+  what it needs before it acts, and refuses if something is wrong: a spec that
+  changed after it was approved, a write outside the app's own repo, a review
+  that is out of date, a missing test.
+- **You make the decisions.** The agent stops and asks you at fixed points:
+  whether to reuse an existing extension instead of building one, whether the
+  spec is right, whether to create the app's repo, public or private, whether to
+  allow a third review round, and finally whether to publish. The skill never
+  publishes without your yes and never merges a pull request for you. Factory's
+  checks bind its own methods, not everything the agent can do, so run the agent
+  with its tools limited to the app's checkout (see
+  [From an app spec](#from-an-app-spec)).
+
+### What a build looks like
+
+1. Factory first checks whether an extension that already exists does the job.
+   If one does, it writes a small "recipe" for it instead of a new app, or
+   builds nothing at all.
+2. Otherwise it fills in a starter spec from the agreed request, and you confirm
+   the name, inputs, output and settings.
+3. It makes the app its own GitHub repo, writes a first draft that passes its
+   own tests, and the agent then builds the real behaviour test-first.
+4. The checks must all pass: format, tests, contracts, guardrails and a quality
+   score of 100%. Every build is checked as if it will be public, so no email
+   address, secret, home folder path or private network address can end up in
+   the repo.
+5. Factory recommends public or private, and you choose.
+6. A fresh agent that did not build it reviews it against the spec, in at most
+   two rounds unless you allow more.
+7. A readiness check gives you a one-screen summary. You approve publishing
+   against it, and Factory records where the build went and what was published.
+
+The whole run is meant to take about an hour.
+
+### How to use it
+
+- **The usual way:** in Claude Code, inside a swamp repo with this package
+  installed, run `/factory-build` with the path or URL of an agreed outcome
+  spec. The agent walks you through the steps above. See [Use](#use) for setting
+  up and for the settings you can change.
+- **By hand:** run the Factory workflows yourself, one at a time, starting from
+  an app spec you wrote. [From an app spec](#from-an-app-spec) shows each
+  command.
+- **To see where things stand:** run the read-only viewer page described in
+  [See what the Factory has done](#see-what-the-factory-has-done). It lists
+  every app by stage and marks the ones waiting on you.
+
+The skill's `engine` setting picks what keeps the steps in order. `steps`, the
+default, is the skill's own list of steps. `stagecraft` hands that job to the
+`@swamp/stagecraft` extension, which also counts review rounds and records every
+approval.
+
+### Where it stands
+
+- The next milestone is a timed build run with `engine` at `stagecraft` on
+  2026.11.23.1, and finishing
+  [#147](https://github.com/puddle-works/puddleworks-factory/issues/147), the
+  last gaps in how readiness reads the test permissions in an app's CI file.
+- Other known gaps are tracked in the open
+  [issues](https://github.com/puddle-works/puddleworks-factory/issues). Many
+  were found by the reviews of a release, which was then published with them
+  recorded, as Mark chose each time.
+- [Pull request #163](https://github.com/puddle-works/puddleworks-factory/pull/163),
+  still open, would stop using Orca (the worktree manager Puddleworks builds in)
+  and always use a plain git worktree. Until it is merged, the settings below
+  still include `worktrees`.
+- The decisions behind Factory's design are recorded as ADRs in
+  [`docs/adr/`](https://github.com/puddle-works/puddleworks-factory/tree/main/docs/adr).
+
+## What goes in and what comes out
+
 Builds, tests and validates a swamp extension from a spec. The spec can be a
 file, an https URL or inline JSON, and anyone can write one.
 
