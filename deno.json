@@ -4,7 +4,14 @@
     "preact-render-to-string": "npm:preact-render-to-string@6.8.2"
   },
   "fmt": {
-    "exclude": ["CLAUDE.md", "AGENTS.md", ".beads/", ".claude/", ".swamp/", "vaults/"]
+    "exclude": [
+      "CLAUDE.md",
+      "AGENTS.md",
+      ".beads/",
+      ".claude/",
+      ".swamp/",
+      "vaults/"
+    ]
   },
   "test": {
     "exclude": [".swamp/", "vaults/"]
