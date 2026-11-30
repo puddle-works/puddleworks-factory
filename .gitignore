@@ -22,3 +22,6 @@
 # Vault config — auto-generated, machine-specific (base_dir is an absolute path).
 # Encrypted vault data lives under .swamp/ which is already ignored above.
 vaults/
+
+# Beads lock file
+.beads.gate.lock
