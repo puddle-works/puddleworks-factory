@@ -62,17 +62,26 @@ the app's repo, and the build plan reads them there.
 | `specification.version`       | Which agreed version this is; a positive whole number                                                                            |
 | `specification.changeSummary` | Optional. Why this version differs from the one before, as the revision said; missing on version 1 and on older exports          |
 | `specification`               | `problemStatement`, `desiredOutcome`, `scope.in`, `scope.out`, `constraints`, `assumptions`, `acceptanceCriteria` (`id`, `text`) |
+| `specification.kind`          | Optional. `recipe` (a chat recipe) or `app`; none means `recipe`, as on every spec agreed before kinds                           |
 | `specification.recipe`        | Optional. `examples` (`phrase`, `answer`), `pieces`, `whenEmpty`, `candidateExtensions`                                          |
 | `agreement`                   | `agreedBy` (`name`, `email`), `agreedAt`, and `specHash`, which is not empty                                                     |
 | `participants`                | `name`, `email` and `role` of everyone involved                                                                                  |
 | `openQuestions`               | `question`, `askedBy`, `askedAt`; empty when nothing is open                                                                     |
 | `exportedAt`                  | When the file was exported                                                                                                       |
 
-`request.requestedPhrase` and `specification.recipe` are optional. Factory does
-not read the requested phrase. It uses the recipe to draft the app's own recipe
-and to check each example phrase reaches the app, but not its
-`candidateExtensions`. All the other fields are required. A spec with another
-`format`, including an app spec, is refused by name.
+`request.requestedPhrase`, `specification.kind` and `specification.recipe` are
+optional. Factory does not read the requested phrase. It uses the recipe to
+draft the app's own recipe and to check each example phrase reaches the app, but
+not its `candidateExtensions`. An `app` spec may have no recipe, and then the
+app gets none. All the other fields are required. A spec with another `format`,
+including an app spec, is refused by name.
+
+`agreement.specHash` is the SHA-256 of the specification as agreed: its JSON
+with keys sorted at every depth, without `version` and `changeSummary`, which
+are added on export. It covers every other field of the specification, those
+Factory doesn't know included. Factory works it out again from the spec as it
+reads it, and refuses a spec whose hash differs: it was changed after it was
+agreed. Export it again rather than editing it.
 
 ## Changing the contract
 

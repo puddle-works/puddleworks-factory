@@ -107,12 +107,33 @@ Deno.test("outcome-spec: a spec without the optional fields still parses", () =>
   assertEquals(parseOutcomeSpec(spec).ok, true);
 });
 
+// Capture's spec kinds (F6a): an app needn't have a recipe.
+Deno.test("outcome-spec: an app spec's kind is kept, and it needs no recipe", () => {
+  const spec = structuredClone(EXAMPLE);
+  spec.specification.kind = "app";
+  delete spec.specification.recipe;
+  const result = parseOutcomeSpec(spec);
+  assertEquals(result.ok, true);
+  if (result.ok) assertEquals(result.spec.specification.kind, "app");
+  const recipe = parseOutcomeSpec(EXAMPLE);
+  if (recipe.ok) assertEquals(recipe.spec.specification.kind, undefined);
+});
+
+Deno.test("outcome-spec: a kind that isn't recipe or app is refused", () => {
+  const spec = structuredClone(EXAMPLE);
+  spec.specification.kind = "service";
+  const problems = problemsOf(spec);
+  assertEquals(problems.length, 1);
+  assertStringIncludes(problems[0], "specification.kind");
+});
+
 Deno.test("outcome-spec: the contract doc says which fields are optional", async () => {
   const doc = (await Deno.readTextFile(
     new URL("../../docs/contracts/outcome-spec.md", import.meta.url),
   )).replace(/\s+/g, " ");
   assertStringIncludes(doc, "`request.requestedPhrase`");
   assertStringIncludes(doc, "`specification.recipe`");
+  assertStringIncludes(doc, "`specification.kind`");
   assertEquals(doc.includes("Every field is required."), false);
   assertEquals(doc.includes("does not read them yet"), false);
 });

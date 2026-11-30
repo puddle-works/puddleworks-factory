@@ -45,7 +45,15 @@ export const OutcomeSpecSchema = z.object({
      * without a reason, so its absence doesn't mean version 1.
      */
     changeSummary: z.string().optional(),
-    /** The phrases that must reach the app. Optional; older specs have none. */
+    /**
+     * What was agreed: a chat `recipe`, or an `app`. Optional: older specs
+     * have none, and none means `recipe`.
+     */
+    kind: z.enum(["recipe", "app"]).optional(),
+    /**
+     * The phrases that must reach the app. Optional: older specs and app
+     * specs may have none.
+     */
     recipe: RecipeSchema.optional(),
   }),
   agreement: z.object({
