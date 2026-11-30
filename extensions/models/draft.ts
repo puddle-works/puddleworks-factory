@@ -1201,6 +1201,10 @@ type PrefillArgs = z.infer<typeof PrefillArgsSchema>;
 const optional = <T extends z.ZodType>(schema: T) =>
   z.preprocess((v) => (v === "" ? undefined : v), schema.optional());
 
+const SPEC_DIGEST_NEEDED =
+  "specDigest must be the SHA-256, in hex, of the spec a person approved: " +
+  "sha256sum the spec file when they approve it, and pass that.";
+
 const RenderArgsSchema = z.object({
   /**
    * A puddleworks.dev/app-spec/v1 spec: a file path, an https URL, or the
@@ -1217,10 +1221,15 @@ const RenderArgsSchema = z.object({
   /** The branch the checkout must have checked out, when given. */
   branch: optional(z.string().min(1)),
   /**
-   * The SHA-256, in hex, of the spec a person approved, when given. A spec
-   * whose text no longer matches is refused: it is not the one approved.
+   * The SHA-256, in hex, of the spec a person approved. A spec whose text no
+   * longer matches is refused: it is not the one approved.
    */
-  specDigest: optional(z.string().regex(/^[0-9a-f]{64}$/)),
+  specDigest: z.preprocess(
+    (v) => (v === "" ? undefined : v),
+    z.string({ error: SPEC_DIGEST_NEEDED }).regex(/^[0-9a-f]{64}$/, {
+      error: SPEC_DIGEST_NEEDED,
+    }),
+  ),
   overwrite: z.boolean().default(false),
   /** "private" (the default) keeps the package off the public registry until it is decided otherwise. */
   visibility: z.enum(["public", "private"]).default("private"),
@@ -2399,7 +2408,7 @@ export const model = {
           source: from,
         });
         const { spec, source, digest } = await loadAppSpec(args.spec, io);
-        if (args.specDigest !== undefined && digest !== args.specDigest) {
+        if (digest !== args.specDigest) {
           throw new Error(
             `The spec at ${from} has changed since it was approved: its SHA-256 is ` +
               `${digest}, not ${args.specDigest}. Agree and approve it again, then render.`,
@@ -2704,7 +2713,10 @@ export const model = {
           "",
         );
         await checkDraftTarget(root, draft.data);
-        const { spec: now } = await loadOutcomeSpec(args.outcomeSpec, io);
+        const { spec: now, raw: agreed } = await loadOutcomeSpec(
+          args.outcomeSpec,
+          io,
+        );
         const old = await latestOutcomeIn(`${root}/spec`);
         if (!old) {
           throw new Error(
@@ -2819,7 +2831,7 @@ export const model = {
           ],
           [
             `spec/outcome-spec.v${to}.json`,
-            JSON.stringify(withoutEmails(now), null, 2) + "\n",
+            JSON.stringify(withoutEmails(agreed), null, 2) + "\n",
           ],
         ];
         for (const [path] of files) await checkOutputPath(root, path);

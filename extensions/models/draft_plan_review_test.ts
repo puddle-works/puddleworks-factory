@@ -13,7 +13,7 @@ import {
   assertRejects,
 } from "jsr:@std/assert@1.0.19";
 import { model } from "./draft.ts";
-import { appCheckout } from "../lib/target_testing.ts";
+import { appCheckout, approved } from "../lib/target_testing.ts";
 
 const EXAMPLE_TEXT = await Deno.readTextFile(
   new URL("../../docs/contracts/app-spec.v1.example.json", import.meta.url),
@@ -57,11 +57,13 @@ async function withDraft(
     const ctx = makeContext();
     if (render) {
       await model.methods.render.execute(
-        model.methods.render.arguments.parse({
-          spec: EXAMPLE_TEXT,
-          targetDir: dir,
-          repository: REPO,
-        }),
+        model.methods.render.arguments.parse(
+          await approved({
+            spec: EXAMPLE_TEXT,
+            targetDir: dir,
+            repository: REPO,
+          }),
+        ),
         ctx,
       );
     }

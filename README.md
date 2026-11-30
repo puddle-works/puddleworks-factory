@@ -157,24 +157,31 @@ then build from that file.
 ### From an app spec
 
 Build from a spec on disk, at an https URL, or inline. `targetDir` is a checkout
-of the app's own repo and `repository` is its https URL:
+of the app's own repo and `repository` is its https URL. `specDigest` is the
+SHA-256 of the spec a person approved, taken when they approved it; here
+`DIGEST` stands for it:
 
 ```bash
+# When the person approves spec.json:
+sha256sum spec.json | cut -d' ' -f1   # this is DIGEST
+
 swamp workflow run @puddleworks/puddleworks-factory-build \
-  --input spec=https://raw.githubusercontent.com/puddle-works/puddleworks-factory/main/docs/contracts/app-spec.v1.example.json \
+  --input spec=$HOME/specs/spec.json --input specDigest=DIGEST \
   --input targetDir=$HOME/dev/obsidian-puddle-scanner \
   --input repository=https://github.com/example/obsidian-puddle-scanner
 
 swamp workflow run @puddleworks/puddleworks-factory-build \
-  --input spec=https://example.com/specs/scanner.json \
+  --input spec=https://example.com/specs/scanner.json --input specDigest=DIGEST \
   --input targetDir=$HOME/dev/obsidian-puddle-scanner \
   --input repository=https://github.com/example/obsidian-puddle-scanner
 
 swamp workflow run @puddleworks/puddleworks-factory-build \
-  --input "spec=$(cat spec.json)" \
+  --input "spec=$(cat spec.json)" --input specDigest=DIGEST \
   --input targetDir=$HOME/dev/obsidian-puddle-scanner \
   --input repository=https://github.com/example/obsidian-puddle-scanner
 ```
+
+For a spec at a URL, `DIGEST` is the SHA-256 of the text that URL serves.
 
 A spec URL may carry a login or token: the Factory fetches with it, and stores,
 logs and shows the URL without it. Swamp itself keeps workflow inputs as given
@@ -192,11 +199,11 @@ workflow in `workflows/`, and `manifest.yaml`, `README.md`, `LICENSE`,
 `.github/workflows/ci.yml` and an app section in `CLAUDE.md`. An existing
 `LICENSE` or `.github/workflows/ci.yml` is kept, and the rest of `CLAUDE.md` is
 left alone. A spec that breaks the contract writes nothing and lists every
-broken rule. Existing files are kept unless you pass `--input overwrite=true`.
-With `--input specDigest=…`, the SHA-256 of the spec a person approved
-(`sha256sum` of the file), a spec whose text no longer matches writes nothing.
-The drafted package is private; whether it goes public is decided once it is
-built (below).
+broken rule. Existing files are kept unless you pass `--input overwrite=true`. A
+spec whose text no longer matches `specDigest`, the SHA-256 of the spec a person
+approved, writes nothing: it isn't the spec they approved. Without `specDigest`,
+nothing is written either. The drafted package is private; whether it goes
+public is decided once it is built (below).
 
 `visibility` and `readiness` run the same checks on the checkout they read,
 against the repository the draft was rendered for, so a later check can't be
