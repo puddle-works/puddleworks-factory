@@ -278,8 +278,11 @@ else's extension over a new build is their call.
 
 ## Step 3: Prefill an app spec from an outcome spec
 
-Skip this for an app spec. Let `OUTCOME` be the absolute path of the outcome spec file. If the user gave a URL or pasted
-JSON, save it first (`curl -fsSL URL -o SP/outcome-spec.json`, or write the
+Skip this for an app spec, except its last part: once the user has agreed the
+app spec, take `DIGEST` with `sha256sum SPEC | cut -d' ' -f1`.
+
+Let `OUTCOME` be the absolute path of the outcome spec file. If the user gave a
+URL or pasted JSON, save it first (`curl -fsSL URL -o SP/outcome-spec.json`, or write the
 JSON there) and use that path. Prefill a starter app spec:
 
 ```bash
@@ -360,7 +363,13 @@ agreed values into `SP/app-spec.json` (keep `source` as it is), then check it:
 
 ```bash
 jq -e '.name and .specification.output != "" and .delivery.method != ""' SP/app-spec.json
+sha256sum SP/app-spec.json | cut -d' ' -f1
 ```
+
+The second line prints the SHA-256 of the spec the user just agreed: keep it as
+`DIGEST`. Step 5 renders only a spec whose text still has that SHA-256, so if
+the app spec changes after this, the user agrees it again and you take
+`DIGEST` again.
 
 `NAME` is now the agreed `name`. After step 4, both specs are kept beside the
 skeleton, so the build can always be traced back to what was agreed. The app
@@ -463,7 +472,7 @@ read and write, so these rules are yours to keep everywhere else.
 ## Step 5: Generate the skeleton
 
 ```bash
-swamp workflow run @puddleworks/puddleworks-factory-build --input spec=SPEC --input targetDir=W --input repository=REPO --input branch=draft/NAME --json \
+swamp workflow run @puddleworks/puddleworks-factory-build --input spec=SPEC --input specDigest=DIGEST --input targetDir=W --input repository=REPO --input branch=draft/NAME --json \
   | jq -r '.status + " " + ([.jobs[].steps[] | select(.status=="failed") | .error] | join(" | "))'
 ```
 

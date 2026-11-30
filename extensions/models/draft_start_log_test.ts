@@ -6,12 +6,14 @@
 import { assertEquals, assertStringIncludes } from "jsr:@std/assert@1.0.19";
 import { stub } from "jsr:@std/testing@1.0.21/mock";
 import { guarded, model } from "./draft.ts";
-import { appCheckout } from "../lib/target_testing.ts";
+import { appCheckout, approved } from "../lib/target_testing.ts";
 import { fakeSwamp, passingTests } from "../lib/evidence_testing.ts";
 
 const APP_SPEC = await Deno.readTextFile(
   new URL("../../docs/contracts/app-spec.v1.example.json", import.meta.url),
 );
+// What a person approving app.json would take, worked out before any I/O is watched.
+const APP_DIGEST = (await approved({ spec: APP_SPEC })).specDigest;
 const OUTCOME_SPEC = await Deno.readTextFile(
   new URL("../../docs/contracts/outcome-spec.v1.example.json", import.meta.url),
 );
@@ -88,11 +90,13 @@ async function withCheckout(
     await Deno.writeTextFile(`${dir}/outcome.json`, OUTCOME_SPEC);
     const store = new Map<string, unknown>();
     await model.methods.render.execute(
-      model.methods.render.arguments.parse({
-        spec: APP_SPEC,
-        targetDir: dir,
-        repository: REPO,
-      }),
+      model.methods.render.arguments.parse(
+        await approved({
+          spec: APP_SPEC,
+          targetDir: dir,
+          repository: REPO,
+        }),
+      ),
       context([], store),
     );
     await fn(dir, store);
@@ -112,6 +116,7 @@ const run = {
       model.methods.render.arguments.parse({
         repository: REPO,
         overwrite: true,
+        specDigest: APP_DIGEST,
         ...over,
       }),
       ctx,

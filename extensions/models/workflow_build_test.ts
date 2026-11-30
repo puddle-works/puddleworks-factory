@@ -40,7 +40,7 @@ Deno.test("build workflow: the description names the ci.yml it drafts", () => {
   assertStringIncludes(workflow.description, "ci.yml");
 });
 
-Deno.test("build workflow: takes a spec, a target and its repository, nothing else required", () => {
+Deno.test("build workflow: takes a spec, its approved SHA-256, a target and its repository, nothing else required", () => {
   assertEquals(Object.keys(workflow.inputs.properties).sort(), [
     "branch",
     "overwrite",
@@ -53,6 +53,7 @@ Deno.test("build workflow: takes a spec, a target and its repository, nothing el
   assertEquals(workflow.inputs.required.sort(), [
     "repository",
     "spec",
+    "specDigest",
     "targetDir",
   ]);
 });

@@ -235,11 +235,44 @@ async function sha256Hex(text: string): Promise<string> {
     .join("");
 }
 
-/** Read and check an outcome spec, from the same places as an app spec. */
+/** JSON with object keys sorted at every depth, as Capture writes it. */
+function canonicalJson(value: unknown): string {
+  const sorted = (v: unknown): unknown =>
+    Array.isArray(v)
+      ? v.map(sorted)
+      : v !== null && typeof v === "object"
+      ? Object.fromEntries(
+        Object.keys(v).sort().map((k) => [
+          k,
+          sorted((v as Record<string, unknown>)[k]),
+        ]),
+      )
+      : v;
+  return JSON.stringify(sorted(value));
+}
+
+/**
+ * Capture's specHash of an outcome spec as it was read, before parsing drops
+ * any field Factory's copy of the contract doesn't know: the SHA-256 of the
+ * canonical JSON of its specification, without the version and its
+ * changeSummary, which Capture adds on export.
+ */
+export function outcomeSpecHash(value: unknown): Promise<string> {
+  const { version: _v, changeSummary: _c, ...content } =
+    (value as { specification: Record<string, unknown> }).specification;
+  return sha256Hex(canonicalJson(content));
+}
+
+/**
+ * Read and check an outcome spec, from the same places as an app spec. One
+ * whose specification isn't the one its specHash says was agreed is refused.
+ * `spec` is it as Factory's copy of the contract reads it; `raw` is it with
+ * every field it had. Both show the request link without a login or query.
+ */
 export async function loadOutcomeSpec(
   source: string,
   io: SpecIo,
-): Promise<{ spec: OutcomeSpec; source: string }> {
+): Promise<{ spec: OutcomeSpec; raw: OutcomeSpec; source: string }> {
   const { value, from, where } = await readValue(source, io);
   const parsed = parseOutcomeSpec(value);
   if (!parsed.ok) {
@@ -250,11 +283,23 @@ export async function loadOutcomeSpec(
     );
   }
   const { spec } = parsed;
+  const hash = await outcomeSpecHash(value);
+  if (hash !== spec.agreement.specHash) {
+    throw new Error(
+      `${where} is not the specification agreed: its SHA-256 is ${hash}, ` +
+        `not the agreed specHash ${spec.agreement.specHash}. Export it again ` +
+        "from where it was agreed, rather than editing it.",
+    );
+  }
+  const shown = <T extends OutcomeSpec>(s: T): T => ({
+    ...s,
+    request: { ...s.request, url: shownUrl(s.request.url) },
+  });
   return {
-    spec: {
-      ...spec,
-      request: { ...spec.request, url: shownUrl(spec.request.url) },
-    },
+    spec: shown(spec),
+    // Every field as read, those Factory's copy of the contract drops
+    // included, so a stored copy still matches its specHash.
+    raw: shown(value as OutcomeSpec),
     source: from,
   };
 }

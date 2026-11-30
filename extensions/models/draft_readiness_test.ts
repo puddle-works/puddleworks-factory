@@ -15,7 +15,7 @@ import {
 } from "jsr:@std/assert@1.0.19";
 import { model } from "./draft.ts";
 import { REVIEW_DIMENSIONS } from "../lib/readiness.ts";
-import { appCheckout } from "../lib/target_testing.ts";
+import { appCheckout, approved } from "../lib/target_testing.ts";
 import {
   fakeSwamp,
   passingTests,
@@ -65,11 +65,13 @@ async function withReviewedDraft(
   try {
     const ctx = makeContext();
     await model.methods.render.execute(
-      model.methods.render.arguments.parse({
-        spec: EXAMPLE_TEXT,
-        targetDir: dir,
-        repository: REPO,
-      }),
+      model.methods.render.arguments.parse(
+        await approved({
+          spec: EXAMPLE_TEXT,
+          targetDir: dir,
+          repository: REPO,
+        }),
+      ),
       ctx,
     );
     await model.methods.visibility.execute(

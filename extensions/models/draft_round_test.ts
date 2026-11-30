@@ -19,7 +19,7 @@ import {
 } from "jsr:@std/assert@1.0.19";
 import { model } from "./draft.ts";
 import { REVIEW_DIMENSIONS } from "../lib/readiness.ts";
-import { gitCheckout } from "../lib/target_testing.ts";
+import { approved, gitCheckout } from "../lib/target_testing.ts";
 import { passingTests } from "../lib/evidence_testing.ts";
 import type { SwampRun } from "../lib/recipe_check.ts";
 import { reportFile, type ReviewRound } from "../lib/rounds.ts";
@@ -170,11 +170,13 @@ async function withDraft(
   const ctx = makeContext(registry);
   try {
     await model.methods.render.execute(
-      model.methods.render.arguments.parse({
-        spec: EXAMPLE_TEXT,
-        targetDir: w.dir,
-        repository: REPO,
-      }),
+      model.methods.render.arguments.parse(
+        await approved({
+          spec: EXAMPLE_TEXT,
+          targetDir: w.dir,
+          repository: REPO,
+        }),
+      ),
       ctx,
     );
     await Deno.writeTextFile(

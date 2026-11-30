@@ -14,7 +14,7 @@ import {
 } from "jsr:@std/assert@1.0.19";
 import { model } from "./draft.ts";
 import { parseBuildResultV2 as parseBuildResult } from "../contracts/build_result_v2.ts";
-import { appCheckout } from "../lib/target_testing.ts";
+import { appCheckout, approved } from "../lib/target_testing.ts";
 
 const EXAMPLE_TEXT = await Deno.readTextFile(
   new URL("../../docs/contracts/app-spec.v1.example.json", import.meta.url),
@@ -55,13 +55,13 @@ async function withDraft(
   try {
     const ctx = makeContext();
     await model.methods.render.execute(
-      {
+      await approved({
         spec,
         targetDir: dir,
         repository: REPO,
         overwrite: false,
         visibility: "public",
-      },
+      }),
       ctx,
     );
     await fn(dir, ctx);

@@ -45,7 +45,25 @@ export const OutcomeSpecSchema = z.object({
      * without a reason, so its absence doesn't mean version 1.
      */
     changeSummary: z.string().optional(),
-    /** The phrases that must reach the app. Optional; older specs have none. */
+    /**
+     * What was agreed: a chat `recipe`, or an `app`. Optional: older specs
+     * have none, and none means `recipe`.
+     */
+    kind: z.enum(["recipe", "app"]).optional(),
+    /**
+     * Capture's Define fields, in proportion to the request. All optional:
+     * older specs have none, and Factory doesn't act on them yet.
+     */
+    risk: z.enum(["low", "medium", "high"]).optional(),
+    complexity: z.enum(["small", "large"]).optional(),
+    security: z.array(z.string()).optional(),
+    approvers: z.array(z.string()).optional(),
+    environment: z.string().optional(),
+    operationalExpectations: z.array(z.string()).optional(),
+    /**
+     * The phrases that must reach the app. Optional: older specs and app
+     * specs may have none.
+     */
     recipe: RecipeSchema.optional(),
   }),
   agreement: z.object({
@@ -87,8 +105,11 @@ export function parseOutcomeSpec(
 
 /**
  * The outcome spec as an app repo keeps it, with every person's email blank,
- * since the repo may be public one day (#145). Names stay. `agreement.specHash`
- * covers only `specification`, so the copy still matches the agreed version.
+ * since the repo may be public one day (#145). Names stay, and so does every
+ * other field, those this copy of the contract doesn't know included. Pass
+ * the spec as read, not as parsed: parsing drops fields such as
+ * `candidateExtensions` that `agreement.specHash` covers, and the copy would
+ * no longer match it. With the whole `specification` kept, it does.
  */
 export function withoutEmails(spec: OutcomeSpec): OutcomeSpec {
   return {
