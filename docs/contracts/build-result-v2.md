@@ -47,9 +47,12 @@ one can't release on it. Capture reads v2 from `@puddleworks/capture`
 ## How Factory fills in `recipe`
 
 The `@puddleworks/puddleworks-factory-result` workflow adds `recipe` only to a
-published result (`publishedVersion` given). It reads the recipe workflow the
-draft wrote, in the checkout, and copies its tag's `id` and `empty`; `phrases`
-are the agreed phrases the latest readiness check (or the examples passed in)
-found answered. It leaves `recipe` out, and logs why, when there is no recipe
-file, the tag has no `empty`, or no phrase was found answered. Readiness blocks
-a recipe whose tag has no `empty`.
+published result (`publishedVersion` given). It reads the recipe workflow in the
+checkout the latest readiness check ran on (the draft's, if none ran since the
+draft) and copies its tag's `id` and `empty`; `phrases` are the agreed phrases
+that check (or the examples passed in) found answered. The workflow is the one
+the draft wrote or, when the draft wrote none, the one tagged workflow the
+manifest lists. It leaves `recipe` out, and logs why, when there is no recipe
+file, the manifest lists several for a draft that wrote none, the tag has no
+`empty`, or no phrase was found answered. Readiness blocks a recipe whose tag
+has no `empty`.
