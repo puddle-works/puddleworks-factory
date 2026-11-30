@@ -1904,7 +1904,7 @@ async function carriedReview(
  */
 export const model = {
   type: "@puddleworks/puddleworks-factory/draft",
-  version: "2026.11.28.1",
+  version: "2026.11.30.1",
   upgrades: [
     {
       toVersion: "2026.10.16.2",
@@ -2162,15 +2162,21 @@ export const model = {
       upgradeAttributes: (old: Record<string, unknown>) => old,
     },
     {
-      toVersion: "2026.11.28.1",
+      toVersion: "2026.11.30.1",
       description:
-        "The factory-build skill no longer uses a separate worktree " +
-        "manager: step 4 makes the draft/NAME branch with a plain git " +
-        "worktree beside the checkout, and finds a re-draft's branch on " +
-        "origin, as a local branch or in a worktree. The worktrees setting " +
-        "is gone; a factory-build.json that still sets it keeps working and " +
-        "the key is ignored. No change to the model. No data migration " +
-        "required.",
+        "assess, prefill and revise work out an outcome spec's specHash " +
+        "again and refuse a spec that changed after it was agreed. An " +
+        "outcome spec may say its kind (recipe, the default, or app), and " +
+        "Capture's Define fields (risk, complexity, security, approvers, " +
+        "environment, operationalExpectations) are read and kept. revise " +
+        "keeps the spec copy exactly as read, emails blanked. render now " +
+        "requires specDigest, the SHA-256 of the approved app spec; a call " +
+        "without it is refused and writes nothing. The factory-build skill " +
+        "no longer uses a separate worktree manager: step 4 makes the " +
+        "draft/NAME branch with a plain git worktree and finds a re-draft's " +
+        "branch on origin, as a local branch or in a worktree. The worktrees " +
+        "setting is gone; a factory-build.json that still sets it keeps " +
+        "working and the key is ignored. No data migration required.",
       upgradeAttributes: (old: Record<string, unknown>) => old,
     },
   ],

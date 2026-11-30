@@ -89,8 +89,15 @@ Deno.test("package: the skill and README don't mention Orca, which Factory no lo
   }
 });
 
-Deno.test("package: a factory-build.json that still sets worktrees is read as before", async () => {
-  for (const file of ['{"worktrees":"orca"}', '{"worktrees":"git"}']) {
+Deno.test("package: a factory-build.json that still sets worktrees keeps working, the key ignored", async () => {
+  for (
+    const file of [
+      '{"worktrees":"orca"}',
+      '{"worktrees":"git"}',
+      '{"worktrees":"banana"}',
+      '{"worktrees":5}',
+    ]
+  ) {
     const got = await readSettings(file);
     assertEquals(got.code, 0, got.stderr);
     assertEquals(
@@ -614,120 +621,259 @@ Deno.test("package: the settings block sets $ENGINE, steps unless the file or th
   assertEquals((await engine('{"engine":"banana"}')).code === 0, false);
 });
 
+/** Git with no user or system config, so a signing or hook setting can't change a test. */
+const GIT_ENV = {
+  GIT_CONFIG_GLOBAL: "/dev/null",
+  GIT_CONFIG_NOSYSTEM: "1",
+  GIT_AUTHOR_NAME: "t",
+  GIT_AUTHOR_EMAIL: "t@example.com",
+  GIT_COMMITTER_NAME: "t",
+  GIT_COMMITTER_EMAIL: "t@example.com",
+};
+
 /** Run a git command in dir, failing the test if it fails. */
 async function git(dir: string, ...args: string[]): Promise<string> {
   const out = await new Deno.Command("git", {
     args: ["-C", dir, ...args],
     stdout: "piped",
     stderr: "piped",
-    env: {
-      GIT_AUTHOR_NAME: "t",
-      GIT_AUTHOR_EMAIL: "t@example.com",
-      GIT_COMMITTER_NAME: "t",
-      GIT_COMMITTER_EMAIL: "t@example.com",
-    },
+    env: GIT_ENV,
   }).output();
   const err = new TextDecoder().decode(out.stderr);
   assertEquals(out.code, 0, `git ${args.join(" ")}: ${err}`);
   return new TextDecoder().decode(out.stdout).trim();
 }
 
+const SHELLS = [["bash"], ...(await hasShell("zsh") ? [["zsh", "-f"]] : [])];
+
 /**
  * Step 4's block that finds or makes the draft branch's worktree, run in an
- * app checkout cloned from an origin that main and, if asked, draft/app are on.
- * `before` runs in the clone first. Returns the block's last line and the clone.
+ * app checkout ("my app", app name widget) cloned from an origin that main
+ * and, if asked, draft/widget are on. `before` runs first, given the clone,
+ * the folder it is in and the origin. Returns the block's exit code and last
+ * line, and the clone.
  */
 async function draftWorktree(
+  shell: string[],
   remoteDraft: boolean,
-  before: (app: string, base: string) => Promise<void> = async () => {},
+  before: (app: string, base: string, origin: string) => Promise<void> =
+    async () => {},
 ) {
   const skill = await Deno.readTextFile(SKILL);
   const at = skill.indexOf("```bash\ngit -C APP fetch origin --quiet");
   assertEquals(at >= 0, true, "step 4's worktree block");
-  const block = skill.slice(at + "```bash\n".length, skill.indexOf("\n```", at))
-    .replace(/\bAPP\b/g, "app").replace(/\bNAME\b/g, "app");
   const base = await Deno.realPath(
     await Deno.makeTempDir({ prefix: "factory-worktree-" }),
   );
+  const app = `${base}/my app`;
+  const origin = `${base}/origin`;
+  const block = skill.slice(at + "```bash\n".length, skill.indexOf("\n```", at))
+    .replace(/\bAPP\b/g, `"${app}"`).replace(/\bNAME\b/g, "widget");
   await git(base, "init", "-q", "-b", "main", "origin");
-  await git(`${base}/origin`, "commit", "-q", "--allow-empty", "-m", "first");
+  await git(origin, "commit", "-q", "--allow-empty", "-m", "first");
   if (remoteDraft) {
-    await git(`${base}/origin`, "branch", "draft/app");
-    await git(`${base}/origin`, "checkout", "-q", "draft/app");
-    await git(`${base}/origin`, "commit", "-q", "--allow-empty", "-m", "draft");
-    await git(`${base}/origin`, "checkout", "-q", "main");
+    await git(origin, "branch", "draft/widget");
+    await git(origin, "checkout", "-q", "draft/widget");
+    await git(origin, "commit", "-q", "--allow-empty", "-m", "draft");
+    await git(origin, "checkout", "-q", "main");
   }
-  await git(base, "clone", "-q", `${base}/origin`, "app");
-  await before(`${base}/app`, base);
-  const out = await new Deno.Command("bash", {
-    args: ["-c", block],
-    cwd: base,
+  await git(base, "clone", "-q", origin, "my app");
+  await before(app, base, origin);
+  const out = await new Deno.Command(shell[0], {
+    args: [...shell.slice(1), "-c", block],
+    cwd: "/",
     stdout: "piped",
     stderr: "piped",
+    env: GIT_ENV,
   }).output();
-  const stderr = new TextDecoder().decode(out.stderr);
-  assertEquals(out.code, 0, stderr);
   const lines = new TextDecoder().decode(out.stdout).trim().split("\n");
-  return { last: lines[lines.length - 1], base, app: `${base}/app` };
+  return {
+    code: out.code,
+    stderr: new TextDecoder().decode(out.stderr),
+    last: lines[lines.length - 1],
+    base,
+    app,
+    origin,
+  };
 }
 
-Deno.test("package: step 4 makes a new draft branch from origin/main when there is none", async () => {
-  const got = await draftWorktree(false);
-  try {
-    assertEquals(got.last, `new ${got.base}/app-draft`);
-    assertEquals(
-      await git(`${got.base}/app-draft`, "rev-parse", "--abbrev-ref", "HEAD"),
-      "draft/app",
-    );
-    assertEquals(
-      await git(got.app, "rev-parse", "draft/app"),
-      await git(got.app, "rev-parse", "origin/main"),
-    );
-  } finally {
-    await Deno.remove(got.base, { recursive: true });
-  }
-});
+for (const shell of SHELLS) {
+  const run = (
+    name: string,
+    remoteDraft: boolean,
+    before: Parameters<typeof draftWorktree>[2],
+    check: (
+      got: Awaited<ReturnType<typeof draftWorktree>>,
+    ) => void | Promise<void>,
+  ) =>
+    Deno.test(`package: step 4 ${name}, in ${shell[0]}`, async () => {
+      const got = await draftWorktree(shell, remoteDraft, before);
+      try {
+        await check(got);
+      } finally {
+        await Deno.remove(got.base, { recursive: true });
+      }
+    });
+  const ok = (got: { code: number; stderr: string }) =>
+    assertEquals(got.code, 0, got.stderr);
 
-Deno.test("package: step 4 re-drafts on the draft branch already on origin, in a fresh clone", async () => {
-  const got = await draftWorktree(true);
-  try {
-    assertEquals(got.last, `re-draft ${got.base}/app-draft`);
-    assertEquals(
-      await git(got.app, "rev-parse", "draft/app"),
-      await git(got.app, "rev-parse", "origin/draft/app"),
-    );
-  } finally {
-    await Deno.remove(got.base, { recursive: true });
-  }
-});
+  run(
+    "makes a new draft branch from origin/main when there is none",
+    false,
+    undefined,
+    async (got) => {
+      ok(got);
+      assertEquals(got.last, `new ${got.base}/widget-draft`);
+      assertEquals(
+        await git(
+          `${got.base}/widget-draft`,
+          "rev-parse",
+          "--abbrev-ref",
+          "HEAD",
+        ),
+        "draft/widget",
+      );
+      assertEquals(
+        await git(got.app, "rev-parse", "draft/widget"),
+        await git(got.app, "rev-parse", "origin/main"),
+      );
+    },
+  );
 
-Deno.test("package: step 4 re-drafts on a local draft branch whose worktree was removed", async () => {
-  const got = await draftWorktree(false, async (app) => {
-    await git(app, "branch", "draft/app");
-  });
-  try {
-    assertEquals(got.last, `re-draft ${got.base}/app-draft`);
-    assertEquals(
-      await git(`${got.base}/app-draft`, "rev-parse", "--abbrev-ref", "HEAD"),
-      "draft/app",
-    );
-  } finally {
-    await Deno.remove(got.base, { recursive: true });
-  }
-});
+  run(
+    "re-drafts on the draft branch already on origin, in a fresh clone",
+    true,
+    undefined,
+    async (got) => {
+      ok(got);
+      assertEquals(got.last, `re-draft ${got.base}/widget-draft`);
+      assertEquals(
+        await git(got.app, "rev-parse", "draft/widget"),
+        await git(got.app, "rev-parse", "origin/draft/widget"),
+      );
+    },
+  );
 
-Deno.test("package: step 4 reuses the worktree a re-draft already has, wherever it is", async () => {
-  const got = await draftWorktree(true, async (app, base) => {
-    await git(app, "worktree", "add", "-q", `${base}/elsewhere`, "draft/app");
-  });
-  try {
-    assertEquals(got.last, `re-draft ${got.base}/elsewhere`);
-    const list = await git(got.app, "worktree", "list", "--porcelain");
-    assertEquals(list.includes("app-draft"), false, list);
-  } finally {
-    await Deno.remove(got.base, { recursive: true });
-  }
-});
+  run(
+    "re-drafts on a local draft branch whose worktree was removed",
+    false,
+    async (app) => {
+      await git(app, "branch", "draft/widget");
+    },
+    async (got) => {
+      ok(got);
+      assertEquals(got.last, `re-draft ${got.base}/widget-draft`);
+      assertEquals(
+        await git(
+          `${got.base}/widget-draft`,
+          "rev-parse",
+          "--abbrev-ref",
+          "HEAD",
+        ),
+        "draft/widget",
+      );
+    },
+  );
+
+  run(
+    "reuses the worktree a re-draft already has, wherever it is",
+    true,
+    async (app, base) => {
+      await git(
+        app,
+        "worktree",
+        "add",
+        "-q",
+        `${base}/else where`,
+        "draft/widget",
+      );
+    },
+    async (got) => {
+      ok(got);
+      assertEquals(got.last, `re-draft ${got.base}/else where`);
+      const list = await git(got.app, "worktree", "list", "--porcelain");
+      assertEquals(list.includes("widget-draft"), false, list);
+    },
+  );
+
+  run(
+    "makes the worktree again when its folder was deleted by hand",
+    true,
+    async (app, base) => {
+      await git(app, "worktree", "add", "-q", `${base}/gone`, "draft/widget");
+      await Deno.remove(`${base}/gone`, { recursive: true });
+    },
+    async (got) => {
+      ok(got);
+      assertEquals(got.last, `re-draft ${got.base}/widget-draft`);
+      await Deno.stat(`${got.base}/widget-draft/.git`);
+    },
+  );
+
+  run(
+    "brings a local draft branch that is behind origin up to date",
+    true,
+    async (app, _base, origin) => {
+      await git(app, "branch", "draft/widget", "origin/draft/widget");
+      await git(origin, "checkout", "-q", "draft/widget");
+      await git(origin, "commit", "-q", "--allow-empty", "-m", "later");
+      await git(origin, "checkout", "-q", "main");
+    },
+    async (got) => {
+      ok(got);
+      assertEquals(got.last, `re-draft ${got.base}/widget-draft`);
+      assertEquals(
+        await git(got.app, "rev-parse", "draft/widget"),
+        await git(got.origin, "rev-parse", "draft/widget"),
+      );
+    },
+  );
+
+  run(
+    "stops when the local and origin draft branches have both moved on",
+    true,
+    async (app, _base, origin) => {
+      await git(app, "branch", "draft/widget", "origin/draft/widget");
+      await git(
+        app,
+        "worktree",
+        "add",
+        "-q",
+        "../widget-draft",
+        "draft/widget",
+      );
+      await git(
+        `${app}/../widget-draft`,
+        "commit",
+        "-q",
+        "--allow-empty",
+        "-m",
+        "here",
+      );
+      await git(origin, "checkout", "-q", "draft/widget");
+      await git(origin, "commit", "-q", "--allow-empty", "-m", "there");
+      await git(origin, "checkout", "-q", "main");
+    },
+    (got) => {
+      assertEquals(got.code === 0, false, got.last);
+      assertStringIncludes(got.stderr, "tell the user");
+      assertEquals(/^(new|re-draft) /.test(got.last), false, got.last);
+    },
+  );
+
+  run(
+    "starts afresh when origin deleted the draft branch after a fetch",
+    true,
+    async (app, _base, origin) => {
+      await git(app, "fetch", "-q", "origin");
+      await git(origin, "branch", "-q", "-D", "draft/widget");
+    },
+    (got) => {
+      ok(got);
+      assertEquals(got.last, `new ${got.base}/widget-draft`);
+    },
+  );
+}
 
 Deno.test("package: step 4 says what a re-draft keeps and what it skips", async () => {
   const skill = (await Deno.readTextFile(SKILL)).replace(/\s+/g, " ");

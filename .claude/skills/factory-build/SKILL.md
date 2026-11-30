@@ -431,25 +431,37 @@ wait a few seconds, delete `APP` and clone again.
 
 Make the branch with a plain `git worktree add`, beside the checkout, unless
 `draft/NAME` already exists. It may exist on `origin` only (a fresh clone), as
-a local branch with no worktree, or in a worktree already:
+a local branch with no worktree, or in a worktree already. A worktree whose
+folder was deleted, and a branch origin has deleted, don't count:
 
 ```bash
-git -C APP fetch origin --quiet
-P=$(git -C APP worktree list --porcelain | awk '/^worktree /{p=substr($0,10)} $0=="branch refs/heads/draft/NAME"{print p}')
-if [ -n "$P" ]; then echo "re-draft $P"
-elif git -C APP show-ref --verify --quiet refs/heads/draft/NAME; then
-  git -C APP worktree add -q ../NAME-draft draft/NAME && echo "re-draft $(cd APP/../NAME-draft && pwd -P)"
-elif git -C APP show-ref --verify --quiet refs/remotes/origin/draft/NAME; then
-  git -C APP worktree add -q --track -b draft/NAME ../NAME-draft origin/draft/NAME && echo "re-draft $(cd APP/../NAME-draft && pwd -P)"
-else
-  git -C APP worktree add -q -b draft/NAME ../NAME-draft origin/main && echo "new $(cd APP/../NAME-draft && pwd -P)"
+git -C APP fetch origin --quiet --prune
+git -C APP worktree prune
+L='/^worktree /{p=substr($0,10)} $0=="branch refs/heads/draft/NAME"{print p}'
+P=$(git -C APP worktree list --porcelain | awk "$L"); KIND=re-draft
+if [ -z "$P" ]; then
+  if git -C APP show-ref --verify --quiet refs/heads/draft/NAME; then
+    git -C APP worktree add -q ../NAME-draft draft/NAME
+  elif git -C APP show-ref --verify --quiet refs/remotes/origin/draft/NAME; then
+    git -C APP worktree add -q --track -b draft/NAME ../NAME-draft origin/draft/NAME
+  else
+    KIND=new; git -C APP worktree add -q -b draft/NAME ../NAME-draft origin/main
+  fi || { echo "could not make the draft/NAME worktree: tell the user" >&2; exit 1; }
+  P=$(git -C APP worktree list --porcelain | awk "$L")
 fi
+[ -n "$P" ] || { echo "no worktree is on draft/NAME: tell the user" >&2; exit 1; }
+if git -C APP show-ref --verify --quiet refs/remotes/origin/draft/NAME; then
+  git -C "$P" merge -q --ff-only origin/draft/NAME || {
+    echo "draft/NAME and origin/draft/NAME have both moved on: tell the user, and never force-push" >&2; exit 1; }
+fi
+echo "$KIND $P"
 ```
 
 The path it prints is `W`. `new` is a new branch. `re-draft` means the branch
 was there already: this is a re-draft. Reuse it as `W`, skip the clean-up
 below, and pass `overwrite=true` in step 5 only if the user agrees to replace
-the files.
+the files. If it stops, show the user its message and wait; if `../NAME-draft`
+is a folder that isn't a worktree, ask them whether to move it aside.
 
 On a new branch, remove the template's placeholders so the draft replaces them,
 and give the repo its own swamp `repoId`:
