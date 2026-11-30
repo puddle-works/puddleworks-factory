@@ -166,6 +166,52 @@ Deno.test("revise: hides every email in the copy's free text, and keeps the name
   });
 });
 
+// The v1 copy in spec/ has its emails hidden, and v2 comes as exported. An
+// item both share must not show as changed, or its real address would reach
+// the change plan, and a version pin is not an email.
+Deno.test("revise: the change plan compares the copies as kept, so no email reaches it", async () => {
+  await withApp(async (dir, ctx) => {
+    const shared = [
+      "Failures are emailed to ops@acme-stores.co.uk",
+      "Uses npm:zod@3.22.4 and @swamp/git@2026.1.1",
+    ];
+    const v1 = structuredClone(OUTCOME);
+    v1.specification.constraints.push(...shared);
+    v1.request.initialDescription = "Ask jo@acme-stores.co.uk first.";
+    const { withoutEmails } = await import(
+      "../contracts/outcome_spec_v1.ts"
+    );
+    await Deno.writeTextFile(
+      `${dir}/spec/outcome-spec.v1.json`,
+      JSON.stringify(withoutEmails(v1)),
+    );
+    await run(ctx, {
+      outcomeSpec: v2((s) => {
+        const spec = s as typeof V2;
+        spec.specification.constraints.push(...shared);
+        spec.request.initialDescription = "Ask jo@acme-stores.co.uk first.";
+        spec.agreement.specHash = "";
+      }).replace(
+        '"specHash":""',
+        `"specHash":"${await outcomeSpecHash({
+          ...V2,
+          specification: {
+            ...V2.specification,
+            constraints: [...V2.specification.constraints, ...shared],
+          },
+        })}"`,
+      ),
+    });
+    const plan = await Deno.readTextFile(`${dir}/spec/change-plan.v2.md`);
+    assertEquals(plan.includes("acme-stores.co.uk"), false, plan);
+    assertEquals(plan.includes("constraints"), false, plan);
+    const saved = await Deno.readTextFile(`${dir}/spec/outcome-spec.v2.json`);
+    assertStringIncludes(saved, "npm:zod@3.22.4 and @swamp/git@2026.1.1");
+    assertEquals(saved.includes("acme-stores.co.uk"), false, saved);
+    assertStringIncludes(saved, "Ask (email hidden) first.");
+  });
+});
+
 // The app repo may be public one day (#145). specHash covers only the
 // specification, which is kept whole, so the copy still matches its hash.
 Deno.test("revise: keeps v2 in spec/ without anyone's email, names and hash as agreed", async () => {

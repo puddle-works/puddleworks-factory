@@ -899,6 +899,7 @@ Deno.test("package: step 3's copy of the outcome spec blanks every email, approv
   const spec = {
     agreement: { agreedBy: { name: "Priya Shah", email: "priya@acme.co.uk" } },
     participants: [{ name: "Tom Reyes", email: "tom@acme.co.uk" }],
+    request: { initialDescription: "Ask jo@acme.co.uk first." },
     specification: {
       approvers: [
         "Priya Shah",
@@ -907,6 +908,7 @@ Deno.test("package: step 3's copy of the outcome spec blanks every email, approv
         "ann@x.io, bob@y.io",
       ],
       environment: "Head office; ask ops@acme.co.uk",
+      constraints: ["Uses npm:zod@3.22.4 and @swamp/git@2026.1.1"],
       operationalExpectations: ["Failures go to oncall@acme.co.uk"],
     },
   };
@@ -919,7 +921,17 @@ Deno.test("package: step 3's copy of the outcome spec blanks every email, approv
   await w.write(new TextEncoder().encode(JSON.stringify(spec)));
   await w.close();
   const text = new TextDecoder().decode((await out.output()).stdout);
-  assertEquals(text.includes("@"), false, text);
+  for (const domain of ["acme.co.uk", "acme-stores.co.uk", "x.io", "y.io"]) {
+    assertEquals(text.includes(domain), false, text);
+  }
+  // A version pin is not an email.
+  assertEquals(JSON.parse(text).specification.constraints, [
+    "Uses npm:zod@3.22.4 and @swamp/git@2026.1.1",
+  ]);
+  assertEquals(
+    JSON.parse(text).request.initialDescription,
+    "Ask (email hidden) first.",
+  );
   assertEquals(JSON.parse(text).specification.approvers, [
     "Priya Shah",
     "(email hidden)",

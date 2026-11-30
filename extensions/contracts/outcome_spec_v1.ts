@@ -104,7 +104,10 @@ export function parseOutcomeSpec(
 }
 
 /** An email address anywhere in a piece of text. */
-const EMAIL = /[^\s@<>,;:()]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+/g;
+// The domain's last part starts with a letter, so a version pin such as
+// npm:zod@3.22.4 is not taken for one.
+const EMAIL =
+  /[^\s@<>,;:()]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z][A-Za-z0-9-]*/g;
 
 /** Every string in a JSON value, at any depth, with its emails hidden. */
 function hideEmails(value: unknown): unknown {

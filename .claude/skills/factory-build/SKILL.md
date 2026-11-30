@@ -387,7 +387,7 @@ that copy no longer hashes to `specHash`, and nothing needs it to:
 mkdir -p W/spec
 jq '.agreement.agreedBy.email = "" | .participants |= map(.email = "")
   | walk(if type == "string"
-      then gsub("[^\\s@<>,;:()]+@[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)+"; "(email hidden)") else . end)' OUTCOME \
+      then gsub("[^\\s@<>,;:()]+@[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)*\\.[A-Za-z][A-Za-z0-9-]*"; "(email hidden)") else . end)' OUTCOME \
   > W/spec/outcome-spec.v$(jq -r .specification.version OUTCOME).json
 cp SP/app-spec.json W/spec/app-spec.json
 ```

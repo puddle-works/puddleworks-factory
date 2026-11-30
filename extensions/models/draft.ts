@@ -2785,7 +2785,12 @@ export const model = {
               "Fix it, then run revise again.",
           );
         }
-        const changes = specChanges(old.spec, now);
+        // The old copy has its emails hidden, so compare it with the new one
+        // hidden the same way: an unchanged item then stays unchanged, and no
+        // address reaches the change plan.
+        const shownOld = withoutEmails(old.spec);
+        const shownNow = withoutEmails(now);
+        const changes = specChanges(shownOld, shownNow);
         const source = {
           url: now.request.url,
           version: to,
@@ -2844,7 +2849,7 @@ export const model = {
           appSpecFile,
           [
             `spec/change-plan.v${to}.md`,
-            changePlan(args.name, old.spec, now, changes),
+            changePlan(args.name, shownOld, shownNow, changes),
           ],
           [
             `spec/outcome-spec.v${to}.json`,

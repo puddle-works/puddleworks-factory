@@ -231,7 +231,11 @@ export function latestOutcome(files: ReadinessFacts["files"]) {
       path: f.path,
       version,
       criteria: list.map((c) => [str(record(c)?.id), str(record(c)?.text)]),
-      phrases: outcomePhrases(spec),
+      // The copy hides emails, so a phrase that held one is not the phrase
+      // agreed; the app spec's own example carries that.
+      phrases: outcomePhrases(spec).filter((p) =>
+        !p.includes("(email hidden)")
+      ),
     };
   }
   return best;

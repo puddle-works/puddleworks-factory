@@ -440,6 +440,27 @@ Deno.test("recipe in the repo: a later outcome spec's phrases count too", () => 
   assertEquals(found.phrases, ["show issue 42", "show issue 7?"]);
 });
 
+// The copy in spec/ hides emails, so a phrase holding one is only there in
+// hidden form: the app spec's own example carries the real one.
+Deno.test("recipe in the repo: a phrase whose email the copy hides isn't counted", () => {
+  const found = assessRecipe(
+    repo({
+      "spec/outcome-spec.v2.json": JSON.stringify({
+        specification: {
+          version: 2,
+          recipe: {
+            examples: [{ phrase: "send issue 42 to (email hidden)" }, {
+              phrase: "show issue 7?",
+            }],
+          },
+        },
+      }),
+    }),
+    DRAFT,
+  );
+  assertEquals(found.phrases, ["show issue 42", "show issue 7?"]);
+});
+
 Deno.test("recipe in the repo: blocks what would stop it reaching the app", () => {
   const blocker = (
     what: string,
