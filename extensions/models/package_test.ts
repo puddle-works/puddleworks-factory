@@ -908,7 +908,9 @@ Deno.test("package: step 3's copy of the outcome spec blanks every email, approv
         "ann@x.io, bob@y.io",
       ],
       environment: "Head office; ask ops@acme.co.uk",
-      constraints: ["Uses npm:zod@3.22.4 and @swamp/git@2026.1.1"],
+      constraints: [
+        "Uses npm:zod@3.22.4, react@18.x, node@v18.x and @swamp/git@2026.1.1",
+      ],
       operationalExpectations: ["Failures go to oncall@acme.co.uk"],
     },
   };
@@ -926,7 +928,7 @@ Deno.test("package: step 3's copy of the outcome spec blanks every email, approv
   }
   // A version pin is not an email.
   assertEquals(JSON.parse(text).specification.constraints, [
-    "Uses npm:zod@3.22.4 and @swamp/git@2026.1.1",
+    "Uses npm:zod@3.22.4, react@18.x, node@v18.x and @swamp/git@2026.1.1",
   ]);
   assertEquals(
     JSON.parse(text).request.initialDescription,
@@ -989,6 +991,27 @@ Deno.test("package: the README takes an inline spec's digest from the text it pa
   const readme = await Deno.readTextFile(new URL("README.md", ROOT));
   assertEquals(readme.includes('"spec=$(cat spec.json)"'), false);
   assertStringIncludes(readme, 'printf %s "$S" | sha256sum');
+  // macOS's interactive zsh doesn't take "# ..." after a command, and the
+  // digest must be of the file the build reads.
+  for (const line of readme.split("\n")) {
+    if (line.includes("sha256sum")) {
+      assertEquals(/\S\s+#/.test(line), false, line);
+    }
+  }
+  assertStringIncludes(readme, "sha256sum $HOME/specs/spec.json");
+  assertStringIncludes(readme, "S=$(cat $HOME/specs/spec.json)");
+});
+
+// The app spec keeps scope.out and the recipe phrases as agreed, so the skill
+// says an email there reaches the repo.
+Deno.test("package: the skill says where an agreed email still reaches the app spec", async () => {
+  const skill = (await Deno.readTextFile(SKILL)).replace(/\s+/g, " ");
+  assertEquals(
+    skill.split("an email in the out-of-scope list or a recipe phrase")
+      .length - 1,
+    2,
+    "step 3 and revise each say it",
+  );
 });
 
 // The copy in the app repo has its emails hidden, so a proposal made from it

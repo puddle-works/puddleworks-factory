@@ -98,3 +98,38 @@ Deno.test("revision: a missing reason is said, not left blank", () => {
     "Why it changed: (the export doesn't say)",
   );
 });
+
+// Capture's export has fields this copy of the contract doesn't name (security,
+// kind, a recipe's whenEmpty). A change to one is still a change.
+Deno.test("revision: a field the plan has no section for still shows as changed", () => {
+  const now = v2((s) => {
+    Object.assign(s, { security: ["Reads stock only"], kind: "app" });
+    (s as Record<string, unknown>).recipe = {
+      ...s.recipe,
+      whenEmpty: "Nothing to reorder",
+    };
+  });
+  const changes = specChanges(V1, now);
+  assertEquals(changes, [
+    {
+      section: "recipe",
+      kind: "changed",
+      text: '{"pieces":[],"whenEmpty":"Nothing to reorder"}',
+      was: '{"pieces":[],"whenEmpty":"Nothing needs reordering."}',
+    },
+    { section: "security", kind: "added", text: '["Reads stock only"]' },
+    { section: "kind", kind: "added", text: "app" },
+  ]);
+  const plan = changePlan("app", V1, now, changes);
+  assertStringIncludes(plan, '- security, added: ["Reads stock only"]');
+  assertEquals(plan.includes("undefined"), false, plan);
+});
+
+// The copies hide emails, so a change to an address alone compares equal.
+Deno.test("revision: says so when the hash moved but nothing it shows did", () => {
+  const now = v2(() => {});
+  now.agreement.specHash = "f".repeat(64);
+  const plan = changePlan("app", V1, now, []);
+  assertEquals(plan.includes("Nothing in the specification changed"), false);
+  assertStringIncludes(plan, "this plan can't show");
+});

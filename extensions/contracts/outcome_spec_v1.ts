@@ -104,15 +104,20 @@ export function parseOutcomeSpec(
 }
 
 /** An email address anywhere in a piece of text. */
-// The domain's last part starts with a letter, so a version pin such as
-// npm:zod@3.22.4 is not taken for one.
+// The domain's last part starts with two letters, so a version such as
+// npm:zod@3.22.4, react@18.x or node@v18.x is not taken for one.
 const EMAIL =
-  /[^\s@<>,;:()]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z][A-Za-z0-9-]*/g;
+  /[^\s@<>,;:()]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}[A-Za-z0-9-]*/g;
+
+/** The text with each email in it shown as "(email hidden)". */
+export function hideEmailsIn(text: string): string {
+  return text.replace(EMAIL, "(email hidden)");
+}
 
 /** Every string in a JSON value, at any depth, with its emails hidden. */
 function hideEmails(value: unknown): unknown {
   if (typeof value === "string") {
-    return value.replace(EMAIL, "(email hidden)");
+    return hideEmailsIn(value);
   }
   if (Array.isArray(value)) return value.map(hideEmails);
   if (value && typeof value === "object") {

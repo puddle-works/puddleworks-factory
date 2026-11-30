@@ -1754,8 +1754,9 @@ async function sha256(text: string): Promise<string> {
 /** The highest-version outcome spec in a spec/ folder, or null when none parses. */
 async function latestOutcomeIn(
   dir: string,
-): Promise<{ path: string; spec: OutcomeSpec } | null> {
-  let best: { path: string; spec: OutcomeSpec } | null = null;
+): Promise<{ path: string; spec: OutcomeSpec; raw: OutcomeSpec } | null> {
+  // raw is the copy as read, with the fields parsing drops.
+  let best: { path: string; spec: OutcomeSpec; raw: OutcomeSpec } | null = null;
   if (!(await exists(dir))) return null;
   for await (const e of Deno.readDir(dir)) {
     if (!e.isFile || !/^outcome-spec\..*\.json$/.test(e.name)) continue;
@@ -1771,7 +1772,11 @@ async function latestOutcomeIn(
       !best ||
       parsed.spec.specification.version > best.spec.specification.version
     ) {
-      best = { path: `${dir}/${e.name}`, spec: parsed.spec };
+      best = {
+        path: `${dir}/${e.name}`,
+        spec: parsed.spec,
+        raw: value as OutcomeSpec,
+      };
     }
   }
   return best;
@@ -2170,7 +2175,9 @@ export const model = {
         "Capture's Define fields (risk, complexity, security, approvers, " +
         "environment, operationalExpectations) are read and kept. revise " +
         "keeps the spec copy as read, with every email blanked or, in free " +
-        "text, hidden. render now requires specDigest, the " +
+        "text, hidden, and its change plan lists every field that " +
+        "changed and says when one it can't show did. render now requires " +
+        "specDigest, the " +
         "SHA-256 of the approved app spec; a call without it is refused and " +
         "writes nothing, and a refused inline spec says its digest is of the " +
         "text exactly as passed. The factory-build skill " +
@@ -2788,8 +2795,8 @@ export const model = {
         // The old copy has its emails hidden, so compare it with the new one
         // hidden the same way: an unchanged item then stays unchanged, and no
         // address reaches the change plan.
-        const shownOld = withoutEmails(old.spec);
-        const shownNow = withoutEmails(now);
+        const shownOld = withoutEmails(old.raw);
+        const shownNow = withoutEmails(agreed);
         const changes = specChanges(shownOld, shownNow);
         const source = {
           url: now.request.url,

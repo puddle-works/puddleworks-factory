@@ -381,13 +381,16 @@ repo may be public one day, so the outcome spec is kept with every person's
 email blank; names stay, and `agreement.specHash` covers only `specification`,
 so the copy still matches the agreed version. An email written anywhere else,
 such as an approver or `operationalExpectations`, shows as `(email hidden)`;
-that copy no longer hashes to `specHash`, and nothing needs it to:
+that copy no longer hashes to `specHash`, and nothing needs it to. The app
+spec keeps the out-of-scope list and recipe phrases as agreed, so an email in
+the out-of-scope list or a recipe phrase does reach the repo, and step 9's
+emails check lists it: have the request reworded in the tool it came from.
 
 ```bash
 mkdir -p W/spec
 jq '.agreement.agreedBy.email = "" | .participants |= map(.email = "")
   | walk(if type == "string"
-      then gsub("[^\\s@<>,;:()]+@[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)*\\.[A-Za-z][A-Za-z0-9-]*"; "(email hidden)") else . end)' OUTCOME \
+      then gsub("[^\\s@<>,;:()]+@[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)*\\.[A-Za-z]{2,}[A-Za-z0-9-]*"; "(email hidden)") else . end)' OUTCOME \
   > W/spec/outcome-spec.v$(jq -r .specification.version OUTCOME).json
 cp SP/app-spec.json W/spec/app-spec.json
 ```
@@ -1261,7 +1264,11 @@ swamp workflow run @puddleworks/puddleworks-factory-revise --input name=NAME \
 
 `succeeded` means it wrote `W/spec/outcome-spec.vN.json` and
 `W/spec/change-plan.vN.md`, and brought `W/spec/app-spec.json`'s `source`,
-out-of-scope list and recipe phrases up to version `N`. It changes no code,
+out-of-scope list and recipe phrases up to version `N`, as agreed: an email in
+the out-of-scope list or a recipe phrase reaches the repo there, and step 9's
+emails check lists it. Both copies hide emails, so a plan that says something
+it can't show changed may be an address: compare the two versions in the tool
+the request came from. It changes no code,
 tests, manifest or docs. On `failed`: `is for request` means the export is for
 another request; `already meets version` means the app is at that version or
 newer; `No draft` means this swamp repo's model didn't build the app, so run it
