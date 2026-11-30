@@ -1002,16 +1002,37 @@ Deno.test("package: the README takes an inline spec's digest from the text it pa
   assertStringIncludes(readme, "S=$(cat $HOME/specs/spec.json)");
 });
 
-// The app spec keeps scope.out and the recipe phrases as agreed, so the skill
-// says an email there reaches the repo.
-Deno.test("package: the skill says where an agreed email still reaches the app spec", async () => {
-  const skill = (await Deno.readTextFile(SKILL)).replace(/\s+/g, " ");
-  assertEquals(
-    skill.split("an email in the out-of-scope list or a recipe phrase")
-      .length - 1,
-    2,
-    "step 3 and revise each say it",
-  );
+// The app spec keeps agreed text as it is (purpose, title, out of scope,
+// recipe phrases and answers), and step 5 pushes it before step 9 looks, so
+// the skill checks it for an email before anything is committed.
+Deno.test("package: the app spec is checked for an email before it is committed", async () => {
+  const raw = await Deno.readTextFile(SKILL);
+  const skill = raw.replace(/\s+/g, " ");
+  for (const field of ["purpose", "title", "recipe answers"]) {
+    assertStringIncludes(skill, field);
+  }
+  const scan = /\njq -r '(\[\.\. \| strings[^']*)' SP\/app-spec\.json/.exec(raw)
+    ?.[1];
+  assertEquals(typeof scan, "string", "step 3's email scan");
+  assertStringIncludes(raw, `jq -r '${scan}' W/spec/app-spec.json`);
+  const out = await new Deno.Command("jq", {
+    args: ["-r", scan!],
+    stdin: "piped",
+    stdout: "piped",
+  }).spawn();
+  const w = out.stdin.getWriter();
+  await w.write(new TextEncoder().encode(JSON.stringify({
+    title: "Stock count",
+    specification: {
+      purpose: "Send the list to ops@acme.co.uk",
+      outOfScope: ["Uses npm:zod@3.22.4 and react@18.x"],
+      recipe: { examples: [{ phrase: "x", answer: "Ask jo@acme.co.uk" }] },
+    },
+  })));
+  await w.close();
+  const lines = new TextDecoder().decode((await out.output()).stdout).trim()
+    .split("\n");
+  assertEquals(lines, ["Ask jo@acme.co.uk", "Send the list to ops@acme.co.uk"]);
 });
 
 // The copy in the app repo has its emails hidden, so a proposal made from it

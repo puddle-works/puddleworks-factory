@@ -85,12 +85,41 @@ export function specChanges(old: OutcomeSpec, now: OutcomeSpec): SpecChange[] {
     (a.recipe?.examples ?? []).map((e) => e.phrase),
     (b.recipe?.examples ?? []).map((e) => e.phrase),
   ));
+  // An example is a phrase and its answer, and revise writes the new answer
+  // into the app spec, so a phrase kept with a new answer is a change.
+  const example = (e: unknown) => {
+    const { phrase, answer, ...more } = e as Record<string, unknown>;
+    const tail = answer === undefined ? canonical(more) : String(answer);
+    return {
+      phrase: String(phrase),
+      text: `${phrase}: ${tail}`,
+      all: canonical(e),
+    };
+  };
+  const was = new Map(
+    (a.recipe?.examples ?? []).map(example).map((e) => [e.phrase, e]),
+  );
+  for (const e of (b.recipe?.examples ?? []).map(example)) {
+    const before = was.get(e.phrase);
+    if (before && before.all !== e.all) {
+      out.push({
+        section: "recipe.examples",
+        kind: "changed",
+        text: e.text,
+        was: before.text,
+      });
+    }
+  }
   // Every other field, those this copy of the contract doesn't name included
   // (security, kind, a recipe's whenEmpty), compared as JSON.
+  // An empty value is the same as none, and so is the default kind, so a copy
+  // kept by an older Factory, which has neither, doesn't differ by them.
   const rest = (spec: unknown, drop: string[]) =>
     Object.fromEntries(
       Object.entries(spec && typeof spec === "object" ? spec : {})
-        .filter(([k]) => !drop.includes(k)),
+        .filter(([k, v]) =>
+          !drop.includes(k) && !isEmpty(v) && !(k === "kind" && v === "recipe")
+        ),
     ) as Record<string, unknown>;
   const others = (s: unknown) => {
     const top = rest(s, KNOWN);
@@ -130,6 +159,14 @@ const KNOWN = [
   "acceptanceCriteria",
   "recipe",
 ];
+
+/** Nothing, an empty string, list or object. */
+function isEmpty(v: unknown): boolean {
+  return v === undefined || v === null || v === "" ||
+    (Array.isArray(v)
+      ? v.length === 0
+      : typeof v === "object" && Object.keys(v as object).length === 0);
+}
 
 /** JSON with object keys in order, so equal values compare equal. */
 function canonical(v: unknown): string {
@@ -188,8 +225,8 @@ export function changePlan(
     lines.push(
       old.agreement.specHash === now.agreement.specHash
         ? "Nothing in the specification changed. Only the version and hash the app meets do."
-        : "Something changed that this plan can't show: both copies hide emails, " +
-          "so it may be an address. Compare the two versions in the tool the " +
+        : "Something changed that this plan can't show, such as an email, " +
+          "which both copies hide. Compare the two versions in the tool the " +
           "request came from.",
     );
     return lines.join("\n") + "\n";

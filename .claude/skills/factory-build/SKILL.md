@@ -367,10 +367,17 @@ agreed values into `SP/app-spec.json` (keep `source` as it is), then check it:
 
 ```bash
 jq -e '.name and .specification.output != "" and .delivery.method != ""' SP/app-spec.json
+jq -r '[.. | strings | select(test("[^\\s@<>,;:()]+@[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)*\\.[A-Za-z]{2,}[A-Za-z0-9-]*"))] | unique[]' SP/app-spec.json
 sha256sum SP/app-spec.json | cut -d' ' -f1
 ```
 
-The second line prints the SHA-256 of the spec the user just agreed: keep it as
+The second line prints each text in the app spec that holds an email. The app
+spec keeps agreed text as it is (the purpose, title, out-of-scope list, recipe
+phrases and recipe answers), and step 5 pushes it before step 9's emails check
+looks, so an address there would stay in the branch's history. If it prints
+anything other than an example or no-reply address, stop: have the request
+reworded in the tool it came from, and start step 3 again from the new export.
+The third line prints the SHA-256 of the spec the user just agreed: keep it as
 `DIGEST`. Step 5 renders only a spec whose text still has that SHA-256, so if
 the app spec changes after this, the user agrees it again and you take
 `DIGEST` again.
@@ -382,9 +389,7 @@ email blank; names stay, and `agreement.specHash` covers only `specification`,
 so the copy still matches the agreed version. An email written anywhere else,
 such as an approver or `operationalExpectations`, shows as `(email hidden)`;
 that copy no longer hashes to `specHash`, and nothing needs it to. The app
-spec keeps the out-of-scope list and recipe phrases as agreed, so an email in
-the out-of-scope list or a recipe phrase does reach the repo, and step 9's
-emails check lists it: have the request reworded in the tool it came from.
+spec keeps agreed text as it is, which is why it was checked for an email above.
 
 ```bash
 mkdir -p W/spec
@@ -1264,18 +1269,23 @@ swamp workflow run @puddleworks/puddleworks-factory-revise --input name=NAME \
 
 `succeeded` means it wrote `W/spec/outcome-spec.vN.json` and
 `W/spec/change-plan.vN.md`, and brought `W/spec/app-spec.json`'s `source`,
-out-of-scope list and recipe phrases up to version `N`, as agreed: an email in
-the out-of-scope list or a recipe phrase reaches the repo there, and step 9's
-emails check lists it. Both copies hide emails, so a plan that says something
-it can't show changed may be an address: compare the two versions in the tool
-the request came from. It changes no code,
+out-of-scope list and recipe phrases and answers up to version `N`, as agreed.
+Both copies hide emails, so a plan that says something it can't show changed
+may be an address: compare the two versions in the tool the request came from. It changes no code,
 tests, manifest or docs. On `failed`: `is for request` means the export is for
 another request; `already meets version` means the app is at that version or
 newer; `No draft` means this swamp repo's model didn't build the app, so run it
 from the one that did; `is not the specification agreed` means the export was
 edited after it was agreed, so export it again rather than edit it.
 
-Commit what it wrote untouched, so the diff shows it:
+Before anything is committed, check the app spec for an email, as step 3 does,
+and stop the same way if it prints one:
+
+```bash
+jq -r '[.. | strings | select(test("[^\\s@<>,;:()]+@[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)*\\.[A-Za-z]{2,}[A-Za-z0-9-]*"))] | unique[]' W/spec/app-spec.json
+```
+
+Then commit what it wrote untouched, so the diff shows it:
 
 ```bash
 git -C W add spec/

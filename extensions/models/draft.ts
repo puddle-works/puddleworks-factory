@@ -2176,7 +2176,8 @@ export const model = {
         "environment, operationalExpectations) are read and kept. revise " +
         "keeps the spec copy as read, with every email blanked or, in free " +
         "text, hidden, and its change plan lists every field that " +
-        "changed and says when one it can't show did. render now requires " +
+        "changed, recipe answers included, and says when one it can't " +
+        "show did. render now requires " +
         "specDigest, the " +
         "SHA-256 of the approved app spec; a call without it is refused and " +
         "writes nothing, and a refused inline spec says its digest is of the " +

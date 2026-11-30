@@ -1,0 +1,82 @@
+{
+  "extension": "@puddleworks/puddleworks-factory",
+  "version": "2026.11.30.1",
+  "reviewedAt": "2026-11-30T17:55:00Z",
+  "dimensions": [
+    {
+      "id": "credentials-secrets",
+      "verdict": "pass",
+      "note": "git diff 4bf8e67..HEAD (HEAD 34e08ff) adds no credential, token, env read or secret to a shipped file. specHash/specDigest are public SHA-256 values. revise's change plan and copy are built from loadOutcomeSpec's raw value with request.url through shownUrl (spec_source.ts:294-303), so a login or query in the request link is not stored; the round-6 fix passes shownNow (hidden) to changePlan (draft.ts:2859), so the changeSummary printed as 'Why it changed' has its emails hidden. Refusal messages print the source label and two hashes, never the inline spec (spec_source.ts:287-293, draft.ts:2426-2438). .beads/ and the review reports are not in manifest.yaml, so they don't ship."
+    },
+    {
+      "id": "logging-quality",
+      "verdict": "pass",
+      "note": "No logger call is added or changed since 4bf8e67 apart from revise's existing 'Revising {name} from {source}' using sourceLabel, which never prints inline JSON (draft.ts:2721-2724). New errors name what failed and what to do: '<where> is not the specification agreed ... Export it again' (spec_source.ts:287-293), SPEC_DIGEST_NEEDED, and the inline $(cat) newline hint (draft.ts:2426-2438), each pinned by a test. The new readiness blocker (recipes.ts:485-488) quotes only the hidden phrase. The change plan's 'may be an address' wording is a contract/output problem, rated under api-contracts."
+    },
+    {
+      "id": "error-handling",
+      "verdict": "pass",
+      "note": "Every new refusal fails closed before writing: the outcome hash check inside loadOutcomeSpec, render's digest compare before renderDraft, specDigest required by RenderArgsSchema and workflow-build.yaml:59-62. The skill explains each message where the builder meets it (SKILL.md:301-303, the step 5 table rows for 'has changed since it was approved' and 'specDigest must be', and the revise failure list). latestOutcomeIn now also returns the copy as read (draft.ts:1755-1783); it only reaches it after parseOutcomeSpec succeeded, so withoutEmails(old.raw) always has agreement and participants. specChanges' new generic compare guards a non-object spec/recipe (revision.ts:90-99). I ran revise on five scenarios in a git-archive copy (answer-only change, answer plus constraint, an old 2026.11.23.1-style parsed copy, a changeSummary-only re-agreement, an email in scope.out): none threw, and the changeSummary-only case correctly says 'Nothing in the specification changed', since outcomeSpecHash leaves out version and changeSummary (spec_source.ts:260-263)."
+    },
+    {
+      "id": "testing-completeness",
+      "verdict": "issue",
+      "note": "LOW (test gaps, new in this release). TMPDIR=<scratchpad>/tmp deno test -A --permit-no-files in the release checkout: 702 passed, 0 failed, with the 10 bash and 10 zsh step-4 cases. deno fmt --check clean (120 files); deno check of draft.ts and web.ts passes; deno lint --json gives the same findings, file by file and rule by rule, as a git archive of 4bf8e67 (63 distinct file/rule rows each, all no-import-prefix or require-await), so none is new. I mutated a git-archive copy of HEAD 11 ways and ran all of extensions/ (699 tests): 10 are caught: revise comparing old.spec instead of old.raw; uncarried hidden phrases emptied (recipes.ts:485) or readiness 'hidden' emptied (readiness.ts:241); carried not hidden (recipes.ts:484); the plan's hash branch forced to 'Nothing changed' (revision.ts:189); security/kind/effects added to KNOWN; the recipe rest dropped (revision.ts:98); the regex back to one letter (outcome_spec_v1.ts:110); shownNow from the parsed spec; changePlan given the raw now. One survives: replacing canonical(x[key]) !== canonical(y[key]) with plain JSON.stringify (revision.ts ~108), because no test gives the two copies the same object with keys in another order, so a key-order-only difference would show as a change unnoticed. And no test changes a recipe example's answer, which is how the api-contracts problem below goes unnoticed. Fix: in revision_test.ts add (a) a case where v1 and v2 have the same recipe/effects with keys in another order and assert specChanges is [], and (b) a case where only examples[0].answer changes, alone and together with a constraint, asserting the plan names the phrase and its new answer."
+    },
+    {
+      "id": "idempotency-resilience",
+      "verdict": "pass",
+      "note": "revise's resume check (draft.ts:2763-2767) compares old.spec.agreement.specHash with the new one; withoutEmails leaves the hex hash alone, so a hidden copy still lets a stopped run finish, and the finishing path writes only spec/app-spec.json (draft.ts:2851-2865), unchanged by 34e08ff. Reading old.raw instead of old.spec changes only what the plan compares, not what decides finishing. A rerun after any refusal starts clean because assess, prefill, revise and render refuse before writing. The step-4 worktree block is unchanged since round 4 and its 20 bash/zsh cases pass against real git. The SKILL.md config block still accepts a factory-build.json with the dropped worktrees key: I ran it in bash and zsh -f with {\"worktrees\":\"orca\",\"org\":\"acme\"} and {\"worktrees\":\"bogus\"}: both work and the key is ignored, as the upgrade note says."
+    },
+    {
+      "id": "api-contracts",
+      "verdict": "issue",
+      "note": "MEDIUM (partly in 2026.11.23.1; the claim that hides it is new). revise's change plan still can't see a change to a recipe example's answer, although the release note now says 'its change plan lists every field that changed and says when one it can't show did' (draft.ts:2178-2179). specChanges compares only example phrases (revision.ts:83-87) and the new generic compare drops recipe.examples (revision.ts:97). Capture's examples are {phrase, answer} and the answer is agreed content ('A turn it must answer, and what the answer shows', puddleworks-capture model.ts RecipeSchema; also docs/contracts/outcome-spec.v1.example.json), and revise does write the new answers into spec/app-spec.json (draft.ts:2806-2817). I ran revise in a git-archive copy with v2 re-hashed by outcomeSpecHash: (A) only examples[0].answer changed ('...with how many to order' to '...with its supplier and price'): the plan says 'Something changed that this plan can't show: both copies hide emails, so it may be an address. Compare the two versions...', which points the builder at the wrong cause; (B) the same answer change plus one new constraint: the plan lists only 'constraints, added: Works offline' and says nothing about the answer, while its own 'Every revision' list and SKILL.md:1288 tell the builder to change the finished code 'only where the plan says'. So an agreed change to what the recipe answers is silently left out of the plan, and Capture's build-result check (build.ts) checks phrases and whenEmpty, not answers, so nothing later catches it. Fix: in specChanges, for each phrase in both versions whose answer differs, push {section: 'recipe.examples', kind: 'changed', text: `${phrase}: ${newAnswer}`, was: `${phrase}: ${oldAnswer}`}, or compare each example as canonical JSON keyed by phrase (so any other per-example field is covered too); and make the empty-plan sentence say 'something this plan can't show changed, such as an address both copies hide' rather than single out addresses. Also LOW, new: an app revised under 2026.11.23.1 has a copy written from the parsed spec (4bf8e67 draft.ts:2810, withoutEmails(now)), without effects or recipe.candidateExtensions; revising it now lists 'recipe, changed: {\"candidateExtensions\":[],...} (was: {...})' and 'effects, added' though neither changed (my scenario C). Likewise a v1 with no kind and a v2 with kind 'recipe' shows 'kind, added: recipe', which means the same thing. It errs toward showing, so it is noise, not loss. Fix: treat a key missing from the old copy and equal to its empty value or default (candidateExtensions [], kind 'recipe') as unchanged, or say in the plan that a field 'added' may only be new to the copy. Otherwise the contract holds: render's required specDigest is marked required with no default in workflow-build.yaml, README.md and the upgrade note say it is breaking, and outcomeSpecHash matches Capture's (checked by earlier rounds, and the example spec still re-hashes)."
+    },
+    {
+      "id": "resource-management",
+      "verdict": "pass",
+      "note": "No process, handle, server or fetch change in shipped code since 4bf8e67; fetching keeps its timeout, 1 MB cap and https-only redirects (spec_source.ts). hideEmails, canonical and canonicalJson are pure recursive copies of a parsed value already capped at 1 MB; latestOutcomeIn keeps one extra reference (raw) per file read. Tests and my scratch runs clean up their temp folders; nothing was left outside the scratchpad."
+    },
+    {
+      "id": "published-surface-hygiene",
+      "verdict": "pass",
+      "note": "Packaging: with the tree clean at 34e08ff, 'SWAMP_EXTENSION_REVIEW_DIR=$PWD swamp extension push manifest.yaml --dry-run --json' in /Users/mellens/dev/puddleworks-factory-release gave contentHash 6a32756ced575bc2d1cfdabf10b2a28dd5825bdd92cb155ae3b862ccf688adf5 and version 2026.11.30.1, and warnings has only the 'review' key (this report missing). manifest.yaml ships draft.ts, web.ts, 9 workflows, the factory-build skill, README.md, LICENSE and docs/stagecraft/factory-build.yaml; tests, testdata, .beads/ and reports are not listed. Round 6's README issue is fixed: README.md:166 and :180 have no trailing comment and hash $HOME/specs/spec.json, the file the build reads. I piped both lines into 'bash -i' and 'zsh -f -i' with HOME set to a scratch folder holding the example app spec: both print c1b544cd... for the file and 63653948... for the $(cat) text, the same digests Factory's loadAppSpec computes for the file path and for the inline text. I also checked that swamp passes the inline value through unchanged: a scratch swamp repo with a one-step workflow given --input \"spec=$S\" hashed the received string to 63653948..., so the README's inline route can succeed. sha256sum is present on this macOS (/sbin/sha256sum)."
+    },
+    {
+      "id": "schema-strictness",
+      "verdict": "pass",
+      "note": "specDigest is z.preprocess('' -> undefined, z.string().regex(/^[0-9a-f]{64}$/)) with SPEC_DIGEST_NEEDED for missing and malformed values, so a blank cannot skip the check. OutcomeSpecSchema adds only optional fields whose enums match Capture's SPEC_KINDS, RISKS and COMPLEXITIES (puddleworks-capture model.ts). The hash is taken over the value as read, before Zod strips unknown keys (spec_source.ts:286), so effects and candidateExtensions stay covered, and since 34e08ff the change plan compares those unknown keys too. 34e08ff changes no schema."
+    },
+    {
+      "id": "lifetime-gc",
+      "verdict": "pass",
+      "note": "No resource spec changes in draft.ts or web.ts in this release; every spec keeps lifetime 'infinite' and garbageCollection 20, as in 2026.11.23.1."
+    },
+    {
+      "id": "crud-completeness",
+      "verdict": "na",
+      "note": "Neither behavior manages an external resource's create/update/delete lifecycle. This release adds input checks (outcome specHash, required specDigest), optional contract fields, email hiding in the stored outcome-spec copy and change plan, a fuller change-plan compare, a readiness blocker for hidden phrases, and skill/README changes."
+    },
+    {
+      "id": "preflight-checks",
+      "verdict": "pass",
+      "note": "The outcome hash check runs inside loadOutcomeSpec before assess, prefill or revise writes anything (spec_source.ts:286-294; revise at draft.ts:2740). render checks the target, reads the spec and compares the digest before renderDraft or any write (draft.ts:2420-2438). The workflow input schema refuses a missing digest before the method runs. revise runs checkOutputPath on every output before writing any file (draft.ts:2866), and builds the plan from in-memory copies before any write."
+    },
+    {
+      "id": "instance-names",
+      "verdict": "pass",
+      "note": "MECHANICAL. No writeResource call, resource spec or instance name is added or changed since 4bf8e67. draft.ts changes its version, one upgrade entry, render's specDigest argument and check, latestOutcomeIn's return, and what revise compares and writes."
+    },
+    {
+      "id": "data-access",
+      "verdict": "issue",
+      "note": "LOW (pre-existing leak path; the new guidance is incomplete). Round 6's items are fixed: the regex now needs two letters to start the last label (outcome_spec_v1.ts:109-110, SKILL.md:393). I ran step 3's jq exactly as SKILL.md:391-394 writes it, in bash and zsh -f, with /usr/local/bin/jq 1.6 and /usr/bin/jq 1.7.1-apple, on 15 strings: exit 0 every time and output identical to withoutEmails: react@18.x, lodash@4.x, node@v18.x, npm:zod@3.22.4 and @swamp/git@2026.1.1 are kept; ops@acme.io, Ops@Acme.IO, a.b+c@sub.example.co.uk, mailto:jo@acme.io and <tom@a-b.com> are hidden (git@github.com:acme/app.git and pkg@1.0.0-alpha.beta are hidden too; user@localhost is not: known limits, fine). A hidden agreed phrase the app spec doesn't carry now blocks readiness (recipes.ts:484-488) and my mutations confirm the tests pin it. What's left: SKILL.md:384-387 says an email reaches the app spec only through 'the out-of-scope list or a recipe phrase', and that step 9's emails check lists it so the request can be reworded. But prefill also copies desiredOutcome into specification.purpose, the request title into title, and the whole recipe including each example's answer (prefill.ts:125-132), and revise writes recipe answers too (draft.ts:2806-2817). And step 5 commits spec/ untouched and pushes draft/NAME (SKILL.md:556-563) before step 9 runs, so rewording the request afterwards leaves the address in the branch's history on GitHub; the emails check flags current files, and a commit finding is only about authors. The repo is created --private (SKILL.md:417), which is why this is LOW, but step 12 can make it public. Fix: in step 3, before step 4, run the same email regex over SP/app-spec.json (e.g. jq -r '.. | strings' SP/app-spec.json | grep -E '<the regex>') and, if it matches, have the request reworded before anything is committed; and say in SKILL.md:384-387 and the revise section that purpose, title and recipe answers carry agreed text as well. (Minor: two different addresses in the same phrase hide to the same text, so 'carried' at recipes.ts:484 can't tell an edited address from the agreed one; acceptable while revise and prefill write the phrases themselves.)"
+    },
+    {
+      "id": "version-upgrades",
+      "verdict": "pass",
+      "note": "manifest.yaml:3, draft.ts and web.ts:29 are all 2026.11.30.1; the dry run shows 2026.11.30.1 is free (only the review warning) and 'git grep 2026.11.28.1' over the shipped paths finds nothing, so no upgrade entry names the unpublished branch version. Each behavior's upgrades end 2026.11.23.1 then 2026.11.30.1 with identity upgradeAttributes (draft.ts:2141, 2170-2192; web.ts:76-82). No stored resource schema changes, so 'No data migration required' holds. The draft note's claim that the change plan 'lists every field that changed' is not quite true (recipe example answers); that is rated under api-contracts, since the fix belongs in the code, not the note."
+    }
+  ]
+}
