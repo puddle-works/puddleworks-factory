@@ -79,6 +79,9 @@ V2.specification.version = 2;
 V2.specification.changeSummary = "Orders go to suppliers now.";
 V2.specification.scope.in.push("Sending orders to suppliers");
 V2.specification.scope.out = ["Prices and invoices"];
+// Fields Factory's copy of the contract doesn't know, which specHash covers.
+V2.specification.effects = { kind: "read", changes: [] };
+V2.specification.risk = "low";
 V2.agreement.specHash = await outcomeSpecHash(V2);
 
 function v2(edit: (s: Record<string, unknown>) => void = () => {}) {
@@ -118,13 +121,14 @@ Deno.test("revise: writes v2 and its plan, and never touches the app's code", as
 });
 
 // The app repo may be public one day (#145). specHash covers only the
-// specification, so the copy still matches the agreed version.
+// specification, which is kept whole, so the copy still matches its hash.
 Deno.test("revise: keeps v2 in spec/ without anyone's email, names and hash as agreed", async () => {
   await withApp(async (dir, ctx) => {
     const outcome = v2((n) => {
       const next = n as typeof OUTCOME;
       next.agreement.agreedBy.email = "priya.shah@acme-stores.co.uk";
       next.participants[1].email = "tom.reyes@acme-stores.co.uk";
+      next.request.url = "https://priya:Hunter2pw@capture.acme.io/requests/1";
     });
     await run(ctx, { outcomeSpec: outcome });
     const text = await Deno.readTextFile(`${dir}/spec/outcome-spec.v2.json`);
@@ -136,6 +140,9 @@ Deno.test("revise: keeps v2 in spec/ without anyone's email, names and hash as a
       ["Priya Shah", "Tom Reyes"],
     );
     assertEquals(saved.agreement.specHash, V2.agreement.specHash);
+    assertEquals(saved.specification, V2.specification);
+    assertEquals(await outcomeSpecHash(saved), V2.agreement.specHash);
+    assertEquals(saved.request.url, "https://capture.acme.io/requests/1");
     assertEquals(
       saved.specification.changeSummary,
       JSON.parse(outcome).specification.changeSummary,

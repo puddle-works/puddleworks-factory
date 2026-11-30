@@ -266,11 +266,13 @@ export function outcomeSpecHash(value: unknown): Promise<string> {
 /**
  * Read and check an outcome spec, from the same places as an app spec. One
  * whose specification isn't the one its specHash says was agreed is refused.
+ * `spec` is it as Factory's copy of the contract reads it; `raw` is it with
+ * every field it had. Both show the request link without a login or query.
  */
 export async function loadOutcomeSpec(
   source: string,
   io: SpecIo,
-): Promise<{ spec: OutcomeSpec; source: string }> {
+): Promise<{ spec: OutcomeSpec; raw: OutcomeSpec; source: string }> {
   const { value, from, where } = await readValue(source, io);
   const parsed = parseOutcomeSpec(value);
   if (!parsed.ok) {
@@ -289,11 +291,15 @@ export async function loadOutcomeSpec(
         "from where it was agreed, rather than editing it.",
     );
   }
+  const shown = <T extends OutcomeSpec>(s: T): T => ({
+    ...s,
+    request: { ...s.request, url: shownUrl(s.request.url) },
+  });
   return {
-    spec: {
-      ...spec,
-      request: { ...spec.request, url: shownUrl(spec.request.url) },
-    },
+    spec: shown(spec),
+    // Every field as read, those Factory's copy of the contract drops
+    // included, so a stored copy still matches its specHash.
+    raw: shown(value as OutcomeSpec),
     source: from,
   };
 }

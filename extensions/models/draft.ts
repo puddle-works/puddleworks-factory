@@ -2701,7 +2701,10 @@ export const model = {
           "",
         );
         await checkDraftTarget(root, draft.data);
-        const { spec: now } = await loadOutcomeSpec(args.outcomeSpec, io);
+        const { spec: now, raw: agreed } = await loadOutcomeSpec(
+          args.outcomeSpec,
+          io,
+        );
         const old = await latestOutcomeIn(`${root}/spec`);
         if (!old) {
           throw new Error(
@@ -2816,7 +2819,7 @@ export const model = {
           ],
           [
             `spec/outcome-spec.v${to}.json`,
-            JSON.stringify(withoutEmails(now), null, 2) + "\n",
+            JSON.stringify(withoutEmails(agreed), null, 2) + "\n",
           ],
         ];
         for (const [path] of files) await checkOutputPath(root, path);

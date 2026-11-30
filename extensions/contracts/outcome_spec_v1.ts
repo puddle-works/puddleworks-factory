@@ -95,8 +95,11 @@ export function parseOutcomeSpec(
 
 /**
  * The outcome spec as an app repo keeps it, with every person's email blank,
- * since the repo may be public one day (#145). Names stay. `agreement.specHash`
- * covers only `specification`, so the copy still matches the agreed version.
+ * since the repo may be public one day (#145). Names stay, and so does every
+ * other field, those this copy of the contract doesn't know included. Pass
+ * the spec as read, not as parsed: parsing drops fields such as
+ * `candidateExtensions` that `agreement.specHash` covers, and the copy would
+ * no longer match it. With the whole `specification` kept, it does.
  */
 export function withoutEmails(spec: OutcomeSpec): OutcomeSpec {
   return {
