@@ -1,9 +1,13 @@
 // render writes only into the root of a checkout of the approved app repo
 // (#48), and only from the spec a person approved (#51). Every refusal writes
 // no file and no resource.
-import { assertEquals, assertRejects } from "jsr:@std/assert@1.0.19";
+import {
+  assertEquals,
+  assertRejects,
+  assertStringIncludes,
+} from "jsr:@std/assert@1.0.19";
 import { model } from "./draft.ts";
-import { appCheckout } from "../lib/target_testing.ts";
+import { appCheckout, approved } from "../lib/target_testing.ts";
 import { fakeSwamp, passingTests } from "../lib/evidence_testing.ts";
 
 const EXAMPLE_TEXT = await Deno.readTextFile(
@@ -32,18 +36,20 @@ function makeContext() {
   };
 }
 
-const render = (
+const render = async (
   targetDir: string,
   over: Record<string, unknown> = {},
   ctx = makeContext(),
 ) =>
   model.methods.render.execute(
-    model.methods.render.arguments.parse({
-      spec: EXAMPLE_TEXT,
-      targetDir,
-      repository: REPO,
-      ...over,
-    }),
+    model.methods.render.arguments.parse(
+      await approved({
+        spec: EXAMPLE_TEXT,
+        targetDir,
+        repository: REPO,
+        ...over,
+      }),
+    ),
     ctx,
   );
 
@@ -116,6 +122,20 @@ Deno.test("target: the spec file a person approved renders; the same file edited
   } finally {
     await Deno.remove(dir, { recursive: true });
     await Deno.remove(specDir, { recursive: true });
+  }
+});
+
+Deno.test("target: render needs the approved spec's SHA-256, and says how to get it", () => {
+  for (const specDigest of [undefined, ""]) {
+    const parsed = model.methods.render.arguments.safeParse({
+      spec: EXAMPLE_TEXT,
+      targetDir: "/tmp/app",
+      repository: REPO,
+      specDigest,
+    });
+    assertEquals(parsed.success, false, String(specDigest));
+    assertStringIncludes(parsed.error!.message, "specDigest");
+    assertStringIncludes(parsed.error!.message, "sha256sum");
   }
 });
 

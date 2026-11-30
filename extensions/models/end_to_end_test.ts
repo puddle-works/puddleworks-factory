@@ -393,7 +393,12 @@ Deno.test("end to end: the Factory's checkout, another repo and a changed spec w
     for (const [targetDir, says] of refusals) {
       await assertRejects(
         () =>
-          run("render", { spec: SPEC_TEXT, targetDir, repository: REPO }, ctx),
+          run("render", {
+            spec: SPEC_TEXT,
+            specDigest: SPEC_SHA256,
+            targetDir,
+            repository: REPO,
+          }, ctx),
         Error,
         says,
       );
@@ -428,7 +433,12 @@ Deno.test("end to end: a render interrupted before its record resumes with overw
     const store = new Map<string, Record<string, unknown>>();
     const ctx = contextOver(store);
     ctx.failWrites = 1;
-    const args = { spec: SPEC_TEXT, targetDir: dir, repository: REPO };
+    const args = {
+      spec: SPEC_TEXT,
+      specDigest: SPEC_SHA256,
+      targetDir: dir,
+      repository: REPO,
+    };
     await assertRejects(() => run("render", args, ctx), Error, "interrupted");
     assert((await snapshot(dir)).has("manifest.yaml"));
     assertEquals(store.has(NAME), false);

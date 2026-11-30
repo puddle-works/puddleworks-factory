@@ -71,3 +71,26 @@ export async function gitCheckout(
   };
   return { dir, commit };
 }
+
+/**
+ * render's arguments with `specDigest` the SHA-256 of the spec's text, inline
+ * or in a file, as a person approving it would take it. A digest already
+ * given is kept.
+ */
+export async function approved<T extends Record<string, unknown>>(
+  args: T,
+): Promise<T & { specDigest: string }> {
+  const spec = String(args.spec);
+  const text = spec.trim().startsWith("{")
+    ? spec
+    : await Deno.readTextFile(spec);
+  const hash = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(text),
+  );
+  const specDigest = Array.from(
+    new Uint8Array(hash),
+    (b) => b.toString(16).padStart(2, "0"),
+  ).join("");
+  return { specDigest, ...args };
+}

@@ -13,7 +13,7 @@ import { model, renderDraft } from "./draft.ts";
 import { DRAFT_LINE, recipeFromWorkflow } from "../lib/recipes.ts";
 import { parseAppSpec } from "../contracts/app_spec_v1.ts";
 import { REVIEW_DIMENSIONS } from "../lib/readiness.ts";
-import { appCheckout } from "../lib/target_testing.ts";
+import { appCheckout, approved } from "../lib/target_testing.ts";
 import {
   fakeQuality,
   passingTests,
@@ -285,11 +285,13 @@ async function drafted(
   try {
     const ctx = makeContext(swampCalls);
     await model.methods.render.execute(
-      model.methods.render.arguments.parse({
-        spec: JSON.stringify(input),
-        targetDir: dir,
-        repository: REPO,
-      }),
+      model.methods.render.arguments.parse(
+        await approved({
+          spec: JSON.stringify(input),
+          targetDir: dir,
+          repository: REPO,
+        }),
+      ),
       ctx,
     );
     await fn(dir, ctx);
@@ -535,18 +537,20 @@ Deno.test("recipe through the model: a result after a new draft doesn't report t
     await finish(dir);
     await readinessOf(dir, ctx);
     await model.methods.render.execute(
-      model.methods.render.arguments.parse({
-        spec: JSON.stringify(spec({
-          recipe: {
-            examples: [{ phrase: "show ticket 9", answer: "" }],
-            pieces: [{ name: "number", shape: "int" }],
-            whenEmpty: "",
-          },
-        })),
-        targetDir: dir,
-        repository: REPO,
-        overwrite: true,
-      }),
+      model.methods.render.arguments.parse(
+        await approved({
+          spec: JSON.stringify(spec({
+            recipe: {
+              examples: [{ phrase: "show ticket 9", answer: "" }],
+              pieces: [{ name: "number", shape: "int" }],
+              whenEmpty: "",
+            },
+          })),
+          targetDir: dir,
+          repository: REPO,
+          overwrite: true,
+        }),
+      ),
       ctx,
     );
     await model.methods.result.execute(

@@ -28,7 +28,7 @@ import {
 } from "./draft.ts";
 import type { AppSpec } from "../contracts/app_spec_v1.ts";
 import { scanFile } from "../lib/visibility.ts";
-import { appCheckout } from "../lib/target_testing.ts";
+import { appCheckout, approved } from "../lib/target_testing.ts";
 
 const EXAMPLE_TEXT = await Deno.readTextFile(
   new URL("../../docs/contracts/app-spec.v1.example.json", import.meta.url),
@@ -886,7 +886,8 @@ Deno.test("method: a checkout path that reads as a secret writes no file and no 
   try {
     const ctx = makeContext();
     await assertRejects(
-      () => model.methods.render.execute(renderArgs(dir), ctx),
+      async () =>
+        model.methods.render.execute(await approved(renderArgs(dir)), ctx),
       Error,
       "reads as a secret",
     );
@@ -905,9 +906,9 @@ Deno.test("method: an app name that reads as a secret writes no file and no reso
     const ctx = makeContext();
     const spec = JSON.stringify({ ...OBSIDIAN, name: TOKEN_LIKE[0] });
     await assertRejects(
-      () =>
+      async () =>
         model.methods.render.execute(
-          renderArgs(dir, false, "public", spec),
+          await approved(renderArgs(dir, false, "public", spec)),
           ctx,
         ),
       Error,
@@ -931,7 +932,8 @@ Deno.test("method: a file that can't be written leaves the checkout as it was", 
   try {
     const ctx = makeContext();
     await assertRejects(
-      () => model.methods.render.execute(renderArgs(dir), ctx),
+      async () =>
+        model.methods.render.execute(await approved(renderArgs(dir)), ctx),
       Error,
       "no file was changed",
     );
@@ -965,9 +967,9 @@ Deno.test("method: an error never repeats a secret from the spec", async () => {
       required: false,
       default: token,
     }] as typeof spec.specification.inputs;
-    const err = await assertRejects(() =>
+    const err = await assertRejects(async () =>
       model.methods.render.execute(
-        renderArgs(dir, false, "public", JSON.stringify(spec)),
+        await approved(renderArgs(dir, false, "public", JSON.stringify(spec))),
         makeContext(),
       )
     );
@@ -1016,9 +1018,9 @@ Deno.test("method: a reserved app name writes no file and no resource", async ()
       const ctx = makeContext();
       const spec = JSON.stringify({ ...OBSIDIAN, name: `${prefix}foo` });
       await assertRejects(
-        () =>
+        async () =>
           model.methods.render.execute(
-            renderArgs(dir, false, "public", spec),
+            await approved(renderArgs(dir, false, "public", spec)),
             ctx,
           ),
         Error,
@@ -1038,7 +1040,7 @@ Deno.test("method: writes every file and records them in a draft resource", asyn
   const dir = await appRepo();
   try {
     const ctx = makeContext();
-    await model.methods.render.execute(renderArgs(dir), ctx);
+    await model.methods.render.execute(await approved(renderArgs(dir)), ctx);
     const wf = await Deno.readTextFile(
       `${dir}/workflows/workflow-obsidian-scan.yaml`,
     );
@@ -1070,7 +1072,7 @@ Deno.test("method: visibility private reaches the written manifest", async () =>
   const dir = await appRepo();
   try {
     await model.methods.render.execute(
-      renderArgs(dir, false, "private"),
+      await approved(renderArgs(dir, false, "private")),
       makeContext(),
     );
     const manifest = parseYaml(
@@ -1090,6 +1092,7 @@ Deno.test("method: visibility is private when not given", () => {
     spec: EXAMPLE_TEXT,
     targetDir: "/x",
     repository: REPO,
+    specDigest: "0".repeat(64),
   });
   assertEquals(args.visibility, "private");
 });
@@ -1111,7 +1114,7 @@ Deno.test("method: an existing LICENSE is kept and does not block the draft", as
   try {
     await Deno.writeTextFile(`${dir}/LICENSE`, "theirs");
     const ctx = makeContext();
-    await model.methods.render.execute(renderArgs(dir), ctx);
+    await model.methods.render.execute(await approved(renderArgs(dir)), ctx);
     assertEquals(await Deno.readTextFile(`${dir}/LICENSE`), "theirs");
     assertEquals(
       (ctx.writes[0].data.files as string[]).includes("LICENSE"),
@@ -1132,7 +1135,7 @@ Deno.test("method: an existing ci.yml is kept and does not block the draft", asy
     await Deno.mkdir(`${dir}/.github/workflows`, { recursive: true });
     await Deno.writeTextFile(`${dir}/.github/workflows/ci.yml`, "theirs");
     const ctx = makeContext();
-    await model.methods.render.execute(renderArgs(dir), ctx);
+    await model.methods.render.execute(await approved(renderArgs(dir)), ctx);
     assertEquals(
       await Deno.readTextFile(`${dir}/.github/workflows/ci.yml`),
       "theirs",
@@ -1154,7 +1157,10 @@ Deno.test("method: an existing ci.yml is kept and does not block the draft", asy
 Deno.test("method: a repo with no ci.yml gets one", async () => {
   const dir = await appRepo();
   try {
-    await model.methods.render.execute(renderArgs(dir), makeContext());
+    await model.methods.render.execute(
+      await approved(renderArgs(dir)),
+      makeContext(),
+    );
     assertStringIncludes(
       await Deno.readTextFile(`${dir}/.github/workflows/ci.yml`),
       "publish.yml@v0.2.3",
@@ -1169,7 +1175,7 @@ Deno.test("method: an existing CLAUDE.md keeps its text and gets the app section
   try {
     await Deno.writeTextFile(`${dir}/CLAUDE.md`, "# Repo rules\n");
     const ctx = makeContext();
-    await model.methods.render.execute(renderArgs(dir), ctx);
+    await model.methods.render.execute(await approved(renderArgs(dir)), ctx);
     const doc = await Deno.readTextFile(`${dir}/CLAUDE.md`);
     assertEquals(doc.startsWith("# Repo rules\n\n" + CLAUDE_BEGIN), true);
     assertStringIncludes(doc, "## Bounded purpose");
@@ -1185,13 +1191,20 @@ Deno.test("method: a CLAUDE.md that already has the app section needs overwrite=
     const old = `# Repo rules\n\n${CLAUDE_BEGIN}\nold\n${CLAUDE_END}\n`;
     await Deno.writeTextFile(`${dir}/CLAUDE.md`, old);
     await assertRejects(
-      () => model.methods.render.execute(renderArgs(dir), makeContext()),
+      async () =>
+        model.methods.render.execute(
+          await approved(renderArgs(dir)),
+          makeContext(),
+        ),
       Error,
       "CLAUDE.md",
     );
     assertEquals(await Deno.readTextFile(`${dir}/CLAUDE.md`), old);
     const ctx = makeContext();
-    await model.methods.render.execute(renderArgs(dir, true), ctx);
+    await model.methods.render.execute(
+      await approved(renderArgs(dir, true)),
+      ctx,
+    );
     const doc = await Deno.readTextFile(`${dir}/CLAUDE.md`);
     assertEquals(doc.startsWith("# Repo rules\n\n" + CLAUDE_BEGIN), true);
     assertEquals(doc.includes("\nold\n"), false);
@@ -1211,7 +1224,8 @@ Deno.test("method: refuses to overwrite an existing file and writes nothing", as
     );
     const ctx = makeContext();
     await assertRejects(
-      () => model.methods.render.execute(renderArgs(dir), ctx),
+      async () =>
+        model.methods.render.execute(await approved(renderArgs(dir)), ctx),
       Error,
       "workflows/workflow-obsidian-scan.yaml",
     );
@@ -1236,7 +1250,10 @@ Deno.test("method: overwrite=true replaces existing files", async () => {
       `${dir}/workflows/workflow-obsidian-scan.yaml`,
       "mine",
     );
-    await model.methods.render.execute(renderArgs(dir, true), makeContext());
+    await model.methods.render.execute(
+      await approved(renderArgs(dir, true)),
+      makeContext(),
+    );
     assertStringIncludes(
       await Deno.readTextFile(`${dir}/workflows/workflow-obsidian-scan.yaml`),
       'name: "@puddleworks/obsidian-scan"',
@@ -1251,7 +1268,11 @@ Deno.test("method: refuses a target that is not a swamp repo checkout", async ()
   try {
     await Deno.mkdir(`${dir}/extensions/models`, { recursive: true });
     await assertRejects(
-      () => model.methods.render.execute(renderArgs(dir), makeContext()),
+      async () =>
+        model.methods.render.execute(
+          await approved(renderArgs(dir)),
+          makeContext(),
+        ),
       Error,
       ".swamp.yaml",
     );
@@ -1279,7 +1300,7 @@ Deno.test("method: the spec can be a file path", async () => {
     await Deno.writeTextFile(specPath, EXAMPLE_TEXT);
     const ctx = makeContext();
     await model.methods.render.execute(
-      renderArgs(dir, false, "public", specPath),
+      await approved(renderArgs(dir, false, "public", specPath)),
       ctx,
     );
     assertEquals(ctx.writes[0].data.specSource, specPath);
@@ -1300,7 +1321,10 @@ Deno.test("method: the spec can be an https URL", async () => {
   try {
     const ctx = makeContext();
     await model.methods.render.execute(
-      renderArgs(dir, false, "public", url),
+      {
+        ...renderArgs(dir, false, "public", url),
+        specDigest: (await approved({ spec: EXAMPLE_TEXT })).specDigest,
+      },
       ctx,
     );
     assertEquals(ctx.writes[0].data.specSource, url);
@@ -1314,7 +1338,7 @@ Deno.test("method: inline JSON is recorded as inline", async () => {
   const dir = await appRepo();
   try {
     const ctx = makeContext();
-    await model.methods.render.execute(renderArgs(dir), ctx);
+    await model.methods.render.execute(await approved(renderArgs(dir)), ctx);
     assertEquals(ctx.writes[0].data.specSource, "inline");
   } finally {
     await Deno.remove(dir, { recursive: true });
@@ -1326,9 +1350,11 @@ Deno.test("method: a spec that breaks the contract writes nothing", async () => 
   try {
     const ctx = makeContext();
     await assertRejects(
-      () =>
+      async () =>
         model.methods.render.execute(
-          renderArgs(dir, false, "public", '{"apiVersion": "nope"}'),
+          await approved(
+            renderArgs(dir, false, "public", '{"apiVersion": "nope"}'),
+          ),
           ctx,
         ),
       Error,
@@ -1382,7 +1408,7 @@ Deno.test("method: the draft resource records where the spec was agreed", async 
   try {
     const ctx = makeContext();
     await model.methods.render.execute(
-      renderArgs(dir, false, "public", JSON.stringify(SOURCED)),
+      await approved(renderArgs(dir, false, "public", JSON.stringify(SOURCED))),
       ctx,
     );
     assertEquals(ctx.writes[0].data.source, SOURCE);
@@ -1412,9 +1438,11 @@ Deno.test("method: render says where it reads the spec from first, without any s
     const spec = `${dir}/admin:hunter2@db.acme.io/spec.json`;
     const err = await assertRejects(() =>
       model.methods.render.execute(
-        model.methods.render.arguments.parse(
-          renderArgs(dir, false, "public", spec),
-        ),
+        model.methods.render.arguments.parse({
+          ...renderArgs(dir, false, "public", spec),
+          // The file isn't there, so render refuses before comparing it.
+          specDigest: "0".repeat(64),
+        }),
         ctx,
       )
     );

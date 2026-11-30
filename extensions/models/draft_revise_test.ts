@@ -13,7 +13,7 @@ import {
   assertStringIncludes,
 } from "jsr:@std/assert@1.0.19";
 import { model } from "./draft.ts";
-import { appCheckout } from "../lib/target_testing.ts";
+import { appCheckout, approved } from "../lib/target_testing.ts";
 import { outcomeSpecHash } from "../lib/spec_source.ts";
 
 const APP_SPEC = await Deno.readTextFile(
@@ -52,11 +52,13 @@ async function withApp(
   try {
     const ctx = makeContext();
     await model.methods.render.execute(
-      model.methods.render.arguments.parse({
-        spec: APP_SPEC,
-        targetDir: dir,
-        repository: REPO,
-      }),
+      model.methods.render.arguments.parse(
+        await approved({
+          spec: APP_SPEC,
+          targetDir: dir,
+          repository: REPO,
+        }),
+      ),
       ctx,
     );
     await Deno.mkdir(`${dir}/spec`);
