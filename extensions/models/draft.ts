@@ -1580,16 +1580,17 @@ const SCHEMAS: Record<string, z.ZodType> = {
  */
 /**
  * The recipe a published build shipped, for its build result: the tag's `id`
- * and `empty`, and the agreed phrases the latest check found it answers. Left
- * out, with a warning, when there is no recipe file or it can't be read.
+ * and `empty`, and the agreed phrases the latest check found it answers. The
+ * file is the one render wrote, or else the one recipe workflow in the
+ * checkout, as a builder writes by hand when render wrote none. Left out,
+ * with a warning, when there is no recipe file, more than one, or it can't be
+ * read.
  */
 async function publishedRecipe(
   draft: DraftRecord,
   examples: Array<{ phrase: string; passed: boolean }> | undefined,
   context: MethodContext,
 ): Promise<{ id: string; phrases: string[]; empty: string } | undefined> {
-  const file = draft.recipe?.workflow;
-  if (!file) return undefined;
   const leftOut = (why: string) => {
     context.logger.warning(
       "The build result leaves out the recipe: {why}",
@@ -1597,6 +1598,24 @@ async function publishedRecipe(
     );
     return undefined;
   };
+  let file = draft.recipe?.workflow;
+  if (!file) {
+    const found = await recipeWorkflows(draft.targetDir);
+    if (found.length > 1) {
+      return leftOut(
+        `a build result carries one recipe, and workflows/ has ${found.length}: ${
+          found.join(", ")
+        }`,
+      );
+    }
+    file = found[0];
+    if (!file) {
+      // A spec that agreed no recipe expects none.
+      return draft.recipe
+        ? leftOut("no workflow in workflows/ has a puddlerouterRecipe tag")
+        : undefined;
+    }
+  }
   let text: string;
   try {
     text = await Deno.readTextFile(`${draft.targetDir}/${file}`);
@@ -1610,6 +1629,28 @@ async function publishedRecipe(
     return leftOut("no agreed phrase was checked as answered");
   }
   return { ...answers, phrases };
+}
+
+/** The workflows under root's workflows/ with a puddlerouterRecipe tag. */
+async function recipeWorkflows(root: string): Promise<string[]> {
+  const found: string[] = [];
+  try {
+    for await (const e of Deno.readDir(`${root}/workflows`)) {
+      if (!e.isFile || !/\.ya?ml$/.test(e.name)) continue;
+      const path = `workflows/${e.name}`;
+      try {
+        const wf = parseYaml(await Deno.readTextFile(`${root}/${path}`)) as {
+          tags?: Record<string, unknown>;
+        } | null;
+        if (wf?.tags?.puddlerouterRecipe !== undefined) found.push(path);
+      } catch {
+        // Not YAML, so not a recipe the engine would read.
+      }
+    }
+  } catch {
+    // No workflows/ means no recipe.
+  }
+  return found.sort();
 }
 
 function checkedResource<T>(specName: string, data: T): T {

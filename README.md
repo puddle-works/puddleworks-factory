@@ -216,6 +216,11 @@ to the app once it is published. The builder sets its `each.line`, the one thing
 the draft can't know. If they need free text, there is no recipe, and the app's
 `CLAUDE.md` and the readiness summary say why.
 
+Once the app is published, its build result names the recipe it shipped: the one
+the draft wrote or, if the draft wrote none, the one recipe workflow the builder
+wrote by hand in `workflows/`. A build result holds one recipe, so when there is
+none, or more than one, it leaves the recipe out and its log says why.
+
 A recipe calls one method and has 10 s to answer, so an app with several steps
 keeps one method that does them all, in process. One too slow for that, or with
 a step from another extension, adds a method that answers from the latest stored

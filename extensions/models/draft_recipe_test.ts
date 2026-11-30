@@ -456,6 +456,72 @@ Deno.test("recipe through the model: a blank whenEmpty blocks readiness, and no 
   );
 });
 
+/** A finished recipe workflow, as a builder would write by hand (#150). */
+const handWritten = (id: string) =>
+  fileOf(render(spec()), RECIPE_FILE)!
+    .replace(DRAFT_LINE, "{title}")
+    .replace('"id":"my-app"', `"id":"${id}"`);
+
+const publish = (ctx: Parameters<typeof model.methods.result.execute>[1]) =>
+  model.methods.result.execute(
+    model.methods.result.arguments.parse({
+      name: "my-app",
+      buildRef: "draft/my-app",
+      publishedVersion: "2026.11.10.1",
+      publishedVisibility: "private",
+      examples: [{ phrase: "show issue 42?", passed: true }],
+    }),
+    ctx,
+  );
+
+Deno.test("recipe through the model: the build result carries a recipe written by hand", async () => {
+  // Render writes no recipe for this spec, so the builder writes one.
+  await drafted(spec({ inputs: [] }), async (dir, ctx) => {
+    assertEquals(
+      (ctx.store.get("my-app")!.recipe as { workflow?: string }).workflow,
+      undefined,
+    );
+    await Deno.writeTextFile(
+      `${dir}/workflows/workflow-my-app-latest-recipe.yaml`,
+      handWritten("my-app-latest"),
+    );
+    await publish(ctx);
+    assertEquals(ctx.store.get("build-result-my-app")!.recipe, {
+      id: "my-app-latest",
+      phrases: ["show issue 42?"],
+      empty: "No such issue.",
+    });
+  });
+});
+
+Deno.test("recipe through the model: with no recipe, or several, the build result says why it leaves it out", async () => {
+  await drafted(spec({ inputs: [] }), async (dir, ctx) => {
+    const warned: string[] = [];
+    const logged = {
+      ...ctx,
+      logger: {
+        ...ctx.logger,
+        warning: (msg: string, props?: Record<string, unknown>) =>
+          warned.push(`${msg} ${JSON.stringify(props ?? {})}`),
+      },
+    };
+    await publish(logged);
+    assertEquals("recipe" in ctx.store.get("build-result-my-app")!, false);
+    assertStringIncludes(warned.join("\n"), "no workflow in workflows/");
+    warned.length = 0;
+    for (const id of ["my-app-a", "my-app-b"]) {
+      await Deno.writeTextFile(
+        `${dir}/workflows/workflow-${id}-recipe.yaml`,
+        handWritten(id),
+      );
+    }
+    await publish(logged);
+    assertEquals("recipe" in ctx.store.get("build-result-my-app")!, false);
+    assertStringIncludes(warned.join("\n"), "workflow-my-app-a-recipe.yaml");
+    assertStringIncludes(warned.join("\n"), "workflow-my-app-b-recipe.yaml");
+  });
+});
+
 Deno.test("recipe through the model: the draft's each.line left in blocks readiness", async () => {
   await drafted(spec(), async (dir, ctx) => {
     const readiness = await readinessOf(dir, ctx);

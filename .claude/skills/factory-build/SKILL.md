@@ -1011,12 +1011,16 @@ user, and don't edit the result to fit.
 Recording the published result doesn't release the request. Once published,
 the build result carries the recipe from the checkout's tag (`recipe`: its
 `id`, the agreed phrases readiness found it answers, and its `empty`), and
-Capture checks those against the agreed spec, exactly. Then the request's
-outcome owner, not you, installs the published version on their own desk,
-sends each agreed phrase through puddlerouter, and records what happened with
-Capture's `record_router_test` (the quick start's `### Record a router test`).
-Until they do, Capture keeps the request at Building. If the result's log said
-it left out the recipe, Capture can't release it either: tell the user why.
+Capture checks those against the agreed spec, exactly. The recipe is the one
+the draft wrote or, when it wrote none, the one workflow in `workflows/` with a
+`puddlerouterRecipe` tag, such as one you wrote by hand. A build result carries
+one recipe, so with several it leaves the recipe out and its log says so. Then
+the request's outcome owner, not you, installs the published version on their
+own desk, sends each agreed phrase through puddlerouter, and records what
+happened with Capture's `record_router_test` (the quick start's
+`### Record a router test`). Until they do, Capture keeps the request at
+Building. If the result's log said it left out the recipe, Capture can't
+release it either: tell the user why.
 
 Tell the user: the package and version, its visibility and why, the PR (which
 they merge), the build result file and whether Capture took it, how long the
