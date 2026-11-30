@@ -2169,8 +2169,8 @@ export const model = {
         "outcome spec may say its kind (recipe, the default, or app), and " +
         "Capture's Define fields (risk, complexity, security, approvers, " +
         "environment, operationalExpectations) are read and kept. revise " +
-        "keeps the spec copy exactly as read, emails blanked, an approver " +
-        "written as an email included. render now requires specDigest, the " +
+        "keeps the spec copy as read, with every email blanked or, in free " +
+        "text, hidden. render now requires specDigest, the " +
         "SHA-256 of the approved app spec; a call without it is refused and " +
         "writes nothing, and a refused inline spec says its digest is of the " +
         "text exactly as passed. The factory-build skill " +

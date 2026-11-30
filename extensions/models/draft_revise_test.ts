@@ -130,14 +130,19 @@ Deno.test("revise: writes v2 and its plan, and never touches the app's code", as
 
 // Capture lets an approver be written as an email (round 3 of 2026.11.30.1).
 // The copy then can't match specHash, which revise reads from the field.
-Deno.test("revise: hides an approver's email in the copy, and keeps the names", async () => {
+Deno.test("revise: hides every email in the copy's free text, and keeps the names", async () => {
   await withApp(async (dir, ctx) => {
     const outcome = await (async () => {
       const next = structuredClone(V2);
       next.specification.approvers = [
         "Priya Shah",
         "tom.reyes@acme-stores.co.uk",
+        "ann@x.io, bob@y.io",
       ];
+      Object.assign(next.specification, {
+        environment: "Head office; ask ops@acme.co.uk",
+        operationalExpectations: ["Failures go to oncall@acme.co.uk"],
+      });
       next.agreement.specHash = await outcomeSpecHash(next);
       return JSON.stringify(next);
     })();
@@ -148,7 +153,12 @@ Deno.test("revise: hides an approver's email in the copy, and keeps the names", 
     assertEquals(saved.specification.approvers, [
       "Priya Shah",
       "(email hidden)",
+      "(email hidden), (email hidden)",
     ]);
+    assertEquals(
+      saved.specification.environment,
+      "Head office; ask (email hidden)",
+    );
     assertEquals(
       saved.agreement.specHash,
       JSON.parse(outcome).agreement.specHash,

@@ -104,36 +104,40 @@ export function parseOutcomeSpec(
 }
 
 /** An email address anywhere in a piece of text. */
-const EMAIL = /[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+/g;
+const EMAIL = /[^\s@<>,;:()]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+/g;
+
+/** Every string in a JSON value, at any depth, with its emails hidden. */
+function hideEmails(value: unknown): unknown {
+  if (typeof value === "string") {
+    return value.replace(EMAIL, "(email hidden)");
+  }
+  if (Array.isArray(value)) return value.map(hideEmails);
+  if (value && typeof value === "object") {
+    return Object.fromEntries(
+      Object.entries(value).map(([k, v]) => [k, hideEmails(v)]),
+    );
+  }
+  return value;
+}
 
 /**
  * The outcome spec as an app repo keeps it, with every person's email blank,
  * since the repo may be public one day (#145). Names stay, and so does every
- * other field, those this copy of the contract doesn't know included. Pass
- * the spec as read, not as parsed: parsing drops fields such as
- * `candidateExtensions` that `agreement.specHash` covers, and the copy would
- * no longer match it. With the whole `specification` kept, it does, except
- * that an approver written as an email shows "(email hidden)": that copy no
- * longer hashes to specHash, which revise reads from the field, never
- * works out again.
+ * other field, those this copy of the contract doesn't know included, with any
+ * email written into free text (an approver, operationalExpectations) shown as
+ * "(email hidden)". Pass the spec as read, not as parsed: parsing drops fields
+ * such as `candidateExtensions` that `agreement.specHash` covers. A copy with
+ * no email in its specification still hashes to specHash; one with a hidden
+ * email doesn't, and nothing needs it to: revise reads specHash from the field.
  */
 export function withoutEmails(spec: OutcomeSpec): OutcomeSpec {
-  const approvers: unknown = spec.specification.approvers;
-  const specification = Array.isArray(approvers)
-    ? {
-      ...spec.specification,
-      approvers: approvers.map((a) =>
-        typeof a === "string" ? a.replace(EMAIL, "(email hidden)") : a
-      ),
-    }
-    : spec.specification;
+  const hidden = hideEmails(spec) as OutcomeSpec;
   return {
-    ...spec,
-    specification,
+    ...hidden,
     agreement: {
-      ...spec.agreement,
-      agreedBy: { ...spec.agreement.agreedBy, email: "" },
+      ...hidden.agreement,
+      agreedBy: { ...hidden.agreement.agreedBy, email: "" },
     },
-    participants: spec.participants.map((p) => ({ ...p, email: "" })),
+    participants: hidden.participants.map((p) => ({ ...p, email: "" })),
   };
 }

@@ -379,17 +379,15 @@ the app spec changes after this, the user agrees it again and you take
 skeleton, so the build can always be traced back to what was agreed. The app
 repo may be public one day, so the outcome spec is kept with every person's
 email blank; names stay, and `agreement.specHash` covers only `specification`,
-so the copy still matches the agreed version. An approver written as an email
-shows as `(email hidden)`; that copy no longer hashes to `specHash`, and nothing
-needs it to:
+so the copy still matches the agreed version. An email written anywhere else,
+such as an approver or `operationalExpectations`, shows as `(email hidden)`;
+that copy no longer hashes to `specHash`, and nothing needs it to:
 
 ```bash
 mkdir -p W/spec
 jq '.agreement.agreedBy.email = "" | .participants |= map(.email = "")
-  | if (.specification.approvers | type) == "array"
-    then .specification.approvers |= map(if type == "string"
-      then gsub("[^\\s@<>]+@[^\\s@<>]+\\.[^\\s@<>]+"; "(email hidden)") else . end)
-    else . end' OUTCOME \
+  | walk(if type == "string"
+      then gsub("[^\\s@<>,;:()]+@[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)+"; "(email hidden)") else . end)' OUTCOME \
   > W/spec/outcome-spec.v$(jq -r .specification.version OUTCOME).json
 cp SP/app-spec.json W/spec/app-spec.json
 ```
@@ -1267,7 +1265,8 @@ out-of-scope list and recipe phrases up to version `N`. It changes no code,
 tests, manifest or docs. On `failed`: `is for request` means the export is for
 another request; `already meets version` means the app is at that version or
 newer; `No draft` means this swamp repo's model didn't build the app, so run it
-from the one that did.
+from the one that did; `is not the specification agreed` means the export was
+edited after it was agreed, so export it again rather than edit it.
 
 Commit what it wrote untouched, so the diff shows it:
 
@@ -1287,8 +1286,10 @@ names version `N` and its hash, which is what Capture checks.
 ### Proposing a revision from the build side
 
 If building shows the agreed spec has to change, propose the change in Capture
-rather than building past it: edit `W/spec/outcome-spec.vN.json` (the highest
-version) and propose it with the quick start's `### Propose a revision`, giving
-that file's **absolute** path and a one-sentence reason. Capture proposes it to
+rather than building past it. Get the request's spec again, as step 3 does, into
+`SP/outcome-spec.latest.json`, edit that file's `specification`, and propose it
+with the quick start's `### Propose a revision`, giving that file's **absolute**
+path and a one-sentence reason. Never start from `W/spec/outcome-spec.vN.json`:
+its emails show as `(email hidden)`, which Capture would take as the new text. Capture proposes it to
 the outcome owner as version `N+1`; once they agree and it is exported, revise
 the app from that export as above.

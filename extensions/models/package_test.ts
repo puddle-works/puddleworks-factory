@@ -904,7 +904,10 @@ Deno.test("package: step 3's copy of the outcome spec blanks every email, approv
         "Priya Shah",
         "tom.reyes@acme-stores.co.uk",
         "Ann <ann@x.io>",
+        "ann@x.io, bob@y.io",
       ],
+      environment: "Head office; ask ops@acme.co.uk",
+      operationalExpectations: ["Failures go to oncall@acme.co.uk"],
     },
   };
   const out = await new Deno.Command("jq", {
@@ -921,6 +924,7 @@ Deno.test("package: step 3's copy of the outcome spec blanks every email, approv
     "Priya Shah",
     "(email hidden)",
     "Ann <(email hidden)>",
+    "(email hidden), (email hidden)",
   ]);
   // A spec with no approvers is copied without one being added.
   const none = new Deno.Command("jq", {
@@ -946,8 +950,12 @@ Deno.test("package: step 3's copy of the outcome spec blanks every email, approv
 Deno.test("package: the skill's error tables cover the agreed-spec and digest refusals", async () => {
   const skill = await Deno.readTextFile(SKILL);
   const rows = skill.split("\n").filter((l) => l.startsWith("| `"));
-  // Step 3 says it in a sentence; step 5 has a table.
-  assertStringIncludes(skill, "`is not the specification agreed`");
+  // Step 3 and revise say it in a sentence; step 5 has a table.
+  assertEquals(
+    skill.split("`is not the specification agreed`").length - 1,
+    2,
+    "step 3 and revise each name the agreed-spec refusal",
+  );
   for (
     const message of [
       "has changed since it was approved",
@@ -969,4 +977,17 @@ Deno.test("package: the README takes an inline spec's digest from the text it pa
   const readme = await Deno.readTextFile(new URL("README.md", ROOT));
   assertEquals(readme.includes('"spec=$(cat spec.json)"'), false);
   assertStringIncludes(readme, 'printf %s "$S" | sha256sum');
+});
+
+// The copy in the app repo has its emails hidden, so a proposal made from it
+// would send "(email hidden)" back as the agreed text.
+Deno.test("package: a revision is proposed from the export, not the app repo's copy", async () => {
+  const skill = (await Deno.readTextFile(SKILL)).replace(/\s+/g, " ");
+  const at = skill.indexOf("### Proposing a revision from the build side");
+  const rest = skill.slice(at + 4);
+  const end = rest.search(/ #{2,3} /);
+  const section = end < 0 ? rest : rest.slice(0, end);
+  assertEquals(section.includes("edit `W/spec/outcome-spec.vN.json`"), false);
+  assertStringIncludes(section, "SP/outcome-spec.latest.json");
+  assertStringIncludes(section, "(email hidden)");
 });

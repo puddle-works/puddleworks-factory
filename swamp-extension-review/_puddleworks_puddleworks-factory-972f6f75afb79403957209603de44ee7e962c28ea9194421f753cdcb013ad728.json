@@ -1,0 +1,82 @@
+{
+  "extension": "@puddleworks/puddleworks-factory",
+  "version": "2026.11.30.1",
+  "reviewedAt": "2026-11-30T15:39:29Z",
+  "dimensions": [
+    {
+      "id": "credentials-secrets",
+      "verdict": "pass",
+      "note": "git diff 4bf8e67..HEAD adds no credential, token, env read or secret to a shipped file. specDigest and specHash are public SHA-256 values. The new loadOutcomeSpec 'raw' copy still goes through shownUrl (spec_source.ts:298-302), so a login or query in request.url is not stored. I grepped every shipped file (draft.ts, web.ts, SKILL.md, README.md, workflows/*.yaml, docs/stagecraft/factory-build.yaml) for email-shaped strings and the maintainer's name: none outside example/noreply addresses. The emails added in the diff are test fixtures only (acme-stores.co.uk, x.io, example.com). .beads/ (which holds claude-code@anthropic.com) is not in manifest.yaml and is not shipped."
+    },
+    {
+      "id": "logging-quality",
+      "verdict": "pass",
+      "note": "No logger call is added or changed. The new error texts are accurate. I ran them through real swamp in a scratch copy of HEAD: an edited outcome spec gives '<path> is not the specification agreed: its SHA-256 is 4aa6..., not the agreed specHash 67aa.... Export it again from where it was agreed, rather than editing it.' (spec_source.ts:287-293). render with the old '\"spec=$(cat FILE)\"' recipe now gives the changed-since-approved message plus 'An inline spec is hashed exactly as passed, and \"spec=$(cat FILE)\" drops the file's last newline: pass the file's path instead, or take the digest with S=$(cat FILE); printf %s \"$S\" | sha256sum.' (draft.ts:2419-2432). The hint appears only for an inline spec. An empty or upper-case digest gives SPEC_DIGEST_NEEDED (draft.ts:1204) 'at \"specDigest\"'. A missing one gives swamp's 'Input validation failed: specDigest is required' on stderr, which is visible even through step 5's jq pipe."
+    },
+    {
+      "id": "error-handling",
+      "verdict": "issue",
+      "note": "LOW. Round 3's two LOWs are fixed. Step 3 now explains 'is not the specification agreed' (SKILL.md:301-303). Step 5's table has rows for 'has changed since it was approved' and 'specDigest must be' (SKILL.md:553-554). Step 4's fast-forward failure now says 'could not fast-forward draft/NAME to origin/draft/NAME (git says why above)', and package_test pins it. One gap is left. 'Revising an app that is already built' sends an export through revise, which now runs the same hash check (draft.ts:2733 calls loadOutcomeSpec). But its failure list (SKILL.md:1267-1269) still names only 'is for request', 'already meets version' and 'No draft'. A builder who meets 'is not the specification agreed' on a revision has no line telling them what to do. The message itself does say to export again, so they can recover. Fix: add the same sentence step 3 has to the revise failure list: '`is not the specification agreed` means the export was edited after it was agreed: export it again; never edit it to make it pass.'"
+    },
+    {
+      "id": "testing-completeness",
+      "verdict": "issue",
+      "note": "LOW. I ran TMPDIR=<scratchpad>/tmp deno test -A --permit-no-files: 694 passed, 0 failed, with 20 'in bash'/'in zsh' step-4 cases. deno fmt --check is clean (117 files). deno check on draft.ts and web.ts passes. deno lint finds 80 problems (78 no-import-prefix, 2 require-await in recipe_check_test.ts:475 and draft_test.ts:847), the same 80 as a git archive of 4bf8e67, so none is new. I ran mutations in a git-archive copy. Turning the digest check off fails 3 tests. Turning the outcome hash check off fails 1. Writing withoutEmails(now) in revise fails 1. Two mutations survive with all 694 passing. (1) Dropping the /g flag from EMAIL (outcome_spec_v1.ts:107), so only the first address in a string is hidden. (2) Changing the step 3 jq's gsub to sub (SKILL.md:391). Every fixture has at most one address per approver string ('tom.reyes@acme-stores.co.uk', 'Ann <ann@x.io>'). So an approver written as 'priya@a.io and tom@b.io' would leak its second address and no test would notice. (I confirmed the real code hides both today: withoutEmails gives '(email hidden) and (email hidden)'.) No test puts an email in any other free-text field of the copy (see data-access). The README's inline recipe is only string-checked by package_test. I ran it end to end myself (see api-contracts). Fix: add an approver with two addresses to the revise test and the step-3 jq test, and assert no '@' remains. Add the free-text cases once data-access is fixed."
+    },
+    {
+      "id": "idempotency-resilience",
+      "verdict": "pass",
+      "note": "Step 4's block changed only its fast-forward message since round 3, and its 20 bash/zsh cases pass against real git. revise's resume check ('finishing', draft.ts:~2757) compares old.spec.agreement.specHash with the new one. The copy keeps the specHash field verbatim (draft_revise_test checks this), so a copy whose approvers were hidden still lets a rerun finish. latestOutcomeIn reads the stored copy without a hash check (draft.ts:1755), so a copy that no longer re-hashes is never refused on re-read. render is re-runnable: I ran the build workflow repeatedly against the same scratch checkout after git clean, and each refusal (bad, empty, missing or upper-case digest, changed inline text) wrote nothing ('git status --short' was unchanged)."
+    },
+    {
+      "id": "api-contracts",
+      "verdict": "pass",
+      "note": "Round 3's MEDIUM is fixed, and I checked it end to end. In a git archive of HEAD I created the draft behavior, made a scratch app checkout with origin https://github.com/example/demo-app, and ran the build workflow through real swamp. README.md:180-182's literal recipe ('S=$(cat spec.json); printf %s \"$S\" | sha256sum | cut -d\" \" -f1' then '--input \"spec=$S\" --input specDigest=DIGEST') succeeded in bash and in zsh -f. Digest 6365..., written files as expected. So swamp passes the inline text to render unchanged. The path form with 'sha256sum spec.json' digest (c1b5...) succeeded. The old $(cat) form with the file's digest is refused with the new hint. Both /usr/local/bin/sha256sum (coreutils) and macOS /sbin/sha256sum print 'HASH  name', so 'cut -d\" \" -f1' works with either. The specDigest requirement is a breaking change to render's and the build workflow's inputs. workflow-build.yaml:39-62 marks it required with no default, the draft upgrade note says so (draft.ts:2165-2182), and README.md:205-208 says it. Stagecraft passes artifacts[\"spec\"].payload.digest, which its schema pins to 64 lower-case hex. The outcome hash: outcomeSpecHash (spec_source.ts:260) matches Capture main's canonical.ts (one commit, never changed) and toOutcomeSpecV1, which spreads stored content. docs/contracts/outcome-spec.v1.example.json and testdata/outcome-spec.stale-repos.v1.json both verify. README.md:148-150's prefill from the GitHub raw example succeeds through swamp. An edited copy is refused."
+    },
+    {
+      "id": "resource-management",
+      "verdict": "pass",
+      "note": "No process, handle, server or fetch code changes. Fetching keeps its timeout, size cap and https-only redirects (spec_source.ts unchanged there). The new tests create temp folders and remove them in finally (draft_target_test.ts:'an inline spec says...', package_test.ts jq tests spawn jq and await output()). My end-to-end runs left nothing outside the scratch app checkout."
+    },
+    {
+      "id": "published-surface-hygiene",
+      "verdict": "pass",
+      "note": "I ran 'SWAMP_EXTENSION_REVIEW_DIR=$PWD swamp extension push manifest.yaml --dry-run --json' in /Users/mellens/dev/puddleworks-factory-release with a clean tree at 59bb1b0. It gave contentHash 972f6f75afb79403957209603de44ee7e962c28ea9194421f753cdcb013ad728 and version 2026.11.30.1. The only warning was 'review' (this report missing). Registry checks: authentication, reserved-collective, collective-membership and 'Version 2026.11.30.1 is not published' all passed. Shipped: draft.ts, web.ts, 9 workflows, the factory-build skill (1 file), README.md, LICENSE and docs/stagecraft/factory-build.yaml. .beads/, the review reports and the tests are not listed in manifest.yaml. No personal email or name is in any shipped file."
+    },
+    {
+      "id": "schema-strictness",
+      "verdict": "pass",
+      "note": "specDigest is z.preprocess('' -> undefined, z.string().regex(/^[0-9a-f]{64}$/)) with a custom message (draft.ts:1227-1232). I checked through swamp that empty, upper-case and missing are refused. OutcomeSpecSchema adds only optional fields (outcome_spec_v1.ts:52-67). kind, risk and complexity use the same enums as Capture main's SPEC_KINDS, RISKS and COMPLEXITIES. security, approvers and operationalExpectations are z.array(z.string()), and environment is z.string(). That matches Capture's list and text. specHash is z.string().min(1). The hash is taken over the value as read, before Zod strips unknown keys, so a field Factory doesn't know (e.g. effects, candidateExtensions) is still covered (spec_source.ts:286)."
+    },
+    {
+      "id": "lifetime-gc",
+      "verdict": "pass",
+      "note": "No resource spec changes in draft.ts or web.ts. Every spec keeps lifetime 'infinite' and garbageCollection 20 (e.g. draft.ts:448-449, 2191-2192)."
+    },
+    {
+      "id": "crud-completeness",
+      "verdict": "na",
+      "note": "Neither behavior manages an external resource's create/update/delete lifecycle. This release adds input checks (outcome specHash, required specDigest), optional contract fields, email hiding in the stored copy, and skill/README instructions."
+    },
+    {
+      "id": "preflight-checks",
+      "verdict": "pass",
+      "note": "The outcome hash check runs inside loadOutcomeSpec before assess, prefill or revise write anything (spec_source.ts:286-294; draft.ts:2296, 2355, 2733). render checks the target, then reads the spec, then compares the digest before renderDraft or any write (draft.ts:2413-2432). A missing digest is refused by the workflow's input schema before the method runs. Every refusal I triggered through swamp left the scratch checkout unchanged."
+    },
+    {
+      "id": "instance-names",
+      "verdict": "pass",
+      "note": "MECHANICAL. No writeResource call, resource spec or instance name is added or changed. The draft.ts diff is the version, one upgrade entry, render's specDigest argument and check, and the outcome spec copy that revise writes."
+    },
+    {
+      "id": "data-access",
+      "verdict": "issue",
+      "note": "MEDIUM. Round 3's fix hides emails only in specification.approvers. The other free-text fields of the outcome spec copy are still written to the app repo as they are. I reproduced it: an export with operationalExpectations ['If it fails, email sam.jones@acme-stores.co.uk'] and environment 'runs on dev box of jo@acme.io', passed through step 3's jq (SKILL.md:388-394, in bash and zsh -f with jq 1.6) or withoutEmails (outcome_spec_v1.ts:120), keeps both addresses. Capture main documents operationalExpectations as 'How it must behave once running: who looks after it, and what happens when it fails' (model.ts:199), which invites a contact address. Part of this is new in this release: revise used to write the parsed spec, which dropped security, environment and operationalExpectations, and now writes the raw spec with them (draft.ts:2851). Older free-text fields (request.initialDescription, openQuestions[].question, scope, constraints) had the same exposure before this release. The copy is committed straight away (SKILL.md step 4, and revise's commit). The emails gate (visibility.ts:402-416) flags it later only in the current files, so the address stays in the draft branch's history. A second, LOW part: 'Proposing a revision from the build side' (SKILL.md:1290) tells the builder to edit W/spec/outcome-spec.vN.json and send it to Capture's revise_specification. That takes the file's whole specification (puddleworks-capture services.ts reviseSpecification: SpecificationContentSchema.parse(doc.data.specification)). So an approver hidden as '(email hidden)' is proposed back into Capture as the new approver value. Fix: in withoutEmails, replace email-shaped text in every string of the copy, not just approvers. In step 3's jq, use 'walk(if type == \"string\" then gsub(\"[^\\\\s@<>]+@[^\\\\s@<>]+\\\\.[^\\\\s@<>]+\"; \"(email hidden)\") else . end)'. I checked that this works in jq 1.6 in bash and zsh -f and leaves no '@'. Then change the docs' 'An approver written as an email' to 'any email'. For the revision path, tell the builder to edit a copy of the original export (OUTCOME), not W's copy, or to restore the hidden values before proposing."
+    },
+    {
+      "id": "version-upgrades",
+      "verdict": "pass",
+      "note": "manifest.yaml:3, draft.ts:1907 and web.ts:29 are all 2026.11.30.1. 2026.11.28.1 was never published (the dry run's version-exists check passed, and the last published release is 2026.11.23.1). 'git grep 2026.11.28.1' over the shipped paths finds nothing. Each behavior's upgrades end 2026.11.23.1 then 2026.11.30.1, with identity upgradeAttributes (draft.ts:2136, 2165-2183; web.ts:70, 77-82). The draft note correctly states the breaking specDigest requirement, the hash refusal and the approver hiding, and that no data migration is needed. That holds: no stored resource schema changes. 'swamp behavior get' on a new instance in the scratch copy reports typeVersion 2026.11.30.1 and staleness current."
+    }
+  ]
+}
