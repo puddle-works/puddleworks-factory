@@ -128,6 +128,34 @@ Deno.test("revise: writes v2 and its plan, and never touches the app's code", as
   });
 });
 
+// Capture lets an approver be written as an email (round 3 of 2026.11.30.1).
+// The copy then can't match specHash, which revise reads from the field.
+Deno.test("revise: hides an approver's email in the copy, and keeps the names", async () => {
+  await withApp(async (dir, ctx) => {
+    const outcome = await (async () => {
+      const next = structuredClone(V2);
+      next.specification.approvers = [
+        "Priya Shah",
+        "tom.reyes@acme-stores.co.uk",
+      ];
+      next.agreement.specHash = await outcomeSpecHash(next);
+      return JSON.stringify(next);
+    })();
+    await run(ctx, { outcomeSpec: outcome });
+    const text = await Deno.readTextFile(`${dir}/spec/outcome-spec.v2.json`);
+    assertEquals(text.includes("@"), false, text);
+    const saved = JSON.parse(text);
+    assertEquals(saved.specification.approvers, [
+      "Priya Shah",
+      "(email hidden)",
+    ]);
+    assertEquals(
+      saved.agreement.specHash,
+      JSON.parse(outcome).agreement.specHash,
+    );
+  });
+});
+
 // The app repo may be public one day (#145). specHash covers only the
 // specification, which is kept whole, so the copy still matches its hash.
 Deno.test("revise: keeps v2 in spec/ without anyone's email, names and hash as agreed", async () => {

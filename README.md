@@ -175,8 +175,11 @@ swamp workflow run @puddleworks/puddleworks-factory-build \
   --input targetDir=$HOME/dev/obsidian-puddle-scanner \
   --input repository=https://github.com/example/obsidian-puddle-scanner
 
+# Inline JSON is hashed exactly as passed, and $(cat) drops the last newline,
+# so take its digest from the same text:
+S=$(cat spec.json); printf %s "$S" | sha256sum | cut -d' ' -f1   # DIGEST
 swamp workflow run @puddleworks/puddleworks-factory-build \
-  --input "spec=$(cat spec.json)" --input specDigest=DIGEST \
+  --input "spec=$S" --input specDigest=DIGEST \
   --input targetDir=$HOME/dev/obsidian-puddle-scanner \
   --input repository=https://github.com/example/obsidian-puddle-scanner
 ```

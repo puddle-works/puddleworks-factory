@@ -857,6 +857,7 @@ for (const shell of SHELLS) {
     (got) => {
       assertEquals(got.code === 0, false, got.last);
       assertStringIncludes(got.stderr, "tell the user");
+      assertStringIncludes(got.stderr, "could not fast-forward draft/widget");
       assertEquals(/^(new|re-draft) /.test(got.last), false, got.last);
     },
   );
@@ -884,4 +885,88 @@ Deno.test("package: step 4 says what a re-draft keeps and what it skips", async 
       "pass `overwrite=true` in step 5 only if the user agrees to replace the files",
     ]
   ) assertEquals(skill.includes(rule), true, rule);
+});
+
+// Step 3 copies the outcome spec into the app repo, which may be public one
+// day (#145). An approver may be written as an email, so that goes too.
+Deno.test("package: step 3's copy of the outcome spec blanks every email, approvers included", async () => {
+  const skill = await Deno.readTextFile(SKILL);
+  const filter = /\njq '(\.agreement\.agreedBy\.email[^']*)' OUTCOME/.exec(
+    skill,
+  )
+    ?.[1];
+  assertEquals(typeof filter, "string", "step 3's jq copy");
+  const spec = {
+    agreement: { agreedBy: { name: "Priya Shah", email: "priya@acme.co.uk" } },
+    participants: [{ name: "Tom Reyes", email: "tom@acme.co.uk" }],
+    specification: {
+      approvers: [
+        "Priya Shah",
+        "tom.reyes@acme-stores.co.uk",
+        "Ann <ann@x.io>",
+      ],
+    },
+  };
+  const out = await new Deno.Command("jq", {
+    args: ["-c", filter!],
+    stdin: "piped",
+    stdout: "piped",
+  }).spawn();
+  const w = out.stdin.getWriter();
+  await w.write(new TextEncoder().encode(JSON.stringify(spec)));
+  await w.close();
+  const text = new TextDecoder().decode((await out.output()).stdout);
+  assertEquals(text.includes("@"), false, text);
+  assertEquals(JSON.parse(text).specification.approvers, [
+    "Priya Shah",
+    "(email hidden)",
+    "Ann <(email hidden)>",
+  ]);
+  // A spec with no approvers is copied without one being added.
+  const none = new Deno.Command("jq", {
+    args: ["-c", filter!],
+    stdin: "piped",
+    stdout: "piped",
+  }).spawn();
+  const w2 = none.stdin.getWriter();
+  await w2.write(
+    new TextEncoder().encode(
+      JSON.stringify({ ...spec, specification: { purpose: "x" } }),
+    ),
+  );
+  await w2.close();
+  assertEquals(
+    JSON.parse(new TextDecoder().decode((await none.output()).stdout))
+      .specification,
+    { purpose: "x" },
+  );
+});
+
+// Each refusal the builder can meet has a row saying what unblocks it.
+Deno.test("package: the skill's error tables cover the agreed-spec and digest refusals", async () => {
+  const skill = await Deno.readTextFile(SKILL);
+  const rows = skill.split("\n").filter((l) => l.startsWith("| `"));
+  // Step 3 says it in a sentence; step 5 has a table.
+  assertStringIncludes(skill, "`is not the specification agreed`");
+  for (
+    const message of [
+      "has changed since it was approved",
+      "specDigest must be",
+    ]
+  ) {
+    assertEquals(
+      rows.some((r) => r.includes(message)),
+      true,
+      `no error-table row for "${message}"`,
+    );
+  }
+  // A URL spec can't be read by sha256sum, and $(cat) drops the last newline.
+  assertStringIncludes(skill, "curl -fsSL URL | sha256sum");
+  assertEquals(skill.includes('"spec=$(cat spec.json)"'), false);
+});
+
+Deno.test("package: the README takes an inline spec's digest from the text it passes", async () => {
+  const readme = await Deno.readTextFile(new URL("README.md", ROOT));
+  assertEquals(readme.includes('"spec=$(cat spec.json)"'), false);
+  assertStringIncludes(readme, 'printf %s "$S" | sha256sum');
 });

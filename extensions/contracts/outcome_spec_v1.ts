@@ -103,17 +103,33 @@ export function parseOutcomeSpec(
   };
 }
 
+/** An email address anywhere in a piece of text. */
+const EMAIL = /[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+/g;
+
 /**
  * The outcome spec as an app repo keeps it, with every person's email blank,
  * since the repo may be public one day (#145). Names stay, and so does every
  * other field, those this copy of the contract doesn't know included. Pass
  * the spec as read, not as parsed: parsing drops fields such as
  * `candidateExtensions` that `agreement.specHash` covers, and the copy would
- * no longer match it. With the whole `specification` kept, it does.
+ * no longer match it. With the whole `specification` kept, it does, except
+ * that an approver written as an email shows "(email hidden)": that copy no
+ * longer hashes to specHash, which revise reads from the field, never
+ * works out again.
  */
 export function withoutEmails(spec: OutcomeSpec): OutcomeSpec {
+  const approvers: unknown = spec.specification.approvers;
+  const specification = Array.isArray(approvers)
+    ? {
+      ...spec.specification,
+      approvers: approvers.map((a) =>
+        typeof a === "string" ? a.replace(EMAIL, "(email hidden)") : a
+      ),
+    }
+    : spec.specification;
   return {
     ...spec,
+    specification,
     agreement: {
       ...spec.agreement,
       agreedBy: { ...spec.agreement.agreedBy, email: "" },

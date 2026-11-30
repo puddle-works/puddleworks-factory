@@ -2169,9 +2169,11 @@ export const model = {
         "outcome spec may say its kind (recipe, the default, or app), and " +
         "Capture's Define fields (risk, complexity, security, approvers, " +
         "environment, operationalExpectations) are read and kept. revise " +
-        "keeps the spec copy exactly as read, emails blanked. render now " +
-        "requires specDigest, the SHA-256 of the approved app spec; a call " +
-        "without it is refused and writes nothing. The factory-build skill " +
+        "keeps the spec copy exactly as read, emails blanked, an approver " +
+        "written as an email included. render now requires specDigest, the " +
+        "SHA-256 of the approved app spec; a call without it is refused and " +
+        "writes nothing, and a refused inline spec says its digest is of the " +
+        "text exactly as passed. The factory-build skill " +
         "no longer uses a separate worktree manager: step 4 makes the " +
         "draft/NAME branch with a plain git worktree and finds a re-draft's " +
         "branch on origin, as a local branch or in a worktree. The worktrees " +
@@ -2415,9 +2417,18 @@ export const model = {
         });
         const { spec, source, digest } = await loadAppSpec(args.spec, io);
         if (digest !== args.specDigest) {
+          // `$(cat FILE)` drops the file's last newline, so an inline spec
+          // never has the file's sha256sum.
+          const inline = source === "inline"
+            ? " An inline spec is hashed exactly as passed, and " +
+              '"spec=$(cat FILE)" drops the file\'s last newline: pass the ' +
+              "file's path instead, or take the digest with " +
+              'S=$(cat FILE); printf %s "$S" | sha256sum.'
+            : "";
           throw new Error(
             `The spec at ${from} has changed since it was approved: its SHA-256 is ` +
-              `${digest}, not ${args.specDigest}. Agree and approve it again, then render.`,
+              `${digest}, not ${args.specDigest}. Agree and approve it again, then render.` +
+              inline,
           );
         }
         const files = renderDraft(spec, {

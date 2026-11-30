@@ -279,7 +279,8 @@ else's extension over a new build is their call.
 ## Step 3: Prefill an app spec from an outcome spec
 
 Skip this for an app spec, except its last part: once the user has agreed the
-app spec, take `DIGEST` with `sha256sum SPEC | cut -d' ' -f1`.
+app spec, take `DIGEST` with `sha256sum SPEC | cut -d' ' -f1` (for a URL,
+`curl -fsSL URL | sha256sum | cut -d' ' -f1`).
 
 Let `OUTCOME` be the absolute path of the outcome spec file. If the user gave a
 URL or pasted JSON, save it first (`curl -fsSL URL -o SP/outcome-spec.json`, or write the
@@ -297,6 +298,9 @@ starter from an earlier run is there: show it to the user and add
 `--input overwrite=true` only if they want to start again.
 `is not a valid puddleworks.dev/outcome-spec/v1 spec` lists what is wrong with
 the export; fix it where it was written and export again.
+`is not the specification agreed` means the export's specification no longer
+hashes to its `agreement.specHash`: it was edited after it was agreed. Export it
+again from the tool it came from; never edit the file to make it pass.
 
 Read what is left to decide and anything to sort out first:
 
@@ -375,11 +379,17 @@ the app spec changes after this, the user agrees it again and you take
 skeleton, so the build can always be traced back to what was agreed. The app
 repo may be public one day, so the outcome spec is kept with every person's
 email blank; names stay, and `agreement.specHash` covers only `specification`,
-so the copy still matches the agreed version:
+so the copy still matches the agreed version. An approver written as an email
+shows as `(email hidden)`; that copy no longer hashes to `specHash`, and nothing
+needs it to:
 
 ```bash
 mkdir -p W/spec
-jq '.agreement.agreedBy.email = "" | .participants |= map(.email = "")' OUTCOME \
+jq '.agreement.agreedBy.email = "" | .participants |= map(.email = "")
+  | if (.specification.approvers | type) == "array"
+    then .specification.approvers |= map(if type == "string"
+      then gsub("[^\\s@<>]+@[^\\s@<>]+\\.[^\\s@<>]+"; "(email hidden)") else . end)
+    else . end' OUTCOME \
   > W/spec/outcome-spec.v$(jq -r .specification.version OUTCOME).json
 cp SP/app-spec.json W/spec/app-spec.json
 ```
@@ -452,7 +462,7 @@ fi
 [ -n "$P" ] || { echo "no worktree is on draft/NAME: tell the user" >&2; exit 1; }
 if git -C APP show-ref --verify --quiet refs/remotes/origin/draft/NAME; then
   git -C "$P" merge -q --ff-only origin/draft/NAME || {
-    echo "draft/NAME and origin/draft/NAME have both moved on: tell the user, and never force-push" >&2; exit 1; }
+    echo "could not fast-forward draft/NAME to origin/draft/NAME (git says why above): tell the user, and never force-push" >&2; exit 1; }
 fi
 echo "$KIND $P"
 ```
@@ -497,7 +507,10 @@ swamp workflow run @puddleworks/puddleworks-factory-build --input spec=SPEC --in
   | jq -r '.status + " " + ([.jobs[].steps[] | select(.status=="failed") | .error] | join(" | "))'
 ```
 
-For inline JSON, quote it: `--input "spec=$(cat spec.json)"`. The draft is
+For inline JSON, the digest must be of the text exactly as passed, and
+`$(cat FILE)` drops the file's last newline. Pass the file's path when you can;
+otherwise `S=$(cat spec.json)`, take `DIGEST` with `printf %s "$S" | sha256sum`,
+and pass `--input "spec=$S"`. The draft is
 private under `$COLLECTIVE/NAME` by default; going public is the last step,
 after the build. The skeleton goes in the root of `W`: the extension, its test
 and the workflow under `extensions/models/` and `workflows/`, plus
@@ -537,6 +550,8 @@ message says in plain words and stop:
 | `goes through a symlink or '..'` / `is not the root of a git checkout` / `is a symlink` | `targetDir` is not the checkout's real root, or a draft path leads out of it | Pass `realpath W`; remove the symlink                   |
 | `checked out, not draft/NAME`                           | Another branch is checked out in `W`           | `git -C W switch draft/NAME`                            |
 | `repository "…" … Pass the plain https URL` | `repository` is not https, has a login, a query or fragment, or no path | Pass `REPO`, e.g. `https://github.com/ORG/NAME` |
+| `has changed since it was approved` | `SPEC`'s SHA-256 isn't `DIGEST`: it was edited after the user agreed it, or an inline spec lost its last newline | Show the user what changed and have them agree it again; for inline JSON, pass the file's path |
+| `specDigest must be` | `DIGEST` is missing or isn't 64 lower-case hex characters | Take it again as step 3 says |
 
 Then commit the skeleton untouched (with `spec/` when it came from an outcome
 spec), so review can tell generated code from written code:
