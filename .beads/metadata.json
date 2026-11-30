@@ -1,0 +1,7 @@
+{
+  "database": "dolt",
+  "backend": "dolt",
+  "dolt_mode": "embedded",
+  "dolt_database": "puddleworks_factory",
+  "project_id": "3f147b9c-0b9b-48aa-bee5-e9b8d74a2661"
+}
