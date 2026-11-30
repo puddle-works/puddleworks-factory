@@ -81,7 +81,15 @@ V2.specification.scope.in.push("Sending orders to suppliers");
 V2.specification.scope.out = ["Prices and invoices"];
 // Fields Factory's copy of the contract doesn't know, which specHash covers.
 V2.specification.effects = { kind: "read", changes: [] };
-V2.specification.risk = "low";
+Object.assign(V2.specification, {
+  kind: "app",
+  risk: "low",
+  complexity: "small",
+  security: ["Sends supplier emails only"],
+  approvers: ["Priya Shah"],
+  environment: "Head office",
+  operationalExpectations: ["Orders sent by 5pm"],
+});
 V2.agreement.specHash = await outcomeSpecHash(V2);
 
 function v2(edit: (s: Record<string, unknown>) => void = () => {}) {

@@ -51,6 +51,16 @@ export const OutcomeSpecSchema = z.object({
      */
     kind: z.enum(["recipe", "app"]).optional(),
     /**
+     * Capture's Define fields, in proportion to the request. All optional:
+     * older specs have none, and Factory doesn't act on them yet.
+     */
+    risk: z.enum(["low", "medium", "high"]).optional(),
+    complexity: z.enum(["small", "large"]).optional(),
+    security: z.array(z.string()).optional(),
+    approvers: z.array(z.string()).optional(),
+    environment: z.string().optional(),
+    operationalExpectations: z.array(z.string()).optional(),
+    /**
      * The phrases that must reach the app. Optional: older specs and app
      * specs may have none.
      */

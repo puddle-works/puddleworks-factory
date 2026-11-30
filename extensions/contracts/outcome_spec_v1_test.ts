@@ -119,6 +119,38 @@ Deno.test("outcome-spec: an app spec's kind is kept, and it needs no recipe", ()
   if (recipe.ok) assertEquals(recipe.spec.specification.kind, undefined);
 });
 
+// Capture's item 3: proportionate Define fields, all optional.
+const DEFINE = {
+  risk: "medium",
+  complexity: "large",
+  security: ["Reads the vault only"],
+  approvers: ["Priya Shah"],
+  environment: "Mark's desk",
+  operationalExpectations: ["Runs daily before 9am"],
+};
+
+Deno.test("outcome-spec: Capture's risk, complexity and other Define fields are kept", () => {
+  const spec = structuredClone(EXAMPLE);
+  Object.assign(spec.specification, DEFINE);
+  const result = parseOutcomeSpec(spec);
+  assertEquals(result.ok, true);
+  if (result.ok) {
+    const kept: Record<string, unknown> = result.spec.specification;
+    for (const [field, value] of Object.entries(DEFINE)) {
+      assertEquals(kept[field], value, field);
+    }
+  }
+  for (
+    const [field, value] of [["risk", "extreme"], ["complexity", "medium"]]
+  ) {
+    const bad = structuredClone(spec);
+    bad.specification[field] = value;
+    const problems = problemsOf(bad);
+    assertEquals(problems.length, 1, field);
+    assertStringIncludes(problems[0], `specification.${field}`);
+  }
+});
+
 Deno.test("outcome-spec: a kind that isn't recipe or app is refused", () => {
   const spec = structuredClone(EXAMPLE);
   spec.specification.kind = "service";
@@ -134,6 +166,9 @@ Deno.test("outcome-spec: the contract doc says which fields are optional", async
   assertStringIncludes(doc, "`request.requestedPhrase`");
   assertStringIncludes(doc, "`specification.recipe`");
   assertStringIncludes(doc, "`specification.kind`");
+  for (const field of Object.keys(DEFINE)) {
+    assertStringIncludes(doc, `\`specification.${field}\``);
+  }
   assertEquals(doc.includes("Every field is required."), false);
   assertEquals(doc.includes("does not read them yet"), false);
 });
