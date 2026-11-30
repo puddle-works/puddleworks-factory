@@ -14,6 +14,7 @@ import {
 } from "jsr:@std/assert@1.0.19";
 import { model } from "./draft.ts";
 import { appCheckout } from "../lib/target_testing.ts";
+import { outcomeSpecHash } from "../lib/spec_source.ts";
 
 const APP_SPEC = await Deno.readTextFile(
   new URL("../../docs/contracts/app-spec.v1.example.json", import.meta.url),
@@ -70,13 +71,16 @@ async function withApp(
   }
 }
 
+/** v2 of the outcome spec, as agreed. edit changes anything but its specification. */
+const V2 = structuredClone(OUTCOME);
+V2.specification.version = 2;
+V2.specification.changeSummary = "Orders go to suppliers now.";
+V2.specification.scope.in.push("Sending orders to suppliers");
+V2.specification.scope.out = ["Prices and invoices"];
+V2.agreement.specHash = await outcomeSpecHash(V2);
+
 function v2(edit: (s: Record<string, unknown>) => void = () => {}) {
-  const next = structuredClone(OUTCOME);
-  next.specification.version = 2;
-  next.specification.changeSummary = "Orders go to suppliers now.";
-  next.specification.scope.in.push("Sending orders to suppliers");
-  next.specification.scope.out = ["Prices and invoices"];
-  next.agreement.specHash = "f".repeat(64);
+  const next = structuredClone(V2);
   edit(next);
   return JSON.stringify(next);
 }
@@ -129,7 +133,7 @@ Deno.test("revise: keeps v2 in spec/ without anyone's email, names and hash as a
       saved.participants.map((p: { name: string }) => p.name),
       ["Priya Shah", "Tom Reyes"],
     );
-    assertEquals(saved.agreement.specHash, "f".repeat(64));
+    assertEquals(saved.agreement.specHash, V2.agreement.specHash);
     assertEquals(
       saved.specification.changeSummary,
       JSON.parse(outcome).specification.changeSummary,
@@ -151,7 +155,7 @@ Deno.test("revise: the app spec and the draft record now meet v2", async () => {
       await Deno.readTextFile(`${dir}/spec/app-spec.json`),
     );
     assertEquals(app.source.version, 2);
-    assertEquals(app.source.specHash, "f".repeat(64));
+    assertEquals(app.source.specHash, V2.agreement.specHash);
     assertEquals(app.specification.outOfScope, ["Prices and invoices"]);
     assertEquals(app.specification.purpose, purpose);
     const draft = ctx.store.get(NAME)! as { source: { version: number } };

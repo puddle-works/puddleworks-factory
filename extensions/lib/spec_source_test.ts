@@ -293,6 +293,42 @@ Deno.test("spec source: an outcome spec is read from the same places", async () 
   assertEquals(file.spec, inline.spec);
 });
 
+// A real Capture export (stale-repos, request #79), with `effects`, which
+// Factory's copy of the contract doesn't know but Capture's specHash covers.
+const STALE_REPOS_TEXT = await Deno.readTextFile(
+  new URL("./testdata/outcome-spec.stale-repos.v1.json", import.meta.url),
+);
+
+Deno.test("spec source: an outcome spec is checked against the specHash Capture agreed", async () => {
+  const real = await loadOutcomeSpec(STALE_REPOS_TEXT, io());
+  assertEquals(real.spec.request.id, JSON.parse(STALE_REPOS_TEXT).request.id);
+  // Key order and the version's changeSummary are not part of the hash.
+  const outcome = JSON.parse(STALE_REPOS_TEXT);
+  outcome.specification = Object.fromEntries(
+    Object.entries(outcome.specification).reverse(),
+  );
+  outcome.specification.changeSummary = "Why this version differs.";
+  await loadOutcomeSpec(JSON.stringify(outcome), io());
+});
+
+Deno.test("spec source: an outcome spec changed after it was agreed is refused", async () => {
+  for (
+    const change of [
+      (s: Record<string, unknown>) => s.desiredOutcome += " And more.",
+      (s: Record<string, unknown>) => delete s.effects,
+    ]
+  ) {
+    const outcome = JSON.parse(STALE_REPOS_TEXT);
+    change(outcome.specification);
+    const err = await assertRejects(
+      () => loadOutcomeSpec(JSON.stringify(outcome), io()),
+      Error,
+    );
+    assertStringIncludes(err.message, "is not the specification agreed");
+    assertStringIncludes(err.message, outcome.agreement.specHash);
+  }
+});
+
 Deno.test("spec source: an app spec given as an outcome spec says which format it needs", async () => {
   const err = await assertRejects(
     () => loadOutcomeSpec(EXAMPLE_TEXT, io()),
