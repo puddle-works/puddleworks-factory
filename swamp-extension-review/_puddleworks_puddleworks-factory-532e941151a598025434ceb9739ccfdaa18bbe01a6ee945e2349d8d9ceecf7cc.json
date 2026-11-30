@@ -1,0 +1,82 @@
+{
+  "extension": "@puddleworks/puddleworks-factory",
+  "version": "2026.11.28.1",
+  "reviewedAt": "2026-11-30T14:56:26Z",
+  "dimensions": [
+    {
+      "id": "credentials-secrets",
+      "verdict": "pass",
+      "note": "git diff 4bf8e67 HEAD adds no credential, env read, token or secret. The round 1 fix (9c6e570) changes only SKILL.md step 4's git block, the draft.ts upgrade note, package_test.ts and adds the round 1 report. The org secrets grant (SKILL.md:398-402) is unchanged. The new test helper git() (package_test.ts:618) sets only throwaway author and committer names."
+    },
+    {
+      "id": "logging-quality",
+      "verdict": "na",
+      "note": "No logger call is added, removed or changed. draft.ts and web.ts change only their version and one no-op upgrade entry each (draft.ts:1898, 2155-2166; web.ts:29, 76-82)."
+    },
+    {
+      "id": "error-handling",
+      "verdict": "issue",
+      "note": "LOW. Step 4's block prints W with echo \"new $(cd APP/../NAME-draft && pwd -P)\" (SKILL.md:432, 434, 436). A failing cd inside the substitution does not fail the block. Run in zsh -f, the shell Claude Code uses here, with APP a symlink to the checkout: git puts the worktree beside the real checkout, but zsh resolves APP/.. logically, so cd fails, and the block prints 'new ' with an empty W and exits 0. bash happens to fall back to the physical path. With a relative APP and CDPATH set, cd also prints the folder, so the block prints two lines. Both are corner cases. The common paths work: I extracted the block from SKILL.md, quoted an absolute APP with a space ('my app'), and gave NAME a different value (widget). In both bash and zsh -f it printed the right absolute W for new, origin-only, local-only and existing-worktree branches, including a worktree at 'else where'. git 2.53 does not quote paths in worktree list --porcelain: a path with é and double quotes was matched exactly by the awk substr($0,10). If ../NAME-draft is a non-empty plain folder, the block stops with git's \"fatal: '../NAME-draft' already exists\" (exit 128) and prints no W. That is loud and clear, though the skill does not say what to do next. An empty folder is reused. Fix: take W from git, not from cd, by re-running the awk lookup on 'git -C APP worktree list --porcelain' after the add. Then stop if it is empty. The settings block still works with a leftover worktrees key in both shells: {\"worktrees\":\"banana\"}, {\"worktrees\":5,\"engine\":\"stagecraft\"} and {\"worktrees\":\"orca\"} all exit 0 with the right values, and WT is unset."
+    },
+    {
+      "id": "testing-completeness",
+      "verdict": "issue",
+      "note": "LOW. I ran deno test -A --permit-no-files: 671 passed, 0 failed. deno fmt --check is clean (114 files). deno lint shows 80 problems, the same 80 as a git archive of 4bf8e67. Round 1's LOW is fixed. $ENGINE is now pinned (package_test.ts:605), and so is the re-draft text (package_test.ts:732): the 'skip' to 'run the clean-up' mutation now fails. The block runs against real git for new, origin-only, local-only and existing-worktree cases (package_test.ts:674-730). Mutations in a git-archive copy show the tests catch these changes: the local-branch line printing 'new' instead of 're-draft' (2 failures), dropping the existing-worktree branch, and a wrong start point. Gaps: (1) draftWorktree replaces both APP and NAME with 'app' and runs from the parent folder (package_test.ts:648). So changing 'cd APP/../NAME-draft' to 'cd NAME/../NAME-draft' at SKILL.md:432-436 leaves all 37 package tests passing (mutation run). (2) The block runs only in bash (package_test.ts:663), never in zsh, which acts differently (see error-handling). (3) The worktrees test (package_test.ts:92) covers only 'orca' and 'git'. The new upgrade note promises any leftover value is ignored, but no test covers a value the old block refused, such as 'banana' or 5. Its name still says 'read as before'. (4) No case covers a worktree whose folder was deleted (see idempotency-resilience). Also, git() inherits the user's global git config, so commit.gpgsign=true would fail these tests on a dev machine. Fix: substitute distinct values (APP an absolute path with a space, NAME 'widget'), run the block in zsh -f too, and add a 'banana' case to the worktrees test."
+    },
+    {
+      "id": "idempotency-resilience",
+      "verdict": "issue",
+      "note": "LOW. Round 1's MEDIUM is fixed. I ran the block with real git in bash and zsh -f against an origin that has draft/widget, in a fresh clone. It now takes the third branch, 'worktree add --track -b draft/widget ../widget-draft origin/draft/widget' (SKILL.md:433-434), and prints 're-draft W'. The later 'git -C W push -u origin draft/NAME' (SKILL.md:526) fast-forwards (exit 0). A local branch with no worktree reaches SKILL.md:431-432 and its push also succeeds. The re-draft rules now reach every builder (SKILL.md:440-443). Three gaps remain in the new block: (1) A worktree whose folder was deleted by hand (rm -rf, no 'git worktree remove') is still listed as prunable. The awk picks it up, and the block prints 're-draft <a path that does not exist>' with exit 0 in both shells. Adding 'git -C APP worktree prune' before the list fixes this: I tested it, and the block then re-adds ../NAME-draft. (2) The first two branches never compare the local draft/NAME with origin/draft/NAME. A local branch behind origin, for example a draft continued on another machine or one made from origin/main by the old step 4 bug round 1 found, is reused, and push -u is rejected as non-fast-forward (reproduced, exit 1). That invites a force push. (3) 'git fetch origin --quiet' does not prune. A stale origin/draft/NAME, for example after GitHub deleted a merged PR's branch, makes a 're-draft' from the deleted branch, which push then recreates. A fresh clone gets 'new' instead. Push rejection is loud, so none of these loses work silently. Fix: use 'git -C APP fetch origin --quiet --prune' and 'git -C APP worktree prune' before the lookup. After a re-draft, run 'git -C W merge --ff-only origin/draft/NAME' when that ref exists, and stop for the user if it fails."
+    },
+    {
+      "id": "api-contracts",
+      "verdict": "pass",
+      "note": "The factory-build.json contract stays backward-compatible. worktrees is gone from the defaults and from validation (SKILL.md:83-96). jq's .[0] * $o * $a merge keeps an unknown key without harm. I checked this in bash and zsh -f with 'orca', 'banana' and 5, and package_test.ts:92 covers it too. No method, Zod schema, workflow input or contract file changes. W is still defined as what step 4 prints (SKILL.md:161-163), and steps 5-13 and the Stagecraft doc consume it unchanged. One note: 'Revising an app that is already built' says to make revise/NAME-vN 'as step 4 does' (SKILL.md:1218). Step 4 is now a draft/NAME-specific script that hard-codes ../NAME-draft. A builder who adapts it literally while the draft worktree still exists gets git's loud 'already exists'. The old git one-liner had the same folder clash, so this is not new."
+    },
+    {
+      "id": "resource-management",
+      "verdict": "pass",
+      "note": "No process, handle or server code changes. Step 4 now always makes the worktree beside APP, where 'git worktree list' shows it. No Orca project or workspace is left behind. The new tests remove their temp folders in finally (package_test.ts:676-730). If draftWorktree's own assertion fails (package_test.ts:640-672), it throws before the caller's try, and the temp folder is left in TMPDIR. That happens only on a failing test, which is acceptable."
+    },
+    {
+      "id": "published-surface-hygiene",
+      "verdict": "pass",
+      "note": "I ran 'swamp extension push manifest.yaml --dry-run --json' on a git archive of HEAD (9c6e570), with SWAMP_EXTENSION_REVIEW_DIR in the scratchpad. contentHash is 532e941151a598025434ceb9739ccfdaa18bbe01a6ee945e2349d8d9ceecf7cc, which matches this report's name, and version is 2026.11.28.1. The only warning was this missing review. The shipped files are draft.ts, web.ts, 9 workflows, the factory-build skill, README.md, LICENSE and docs/stagecraft/factory-build.yaml. Round 1's LOW is fixed: 'git grep -i -E \"orca|\\$WT\\b|worktrees\" HEAD' finds no Orca and no $WT anywhere shipped. worktrees appears only as an ordinary word (SKILL.md:411) and in the upgrade note's 'The worktrees setting is gone' (draft.ts:2161). package_test.ts:77 now guards SKILL.md, README.md, draft.ts, web.ts and manifest.yaml. The test's name still says 'the skill and README', which is only cosmetic."
+    },
+    {
+      "id": "schema-strictness",
+      "verdict": "pass",
+      "note": "No Zod schema changes. The skill's settings validation stays strict for every key it uses: org, template, collective, engine and secrets (SKILL.md:89-96). The tests now exercise refusal with engine where they used worktrees (package_test.ts:234, 239, 338, 360)."
+    },
+    {
+      "id": "lifetime-gc",
+      "verdict": "pass",
+      "note": "No resource spec changes. Every spec in draft.ts keeps lifetime infinite and garbageCollection 20."
+    },
+    {
+      "id": "crud-completeness",
+      "verdict": "na",
+      "note": "Neither behavior manages an external resource's create, update and delete lifecycle. This release changes only the skill's worktree instructions, the tests and the versions."
+    },
+    {
+      "id": "preflight-checks",
+      "verdict": "pass",
+      "note": "No method pre-flight changes. The skill's settings block still validates before any outward step and stops on a bad file or bad arguments (SKILL.md:98-101). Step 4 still asks before creating a repo (SKILL.md:392-394). The new block runs a read-only lookup (show-ref, worktree list) before it adds anything, and adds a worktree only when draft/NAME has none."
+    },
+    {
+      "id": "instance-names",
+      "verdict": "pass",
+      "note": "MECHANICAL. No writeResource call, spec or instance name is added. draft.ts changes only its version and one upgrade entry."
+    },
+    {
+      "id": "data-access",
+      "verdict": "pass",
+      "note": "No change to how stored data is read. W is still passed as targetDir to render, visibility and readiness. Those still require its real path, which the block's pwd -P gives in the common case (SKILL.md:467)."
+    },
+    {
+      "id": "version-upgrades",
+      "verdict": "pass",
+      "note": "manifest.yaml:3, draft.ts:1898 and web.ts:29 are all 2026.11.28.1. Each behavior's last upgrade goes to 2026.11.28.1 with identity upgradeAttributes (draft.ts:2155-2166, web.ts:76-82), checked by package_test.ts and web_test.ts:17. Round 1's two LOWs are fixed. The draft note no longer names Orca ('no longer uses a separate worktree manager'). It now says a factory-build.json that still sets worktrees 'keeps working and the key is ignored', which matches what I saw: 'banana' and 5 are accepted in bash and zsh -f. No schema changes, so 'No data migration required' is correct."
+    }
+  ]
+}
