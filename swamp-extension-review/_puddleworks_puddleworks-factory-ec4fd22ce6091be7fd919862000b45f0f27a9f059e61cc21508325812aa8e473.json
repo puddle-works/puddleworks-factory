@@ -1,0 +1,82 @@
+{
+  "extension": "@puddleworks/puddleworks-factory",
+  "version": "2026.11.28.1",
+  "reviewedAt": "2026-11-30T10:56:00Z",
+  "dimensions": [
+    {
+      "id": "credentials-secrets",
+      "verdict": "pass",
+      "note": "git diff 4bf8e67 HEAD touches only SKILL.md, README.md, package_test.ts, web_test.ts, manifest.yaml and the version and upgrade entries of draft.ts and web.ts. It adds no credential, env read, token or secret. The skill's secrets handling (SKILL.md:399-402, the org secrets grant) is unchanged. Removing the orca calls removes a third-party CLI that was given the app checkout path; nothing replaces it."
+    },
+    {
+      "id": "logging-quality",
+      "verdict": "na",
+      "note": "No logger call is added, removed or changed. The diff to draft.ts and web.ts is the version string and one no-op upgrade entry each (draft.ts:1898, 2155-2164; web.ts:29, 76-82)."
+    },
+    {
+      "id": "error-handling",
+      "verdict": "pass",
+      "note": "I ran the settings block, taken from SKILL.md's Settings section, in bash and zsh against factory-build.json files {\"worktrees\":\"orca\"}, {\"worktrees\":\"git\",\"engine\":\"stagecraft\"}, {\"worktrees\":\"banana\"} and {\"worktrees\":5,\"org\":\"acme\"}. All four exit 0 with the right ORG|TEMPLATE|SECRETS|COLLECTIVE|ENGINE values, and WT is unset. Bad org, template, collective, engine or secrets still stop with the message, which no longer names worktrees (SKILL.md:98-99). One change: a worktrees value the old block refused ('banana', 5) is now ignored silently. That is the right behaviour for a removed key, but see version-upgrades for the note's wording. Under plain sh the block fails on <( ), as it did at 4bf8e67. That is not new, and the skill targets bash and zsh, which the tests cover (package_test.ts:338-355)."
+    },
+    {
+      "id": "testing-completeness",
+      "verdict": "issue",
+      "note": "LOW. Ran deno test -A --permit-no-files: 665 passed, 0 failed. deno fmt --check is clean (113 files). deno lint reports 80 no-import-prefix findings, the same 80 as a git archive of 4bf8e67, so none are new. New tests: no Orca in SKILL.md or README (package_test.ts:77-82), and an old worktrees key still read (package_test.ts:84-93). Mutations, run in a git-archive copy in the scratchpad, against package_test.ts: (1) deleting the line ENGINE=$(jq -r .engine <<<\"$S\") (SKILL.md:102), right next to the WT line this change removed, leaves all 31 tests passing. readSettings echoes only $ORG|$TEMPLATE|$SECRETS|$COLLECTIVE (package_test.ts:158-159), and the 'good' case sets engine stagecraft without checking it (package_test.ts:244-248). SETTINGS_KEYS (package_test.ts:96) does not list engine either. (2) Changing the re-draft rule 'skip the clean-up' to 'run the clean-up' (SKILL.md:432-433) leaves every test passing, so nothing pins the re-draft safeguards. Fix: echo $ENGINE in readSettings and assert it, and pin the re-draft sentence (reuse W, skip the clean-up, overwrite=true only if the user agrees) with a text test."
+    },
+    {
+      "id": "idempotency-resilience",
+      "verdict": "issue",
+      "note": "MEDIUM. Step 4 is now the only way to make W (SKILL.md:423-434), and its re-draft path covers only a local draft/NAME branch that still has a worktree. Simulated with real git in the scratchpad (a bare origin that has draft/app, then a fresh clone, the way step 4 says to clone when the user has no checkout, SKILL.md:390-391): 'git -C app worktree add ../app-draft -b draft/app origin/main' exits 0. It makes a new local draft/app from origin/main that tracks origin/main. The builder then sees a 'new branch', runs the placeholder clean-up and drafts, and 'git push -u origin draft/NAME' (SKILL.md:517) is rejected as non-fast-forward. The work forks from the earlier draft and invites a force push. Likewise, a local draft/NAME whose worktree was removed shows nothing in 'git worktree list --porcelain', and the skill gives no step for it. The same gap existed in the old git and Orca paths, so this is not a regression. But this release makes the git path the only one, and the brief asks for a complete re-draft path. When the branch exists locally, the add fails cleanly ('fatal: a branch named ... already exists', exit 255), and the re-draft paragraph that follows says what to do. The re-draft rules are not weaker than before: reuse W, skip the clean-up, overwrite=true only with the user's agreement (SKILL.md:431-434). They now reach every builder, where the old git path said 'Skip the Orca commands below' and so skipped the paragraph that held them. Fix: before the worktree add, check 'git -C APP ls-remote --exit-code --heads origin draft/NAME' and 'git -C APP worktree list --porcelain'. If the branch exists anywhere, it is a re-draft: reuse its worktree, or add one with 'git -C APP worktree add ../NAME-draft draft/NAME', which tracks origin/draft/NAME."
+    },
+    {
+      "id": "api-contracts",
+      "verdict": "pass",
+      "note": "The factory-build.json contract stays backward-compatible: worktrees is dropped from the defaults and from validation (SKILL.md:83-96), and jq's .[0] * $o * $a merge keeps unknown keys harmlessly, so an old file still works (checked in bash and zsh, and package_test.ts:84-93). No model method, schema, workflow input or contract file changes. The stagecraft engine doc (docs/stagecraft/factory-build.yaml) never mentioned Orca or WT. Its target stage still takes 'checkout as W' (SKILL.md:1092), which the git path supplies. Small point: step 4's command does not print W the way the orca command did, but SKILL.md:162 defines W as NAME-draft beside APP, and SKILL.md:458 says to take its realpath."
+    },
+    {
+      "id": "resource-management",
+      "verdict": "pass",
+      "note": "No process, file handle or server code changes. On the skill side, there is no longer an Orca project registration or Orca-managed workspace (~/orca/workspaces/NAME/draft-NAME) to leave behind. The worktree sits beside APP, where 'git worktree list' sees it. The new tests use readSettings, which removes its temp dir in finally (package_test.ts:152-173)."
+    },
+    {
+      "id": "published-surface-hygiene",
+      "verdict": "issue",
+      "note": "LOW. I ran 'swamp extension push manifest.yaml --dry-run --json' on a git archive of HEAD, with SWAMP_EXTENSION_REVIEW_DIR in the scratchpad. contentHash is ec4fd22ce6091be7fd919862000b45f0f27a9f059e61cc21508325812aa8e473, which matches this report's name. The authentication, reserved-collective, collective-membership and version-exists checks passed, and the only warning was this missing review. The shipped files are those manifest.yaml lists: draft.ts, web.ts, 9 workflows, the factory-build skill, README.md, LICENSE and docs/stagecraft/factory-build.yaml. 'git grep -i -E \"orca|\\$WT\\b|worktrees\" HEAD' over them finds no $WT and no worktrees key. 'worktrees' appears only as an ordinary word (SKILL.md:411). Orca still appears once: the new upgrade description, 'The factory-build skill no longer uses Orca' (draft.ts:2158). It ships in the bundle and names Orca without saying what it is. The old README test required exactly that explanation, and the new no-Orca test checks only SKILL.md and README (package_test.ts:77-82). Fix: word it as 'no longer uses a separate worktree manager' (or say what Orca is), or extend the no-Orca test to draft.ts and accept this one line on purpose."
+    },
+    {
+      "id": "schema-strictness",
+      "verdict": "pass",
+      "note": "No Zod schema changes. rg finds no .passthrough() under extensions/. The skill's settings validation stays strict for every key it uses (org, template, collective, engine, secrets; SKILL.md:89-96)."
+    },
+    {
+      "id": "lifetime-gc",
+      "verdict": "pass",
+      "note": "No resource spec changes. Every spec in draft.ts keeps lifetime infinite and garbageCollection 20 (draft.ts:448-449, 2172-2222)."
+    },
+    {
+      "id": "crud-completeness",
+      "verdict": "na",
+      "note": "Neither behavior manages the create, update and delete lifecycle of an external resource. This release changes only the skill's worktree instructions and the versions."
+    },
+    {
+      "id": "preflight-checks",
+      "verdict": "pass",
+      "note": "No method or pre-flight check changes. The skill's own pre-flight, the settings block, still validates before any outward step and stops on a bad file or bad arguments (SKILL.md:98-101). Step 4 still asks before creating a repo (SKILL.md:392-394)."
+    },
+    {
+      "id": "instance-names",
+      "verdict": "pass",
+      "note": "MECHANICAL. The release adds no writeResource call, no spec and no instance name. The diff to draft.ts is the version and one upgrade entry only."
+    },
+    {
+      "id": "data-access",
+      "verdict": "pass",
+      "note": "No change to how stored data is read. The skill change affects only where the git worktree W is made, and W is still passed to render, visibility and readiness as targetDir, which check it as before (SKILL.md:454-461)."
+    },
+    {
+      "id": "version-upgrades",
+      "verdict": "issue",
+      "note": "LOW. manifest.yaml:3, draft.ts:1898 and web.ts:29 are all 2026.11.28.1. Each behavior's last upgrade goes to that version with identity upgradeAttributes (draft.ts:2155-2164, web.ts:76-82), and package_test.ts:20-22 and web_test.ts:17 check this. No schema changes, so 'No data migration required' is correct. The draft note says a factory-build.json 'that still sets it is read as before'. That holds only for 'orca' or 'git': before, a file with {\"worktrees\":\"banana\"} or a non-string was refused with the settings message, and now it is accepted and the key ignored. Fix: say 'a factory-build.json that still sets it keeps working; the key is ignored'."
+    }
+  ]
+}

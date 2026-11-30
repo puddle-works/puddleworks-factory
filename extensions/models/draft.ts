@@ -1785,8 +1785,9 @@ async function sha256(text: string): Promise<string> {
 /** The highest-version outcome spec in a spec/ folder, or null when none parses. */
 async function latestOutcomeIn(
   dir: string,
-): Promise<{ path: string; spec: OutcomeSpec } | null> {
-  let best: { path: string; spec: OutcomeSpec } | null = null;
+): Promise<{ path: string; spec: OutcomeSpec; raw: OutcomeSpec } | null> {
+  // raw is the copy as read, with the fields parsing drops.
+  let best: { path: string; spec: OutcomeSpec; raw: OutcomeSpec } | null = null;
   if (!(await exists(dir))) return null;
   for await (const e of Deno.readDir(dir)) {
     if (!e.isFile || !/^outcome-spec\..*\.json$/.test(e.name)) continue;
@@ -1802,7 +1803,11 @@ async function latestOutcomeIn(
       !best ||
       parsed.spec.specification.version > best.spec.specification.version
     ) {
-      best = { path: `${dir}/${e.name}`, spec: parsed.spec };
+      best = {
+        path: `${dir}/${e.name}`,
+        spec: parsed.spec,
+        raw: value as OutcomeSpec,
+      };
     }
   }
   return best;
@@ -1935,7 +1940,7 @@ async function carriedReview(
  */
 export const model = {
   type: "@puddleworks/puddleworks-factory/draft",
-  version: "2026.11.23.1",
+  version: "2026.11.30.1",
   upgrades: [
     {
       toVersion: "2026.10.16.2",
@@ -2192,6 +2197,29 @@ export const model = {
         "flags in ci.yml. No data migration required.",
       upgradeAttributes: (old: Record<string, unknown>) => old,
     },
+    {
+      toVersion: "2026.11.30.1",
+      description:
+        "assess, prefill and revise work out an outcome spec's specHash " +
+        "again and refuse a spec that changed after it was agreed. An " +
+        "outcome spec may say its kind (recipe, the default, or app), and " +
+        "Capture's Define fields (risk, complexity, security, approvers, " +
+        "environment, operationalExpectations) are read and kept. revise " +
+        "keeps the spec copy as read, with every email blanked or, in free " +
+        "text, hidden, and its change plan lists every field that " +
+        "changed, recipe answers included, and says when one it can't " +
+        "show did. render now requires " +
+        "specDigest, the " +
+        "SHA-256 of the approved app spec; a call without it is refused and " +
+        "writes nothing, and a refused inline spec says its digest is of the " +
+        "text exactly as passed. The factory-build skill " +
+        "no longer uses a separate worktree manager: step 4 makes the " +
+        "draft/NAME branch with a plain git worktree and finds a re-draft's " +
+        "branch on origin, as a local branch or in a worktree. The worktrees " +
+        "setting is gone; a factory-build.json that still sets it keeps " +
+        "working and the key is ignored. No data migration required.",
+      upgradeAttributes: (old: Record<string, unknown>) => old,
+    },
   ],
   globalArguments: GlobalArgsSchema,
   resources: {
@@ -2428,9 +2456,18 @@ export const model = {
         });
         const { spec, source, digest } = await loadAppSpec(args.spec, io);
         if (digest !== args.specDigest) {
+          // `$(cat FILE)` drops the file's last newline, so an inline spec
+          // never has the file's sha256sum.
+          const inline = source === "inline"
+            ? " An inline spec is hashed exactly as passed, and " +
+              '"spec=$(cat FILE)" drops the file\'s last newline: pass the ' +
+              "file's path instead, or take the digest with " +
+              'S=$(cat FILE); printf %s "$S" | sha256sum.'
+            : "";
           throw new Error(
             `The spec at ${from} has changed since it was approved: its SHA-256 is ` +
-              `${digest}, not ${args.specDigest}. Agree and approve it again, then render.`,
+              `${digest}, not ${args.specDigest}. Agree and approve it again, then render.` +
+              inline,
           );
         }
         const files = renderDraft(spec, {
@@ -2794,7 +2831,12 @@ export const model = {
               "Fix it, then run revise again.",
           );
         }
-        const changes = specChanges(old.spec, now);
+        // The old copy has its emails hidden, so compare it with the new one
+        // hidden the same way: an unchanged item then stays unchanged, and no
+        // address reaches the change plan.
+        const shownOld = withoutEmails(old.raw);
+        const shownNow = withoutEmails(agreed);
+        const changes = specChanges(shownOld, shownNow);
         const source = {
           url: now.request.url,
           version: to,
@@ -2853,7 +2895,7 @@ export const model = {
           appSpecFile,
           [
             `spec/change-plan.v${to}.md`,
-            changePlan(args.name, old.spec, now, changes),
+            changePlan(args.name, shownOld, shownNow, changes),
           ],
           [
             `spec/outcome-spec.v${to}.json`,

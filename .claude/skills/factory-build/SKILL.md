@@ -160,7 +160,7 @@ Below:
   must list `@puddleworks/recipes`.
 - `NAME` is the app name, `SPEC` is the app spec to build from, `REPO` is the
   app repo's https URL (`https://github.com/ORG/NAME`), and `W` is the worktree
-  step 4 makes for the build, `NAME-draft` beside `APP`.
+  step 4 prints for the build, usually `NAME-draft` beside `APP`.
 - The contracts are in `docs/contracts/` in the puddleworks-factory repo.
 
 **When the spec came from Capture**, take Capture's own commands from the
@@ -279,7 +279,8 @@ else's extension over a new build is their call.
 ## Step 3: Prefill an app spec from an outcome spec
 
 Skip this for an app spec, except its last part: once the user has agreed the
-app spec, take `DIGEST` with `sha256sum SPEC | cut -d' ' -f1`.
+app spec, take `DIGEST` with `sha256sum SPEC | cut -d' ' -f1` (for a URL,
+`curl -fsSL URL | sha256sum | cut -d' ' -f1`).
 
 Let `OUTCOME` be the absolute path of the outcome spec file. If the user gave a
 URL or pasted JSON, save it first (`curl -fsSL URL -o SP/outcome-spec.json`, or write the
@@ -297,6 +298,9 @@ starter from an earlier run is there: show it to the user and add
 `--input overwrite=true` only if they want to start again.
 `is not a valid puddleworks.dev/outcome-spec/v1 spec` lists what is wrong with
 the export; fix it where it was written and export again.
+`is not the specification agreed` means the export's specification no longer
+hashes to its `agreement.specHash`: it was edited after it was agreed. Export it
+again from the tool it came from; never edit the file to make it pass.
 
 Read what is left to decide and anything to sort out first:
 
@@ -363,10 +367,17 @@ agreed values into `SP/app-spec.json` (keep `source` as it is), then check it:
 
 ```bash
 jq -e '.name and .specification.output != "" and .delivery.method != ""' SP/app-spec.json
+jq -r '[.. | strings | select(test("[^\\s@<>,;:()]+@[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)*\\.[A-Za-z]{2,}[A-Za-z0-9-]*"))] | unique[]' SP/app-spec.json
 sha256sum SP/app-spec.json | cut -d' ' -f1
 ```
 
-The second line prints the SHA-256 of the spec the user just agreed: keep it as
+The second line prints each text in the app spec that holds an email. The app
+spec keeps agreed text as it is (the purpose, title, out-of-scope list, recipe
+phrases and recipe answers), and step 5 pushes it before step 9's emails check
+looks, so an address there would stay in the branch's history. If it prints
+anything other than an example or no-reply address, stop: have the request
+reworded in the tool it came from, and start step 3 again from the new export.
+The third line prints the SHA-256 of the spec the user just agreed: keep it as
 `DIGEST`. Step 5 renders only a spec whose text still has that SHA-256, so if
 the app spec changes after this, the user agrees it again and you take
 `DIGEST` again.
@@ -375,11 +386,16 @@ the app spec changes after this, the user agrees it again and you take
 skeleton, so the build can always be traced back to what was agreed. The app
 repo may be public one day, so the outcome spec is kept with every person's
 email blank; names stay, and `agreement.specHash` covers only `specification`,
-so the copy still matches the agreed version:
+so the copy still matches the agreed version. An email written anywhere else,
+such as an approver or `operationalExpectations`, shows as `(email hidden)`;
+that copy no longer hashes to `specHash`, and nothing needs it to. The app
+spec keeps agreed text as it is, which is why it was checked for an email above.
 
 ```bash
 mkdir -p W/spec
-jq '.agreement.agreedBy.email = "" | .participants |= map(.email = "")' OUTCOME \
+jq '.agreement.agreedBy.email = "" | .participants |= map(.email = "")
+  | walk(if type == "string"
+      then gsub("[^\\s@<>,;:()]+@[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)*\\.[A-Za-z]{2,}[A-Za-z0-9-]*"; "(email hidden)") else . end)' OUTCOME \
   > W/spec/outcome-spec.v$(jq -r .specification.version OUTCOME).json
 cp SP/app-spec.json W/spec/app-spec.json
 ```
@@ -429,18 +445,39 @@ Expect `<digits>+<login>@users.noreply.github.com`. If `git -C APP log`
 says `does not have any commits yet`, GitHub is still copying the template:
 wait a few seconds, delete `APP` and clone again.
 
-Make the branch with a plain `git worktree add`, beside the checkout, and use
-its path as `W`:
+Make the branch with a plain `git worktree add`, beside the checkout, unless
+`draft/NAME` already exists. It may exist on `origin` only (a fresh clone), as
+a local branch with no worktree, or in a worktree already. A worktree whose
+folder was deleted, and a branch origin has deleted, don't count:
 
 ```bash
-git -C APP fetch origin --quiet
-git -C APP worktree add ../NAME-draft -b draft/NAME origin/main
+git -C APP fetch origin --quiet --prune
+git -C APP worktree prune
+L='/^worktree /{p=substr($0,10)} $0=="branch refs/heads/draft/NAME"{print p}'
+P=$(git -C APP worktree list --porcelain | awk "$L"); KIND=re-draft
+if [ -z "$P" ]; then
+  if git -C APP show-ref --verify --quiet refs/heads/draft/NAME; then
+    git -C APP worktree add -q ../NAME-draft draft/NAME
+  elif git -C APP show-ref --verify --quiet refs/remotes/origin/draft/NAME; then
+    git -C APP worktree add -q --track -b draft/NAME ../NAME-draft origin/draft/NAME
+  else
+    KIND=new; git -C APP worktree add -q -b draft/NAME ../NAME-draft origin/main
+  fi || { echo "could not make the draft/NAME worktree: tell the user" >&2; exit 1; }
+  P=$(git -C APP worktree list --porcelain | awk "$L")
+fi
+[ -n "$P" ] || { echo "no worktree is on draft/NAME: tell the user" >&2; exit 1; }
+if git -C APP show-ref --verify --quiet refs/remotes/origin/draft/NAME; then
+  git -C "$P" merge -q --ff-only origin/draft/NAME || {
+    echo "could not fast-forward draft/NAME to origin/draft/NAME (git says why above): tell the user, and never force-push" >&2; exit 1; }
+fi
+echo "$KIND $P"
 ```
 
-If the branch already exists, this is a re-draft: `git -C APP worktree list
---porcelain` shows the worktree on `draft/NAME`. Reuse it as `W`, skip the
-clean-up below, and pass `overwrite=true` in step 5 only if the user agrees to
-replace the files.
+The path it prints is `W`. `new` is a new branch. `re-draft` means the branch
+was there already: this is a re-draft. Reuse it as `W`, skip the clean-up
+below, and pass `overwrite=true` in step 5 only if the user agrees to replace
+the files. If it stops, show the user its message and wait; if `../NAME-draft`
+is a folder that isn't a worktree, ask them whether to move it aside.
 
 On a new branch, remove the template's placeholders so the draft replaces them,
 and give the repo its own swamp `repoId`:
@@ -476,7 +513,10 @@ swamp workflow run @puddleworks/puddleworks-factory-build --input spec=SPEC --in
   | jq -r '.status + " " + ([.jobs[].steps[] | select(.status=="failed") | .error] | join(" | "))'
 ```
 
-For inline JSON, quote it: `--input "spec=$(cat spec.json)"`. The draft is
+For inline JSON, the digest must be of the text exactly as passed, and
+`$(cat FILE)` drops the file's last newline. Pass the file's path when you can;
+otherwise `S=$(cat spec.json)`, take `DIGEST` with `printf %s "$S" | sha256sum`,
+and pass `--input "spec=$S"`. The draft is
 private under `$COLLECTIVE/NAME` by default; going public is the last step,
 after the build. The skeleton goes in the root of `W`: the extension, its test
 and the workflow under `extensions/models/` and `workflows/`, plus
@@ -516,6 +556,8 @@ message says in plain words and stop:
 | `goes through a symlink or '..'` / `is not the root of a git checkout` / `is a symlink` | `targetDir` is not the checkout's real root, or a draft path leads out of it | Pass `realpath W`; remove the symlink                   |
 | `checked out, not draft/NAME`                           | Another branch is checked out in `W`           | `git -C W switch draft/NAME`                            |
 | `repository "…" … Pass the plain https URL` | `repository` is not https, has a login, a query or fragment, or no path | Pass `REPO`, e.g. `https://github.com/ORG/NAME` |
+| `has changed since it was approved` | `SPEC`'s SHA-256 isn't `DIGEST`: it was edited after the user agreed it, or an inline spec lost its last newline | Show the user what changed and have them agree it again; for inline JSON, pass the file's path |
+| `specDigest must be` | `DIGEST` is missing or isn't 64 lower-case hex characters | Take it again as step 3 says |
 
 Then commit the skeleton untouched (with `spec/` when it came from an outcome
 spec), so review can tell generated code from written code:
@@ -1227,13 +1269,23 @@ swamp workflow run @puddleworks/puddleworks-factory-revise --input name=NAME \
 
 `succeeded` means it wrote `W/spec/outcome-spec.vN.json` and
 `W/spec/change-plan.vN.md`, and brought `W/spec/app-spec.json`'s `source`,
-out-of-scope list and recipe phrases up to version `N`. It changes no code,
+out-of-scope list and recipe phrases and answers up to version `N`, as agreed.
+Both copies hide emails, so a plan that says something it can't show changed
+may be an address: compare the two versions in the tool the request came from. It changes no code,
 tests, manifest or docs. On `failed`: `is for request` means the export is for
 another request; `already meets version` means the app is at that version or
 newer; `No draft` means this swamp repo's model didn't build the app, so run it
-from the one that did.
+from the one that did; `is not the specification agreed` means the export was
+edited after it was agreed, so export it again rather than edit it.
 
-Commit what it wrote untouched, so the diff shows it:
+Before anything is committed, check the app spec for an email, as step 3 does,
+and stop the same way if it prints one:
+
+```bash
+jq -r '[.. | strings | select(test("[^\\s@<>,;:()]+@[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)*\\.[A-Za-z]{2,}[A-Za-z0-9-]*"))] | unique[]' W/spec/app-spec.json
+```
+
+Then commit what it wrote untouched, so the diff shows it:
 
 ```bash
 git -C W add spec/
@@ -1251,8 +1303,10 @@ names version `N` and its hash, which is what Capture checks.
 ### Proposing a revision from the build side
 
 If building shows the agreed spec has to change, propose the change in Capture
-rather than building past it: edit `W/spec/outcome-spec.vN.json` (the highest
-version) and propose it with the quick start's `### Propose a revision`, giving
-that file's **absolute** path and a one-sentence reason. Capture proposes it to
+rather than building past it. Get the request's spec again, as step 3 does, into
+`SP/outcome-spec.latest.json`, edit that file's `specification`, and propose it
+with the quick start's `### Propose a revision`, giving that file's **absolute**
+path and a one-sentence reason. Never start from `W/spec/outcome-spec.vN.json`:
+its emails show as `(email hidden)`, which Capture would take as the new text. Capture proposes it to
 the outcome owner as version `N+1`; once they agree and it is exported, revise
 the app from that export as above.

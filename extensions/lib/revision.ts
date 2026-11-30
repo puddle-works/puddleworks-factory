@@ -85,7 +85,100 @@ export function specChanges(old: OutcomeSpec, now: OutcomeSpec): SpecChange[] {
     (a.recipe?.examples ?? []).map((e) => e.phrase),
     (b.recipe?.examples ?? []).map((e) => e.phrase),
   ));
+  // An example is a phrase and its answer, and revise writes the new answer
+  // into the app spec, so a phrase kept with a new answer is a change.
+  const example = (e: unknown) => {
+    const { phrase, answer, ...more } = e as Record<string, unknown>;
+    const tail = answer === undefined ? canonical(more) : String(answer);
+    return {
+      phrase: String(phrase),
+      text: `${phrase}: ${tail}`,
+      all: canonical(e),
+    };
+  };
+  const was = new Map(
+    (a.recipe?.examples ?? []).map(example).map((e) => [e.phrase, e]),
+  );
+  for (const e of (b.recipe?.examples ?? []).map(example)) {
+    const before = was.get(e.phrase);
+    if (before && before.all !== e.all) {
+      out.push({
+        section: "recipe.examples",
+        kind: "changed",
+        text: e.text,
+        was: before.text,
+      });
+    }
+  }
+  // Every other field, those this copy of the contract doesn't name included
+  // (security, kind, a recipe's whenEmpty), compared as JSON.
+  // An empty value is the same as none, and so is the default kind, so a copy
+  // kept by an older Factory, which has neither, doesn't differ by them.
+  const rest = (spec: unknown, drop: string[]) =>
+    Object.fromEntries(
+      Object.entries(spec && typeof spec === "object" ? spec : {})
+        .filter(([k, v]) =>
+          !drop.includes(k) && !isEmpty(v) && !(k === "kind" && v === "recipe")
+        ),
+    ) as Record<string, unknown>;
+  const others = (s: unknown) => {
+    const top = rest(s, KNOWN);
+    const recipe = rest((s as { recipe?: unknown }).recipe, ["examples"]);
+    if (Object.keys(recipe).length) top.recipe = recipe;
+    return top;
+  };
+  const x = others(a);
+  const y = others(b);
+  const shown = (v: unknown) => typeof v === "string" ? v : canonical(v);
+  for (const key of [...new Set([...Object.keys(x), ...Object.keys(y)])]) {
+    if (!(key in x)) {
+      out.push({ section: key, kind: "added", text: shown(y[key]) });
+    } else if (!(key in y)) {
+      out.push({ section: key, kind: "removed", text: shown(x[key]) });
+    } else if (canonical(x[key]) !== canonical(y[key])) {
+      out.push({
+        section: key,
+        kind: "changed",
+        text: shown(y[key]),
+        was: shown(x[key]),
+      });
+    }
+  }
   return out;
+}
+
+/** The specification fields compared above, or that change every version. */
+const KNOWN = [
+  "version",
+  "changeSummary",
+  "problemStatement",
+  "desiredOutcome",
+  "scope",
+  "constraints",
+  "assumptions",
+  "acceptanceCriteria",
+  "recipe",
+];
+
+/** Nothing, an empty string, list or object. */
+function isEmpty(v: unknown): boolean {
+  return v === undefined || v === null || v === "" ||
+    (Array.isArray(v)
+      ? v.length === 0
+      : typeof v === "object" && Object.keys(v as object).length === 0);
+}
+
+/** JSON with object keys in order, so equal values compare equal. */
+function canonical(v: unknown): string {
+  return JSON.stringify(
+    v,
+    (_k, val) =>
+      val && typeof val === "object" && !Array.isArray(val)
+        ? Object.fromEntries(
+          Object.entries(val).sort(([p], [q]) => p < q ? -1 : p > q ? 1 : 0),
+        )
+        : val,
+  );
 }
 
 /** What each kind of change asks of the builder. */
@@ -107,6 +200,10 @@ const WHAT_TO_DO: Record<string, string> = {
     "spec/app-spec.json's recipe now follows it. Widen or narrow the recipe workflow's pattern; readiness checks each phrase again.",
 };
 
+/** What a change to a field with no entry in WHAT_TO_DO asks. */
+const OTHER =
+  "Check spec/app-spec.json, the code and its tests still match it, and agree any change it needs with the user.";
+
 /** The change plan, as Markdown, that the builder works from. */
 export function changePlan(
   name: string,
@@ -126,7 +223,11 @@ export function changePlan(
   lines.push(`Why it changed: ${why || "(the export doesn't say)"}`, "");
   if (!changes.length) {
     lines.push(
-      "Nothing in the specification changed. Only the version and hash the app meets do.",
+      old.agreement.specHash === now.agreement.specHash
+        ? "Nothing in the specification changed. Only the version and hash the app meets do."
+        : "Something changed that this plan can't show, such as an email, " +
+          "which both copies hide. Compare the two versions in the tool the " +
+          "request came from.",
     );
     return lines.join("\n") + "\n";
   }
@@ -140,7 +241,7 @@ export function changePlan(
   }
   lines.push("", "## What it affects", "");
   for (const section of [...new Set(changes.map((c) => c.section))]) {
-    lines.push(`- ${section}: ${WHAT_TO_DO[section]}`);
+    lines.push(`- ${section}: ${WHAT_TO_DO[section] ?? OTHER}`);
   }
   lines.push(
     "",

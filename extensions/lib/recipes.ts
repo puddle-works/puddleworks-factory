@@ -14,6 +14,7 @@
  */
 import { parse as parseYaml } from "jsr:@std/yaml@1.0.12";
 import type { Specification } from "../contracts/app_spec_v1.ts";
+import { hideEmailsIn } from "../contracts/outcome_spec_v1.ts";
 import { latestOutcome } from "./readiness.ts";
 
 /** The manifest label that says an extension ships recipes. */
@@ -490,12 +491,20 @@ export function assessRecipe(
   files: Array<{ path: string; text: string }>,
   draft: { entryPointRef: string; recipe?: DraftRecipe },
 ): RecipeFindings {
+  const outcome = latestOutcome(files);
   const agreed = [
     ...new Set([
       ...(draft.recipe?.examples ?? []),
-      ...(latestOutcome(files)?.phrases ?? []),
+      ...(outcome?.phrases ?? []),
     ]),
   ];
+  // A phrase whose email the copy hides is checked through the app spec's
+  // example of it, so it blocks when the app spec has none.
+  const carried = new Set((draft.recipe?.examples ?? []).map(hideEmailsIn));
+  const uncarried = (outcome?.hidden ?? []).filter((p) => !carried.has(p))
+    .map((p) =>
+      `The agreed phrase "${p}" holds an email that the outcome spec's copy hides, and spec/app-spec.json's recipe examples don't have it: add the phrase there as agreed.`
+    );
   // A hand-edited spec can hold a phrase longer than a build result takes.
   const long = agreed.filter((p) => p.length > MAX_PHRASE).map((p) =>
     `The agreed phrase "${
@@ -508,12 +517,12 @@ export function assessRecipe(
   const empty: RecipeFindings = {
     phrases,
     recipes: [],
-    blockers: long,
+    blockers: [...long, ...uncarried],
     skipped,
   };
   if (phrases.length === 0) return empty;
 
-  const blockers: string[] = [...long];
+  const blockers: string[] = [...long, ...uncarried];
   const recipes: Array<Record<string, unknown>> = [];
   const shipped = new Set<string>();
   for (const f of files) {

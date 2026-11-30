@@ -125,6 +125,124 @@ Deno.test("revise: writes v2 and its plan, and never touches the app's code", as
       "- scope.in, added: Sending orders to suppliers",
     );
     assertStringIncludes(plan, "Bump the manifest's version");
+    // Fields Factory's contract doesn't name still reach the plan.
+    assertStringIncludes(
+      plan,
+      '- security, added: ["Sends supplier emails only"]',
+    );
+  });
+});
+
+// Capture lets an approver be written as an email (round 3 of 2026.11.30.1).
+// The copy then can't match specHash, which revise reads from the field.
+Deno.test("revise: hides every email in the copy's free text, and keeps the names", async () => {
+  await withApp(async (dir, ctx) => {
+    const outcome = await (async () => {
+      const next = structuredClone(V2);
+      next.specification.approvers = [
+        "Priya Shah",
+        "tom.reyes@acme-stores.co.uk",
+        "ann@x.io, bob@y.io",
+      ];
+      Object.assign(next.specification, {
+        environment: "Head office; ask ops@acme.co.uk",
+        operationalExpectations: ["Failures go to oncall@acme.co.uk"],
+      });
+      next.agreement.specHash = await outcomeSpecHash(next);
+      return JSON.stringify(next);
+    })();
+    await run(ctx, { outcomeSpec: outcome });
+    const text = await Deno.readTextFile(`${dir}/spec/outcome-spec.v2.json`);
+    assertEquals(text.includes("@"), false, text);
+    const saved = JSON.parse(text);
+    assertEquals(saved.specification.approvers, [
+      "Priya Shah",
+      "(email hidden)",
+      "(email hidden), (email hidden)",
+    ]);
+    assertEquals(
+      saved.specification.environment,
+      "Head office; ask (email hidden)",
+    );
+    assertEquals(
+      saved.agreement.specHash,
+      JSON.parse(outcome).agreement.specHash,
+    );
+  });
+});
+
+// The v1 copy in spec/ has its emails hidden, and v2 comes as exported. An
+// item both share must not show as changed, or its real address would reach
+// the change plan, and a version pin is not an email.
+Deno.test("revise: the change plan compares the copies as kept, so no email reaches it", async () => {
+  await withApp(async (dir, ctx) => {
+    const shared = [
+      "Failures are emailed to ops@acme-stores.co.uk",
+      "Uses npm:zod@3.22.4, react@18.x, node@v18.x and @swamp/git@2026.1.1",
+    ];
+    const v1 = structuredClone(OUTCOME);
+    v1.specification.constraints.push(...shared);
+    v1.request.initialDescription = "Ask jo@acme-stores.co.uk first.";
+    const { withoutEmails } = await import(
+      "../contracts/outcome_spec_v1.ts"
+    );
+    await Deno.writeTextFile(
+      `${dir}/spec/outcome-spec.v1.json`,
+      JSON.stringify(withoutEmails(v1)),
+    );
+    await run(ctx, {
+      outcomeSpec: v2((s) => {
+        const spec = s as typeof V2;
+        spec.specification.constraints.push(...shared);
+        spec.request.initialDescription = "Ask jo@acme-stores.co.uk first.";
+        spec.agreement.specHash = "";
+      }).replace(
+        '"specHash":""',
+        `"specHash":"${await outcomeSpecHash({
+          ...V2,
+          specification: {
+            ...V2.specification,
+            constraints: [...V2.specification.constraints, ...shared],
+          },
+        })}"`,
+      ),
+    });
+    const plan = await Deno.readTextFile(`${dir}/spec/change-plan.v2.md`);
+    assertEquals(plan.includes("acme-stores.co.uk"), false, plan);
+    assertEquals(plan.includes("constraints"), false, plan);
+    const saved = await Deno.readTextFile(`${dir}/spec/outcome-spec.v2.json`);
+    assertStringIncludes(
+      saved,
+      "npm:zod@3.22.4, react@18.x, node@v18.x and @swamp/git@2026.1.1",
+    );
+    assertEquals(saved.includes("acme-stores.co.uk"), false, saved);
+    assertStringIncludes(saved, "Ask (email hidden) first.");
+  });
+});
+
+// A change to an address alone hides to the same text, and the summary the
+// plan prints is the export's own.
+Deno.test("revise: an address-only change is flagged, and the summary's email hidden", async () => {
+  await withApp(async (dir, ctx) => {
+    const v1 = structuredClone(V2);
+    v1.specification.version = 1;
+    v1.specification.constraints.push("Failures go to ops@acme-stores.co.uk");
+    const { withoutEmails } = await import(
+      "../contracts/outcome_spec_v1.ts"
+    );
+    await Deno.writeTextFile(
+      `${dir}/spec/outcome-spec.v1.json`,
+      JSON.stringify(withoutEmails(v1)),
+    );
+    const next = structuredClone(V2);
+    next.specification.constraints.push("Failures go to it@acme-stores.co.uk");
+    next.specification.changeSummary = "Ask it@acme-stores.co.uk instead.";
+    next.agreement.specHash = await outcomeSpecHash(next);
+    await run(ctx, { outcomeSpec: JSON.stringify(next) });
+    const plan = await Deno.readTextFile(`${dir}/spec/change-plan.v2.md`);
+    assertEquals(plan.includes("acme-stores.co.uk"), false, plan);
+    assertStringIncludes(plan, "Ask (email hidden) instead.");
+    assertStringIncludes(plan, "this plan can't show");
   });
 });
 

@@ -98,3 +98,102 @@ Deno.test("revision: a missing reason is said, not left blank", () => {
     "Why it changed: (the export doesn't say)",
   );
 });
+
+// Capture's export has fields this copy of the contract doesn't name (security,
+// kind, a recipe's whenEmpty). A change to one is still a change.
+Deno.test("revision: a field the plan has no section for still shows as changed", () => {
+  const now = v2((s) => {
+    Object.assign(s, { security: ["Reads stock only"], kind: "app" });
+    (s as Record<string, unknown>).recipe = {
+      ...s.recipe,
+      whenEmpty: "Nothing to reorder",
+    };
+  });
+  const changes = specChanges(V1, now);
+  assertEquals(changes, [
+    {
+      section: "recipe",
+      kind: "changed",
+      text: '{"whenEmpty":"Nothing to reorder"}',
+      was: '{"whenEmpty":"Nothing needs reordering."}',
+    },
+    { section: "security", kind: "added", text: '["Reads stock only"]' },
+    { section: "kind", kind: "added", text: "app" },
+  ]);
+  const plan = changePlan("app", V1, now, changes);
+  assertStringIncludes(plan, '- security, added: ["Reads stock only"]');
+  assertEquals(plan.includes("undefined"), false, plan);
+});
+
+// The copies hide emails, so a change to an address alone compares equal.
+Deno.test("revision: says so when the hash moved but nothing it shows did", () => {
+  const now = v2(() => {});
+  now.agreement.specHash = "f".repeat(64);
+  const plan = changePlan("app", V1, now, []);
+  assertEquals(plan.includes("Nothing in the specification changed"), false);
+  assertStringIncludes(plan, "this plan can't show");
+});
+
+// An example is {phrase, answer}, and revise writes the new answer into the
+// app spec, so a changed answer is a change the plan must show.
+Deno.test("revision: a recipe example's new answer shows, alone or with another change", () => {
+  const answer = (s: OutcomeSpec["specification"]) => {
+    s.recipe!.examples[0] = {
+      ...s.recipe!.examples[0],
+      answer:
+        "Each item below its minimum, with how many to order and from whom.",
+    };
+  };
+  const alone = specChanges(V1, v2(answer));
+  assertEquals(alone, [{
+    section: "recipe.examples",
+    kind: "changed",
+    text:
+      "what needs reordering this week: Each item below its minimum, with how many to order and from whom.",
+    was:
+      "what needs reordering this week: Each item below its minimum level, with how many to order.",
+  }]);
+  const both = specChanges(
+    V1,
+    v2((s) => {
+      answer(s);
+      s.constraints.push("Runs offline");
+    }),
+  );
+  assertEquals(both.map((c) => c.section), ["constraints", "recipe.examples"]);
+});
+
+// Equal objects with keys in another order are the same value.
+Deno.test("revision: a field's keys in another order are no change", () => {
+  const now = v2((s) => {
+    const r = s.recipe as unknown as Record<string, unknown>;
+    (s as Record<string, unknown>).recipe = Object.fromEntries(
+      Object.entries(r).reverse(),
+    );
+    Object.assign(s, { effects: { kind: "read", changes: [] } });
+  });
+  const was = structuredClone(V1);
+  Object.assign(was.specification, { effects: { changes: [], kind: "read" } });
+  assertEquals(specChanges(was, now), []);
+});
+
+// A copy kept by an older Factory has no candidateExtensions or kind; empty
+// and default values there are the same as none.
+Deno.test("revision: a field the older copy lacks is no change when it is empty or the default", () => {
+  const old = structuredClone(V1) as unknown as {
+    specification: Record<string, unknown> & {
+      recipe: Record<string, unknown>;
+    };
+  };
+  delete old.specification.recipe.candidateExtensions;
+  const now = v2((s) => Object.assign(s, { kind: "recipe", security: [] }));
+  assertEquals(specChanges(old as unknown as OutcomeSpec, now), []);
+});
+
+// Only a hidden email is left that the plan can't show, but say it plainly.
+Deno.test("revision: an unshowable change doesn't claim to be an address", () => {
+  const now = v2(() => {});
+  now.agreement.specHash = "f".repeat(64);
+  const plan = changePlan("app", V1, now, []);
+  assertEquals(plan.includes("it may be an address"), false, plan);
+});

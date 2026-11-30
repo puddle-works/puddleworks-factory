@@ -1,0 +1,82 @@
+{
+  "extension": "@puddleworks/puddleworks-factory",
+  "version": "2026.11.30.1",
+  "reviewedAt": "2026-11-30T15:55:35Z",
+  "dimensions": [
+    {
+      "id": "credentials-secrets",
+      "verdict": "pass",
+      "note": "git diff 4bf8e67..HEAD (97f2805) adds no credential, token, env read or secret to a shipped file. specDigest and specHash are public SHA-256 values. revise's copy is loadOutcomeSpec's raw value, and request.url still goes through shownUrl (spec_source.ts:294-303), so a login or query in the request link is not stored; draft_revise_test.ts covers 'https://priya:Hunter2pw@capture.acme.io/requests/1'. Refusal messages print only the source label and two hashes, never the inline spec text (spec_source.ts:287-293, draft.ts:2419-2432). I grepped the shipped files (README.md, the factory-build skill, draft.ts, web.ts, workflows/, docs/stagecraft, manifest.yaml) for email-shaped strings and the maintainer's name: none outside example and no-reply addresses."
+    },
+    {
+      "id": "logging-quality",
+      "verdict": "pass",
+      "note": "No logger call is added or changed in this release; revise still logs 'Revising {name} from {source}' with sourceLabel, which never prints inline JSON. The new error texts say what failed and what to do: an edited outcome spec gives '<where> is not the specification agreed: its SHA-256 is X, not the agreed specHash Y. Export it again ...' (spec_source.ts:287-293); a bad or missing specDigest gives SPEC_DIGEST_NEEDED (draft.ts:1204-1206); a refused inline spec adds the $(cat) newline hint (draft.ts:2419-2432). Round 4 ran these through real swamp; the code paths are unchanged since (git diff 59bb1b0..HEAD touches only outcome_spec_v1.ts, two lines of the draft upgrade note, the skill and tests)."
+    },
+    {
+      "id": "error-handling",
+      "verdict": "pass",
+      "note": "Round 4's LOW is fixed: the revise failure list now says '`is not the specification agreed` means the export was edited after it was agreed, so export it again rather than edit it' (SKILL.md:1268-1269), and package_test pins that the phrase appears twice (step 3 at SKILL.md:301 and revise). Step 5's table has rows for 'has changed since it was approved' and 'specDigest must be' (SKILL.md:551-552). Step 4's fast-forward failure says 'could not fast-forward draft/NAME to origin/draft/NAME (git says why above)'. Every refusal I found fails closed before writing anything."
+    },
+    {
+      "id": "testing-completeness",
+      "verdict": "issue",
+      "note": "LOW. I ran TMPDIR=<scratchpad>/tmp deno test -A --permit-no-files in the release checkout: 695 passed, 0 failed, with 10 'in bash' and 10 'in zsh' step-4 cases. deno fmt --check is clean (118 files), deno check of draft.ts and web.ts passes, and deno lint finds 80 problems, the same count as main, so none is new. Mutations in a git-archive copy of HEAD, running draft_revise_test, package_test and extensions/contracts (120 tests): dropping /g from EMAIL (outcome_spec_v1.ts:107), not walking arrays in hideEmails, changing step 3's jq gsub to sub, and going back to the old wide regex each fail 1 test. Round 4's two surviving mutations are now caught. Gaps: (1) Hiding only `specification` (const hidden = {...spec, specification: hideEmails(spec.specification)}) passes all 120 tests: no test puts an email in request.title, request.initialDescription or openQuestions, which the code does hide today. (2) No test revises from a stored copy that has hidden text, so the change-plan leak and the spurious changes under data-access go unnoticed. (3) No test checks that '@' text that isn't an email (a pin such as npm:zod@3.22.4) survives, so the false positive under data-access goes unnoticed. Fix: add a revise test where v1's copy (written by withoutEmails) and v2 share a constraint holding an email and one holding a version pin. Assert change-plan.v2.md has no '@', lists neither constraint as changed, and the pin survives in the copy. Add an email in request.initialDescription to the revise and step-3 jq tests."
+    },
+    {
+      "id": "idempotency-resilience",
+      "verdict": "pass",
+      "note": "revise's resume check (draft.ts:2756-2760) compares old.spec.agreement.specHash with the new one, and the copy keeps specHash verbatim (hideEmails finds no '@' in a hex hash; draft_revise_test asserts saved.agreement.specHash equals the export's), so a copy with hidden emails still lets a rerun finish. latestOutcomeIn (draft.ts:1755-1778) reads stored copies without a hash check, so a hidden copy is never refused on re-read. The step-4 block is unchanged since round 4, and its 20 bash/zsh cases pass against real git. assess, prefill, revise and render refuse before writing anything, so a rerun after a refusal starts clean."
+    },
+    {
+      "id": "api-contracts",
+      "verdict": "pass",
+      "note": "README and SKILL text for render's required specDigest is unchanged since round 4, which ran README.md:180-182's inline recipe end to end through swamp in bash and zsh -f. render's specDigest is required in RenderArgsSchema (draft.ts:1227-1232) and in workflow-build.yaml:39-62 (required, no default). This breaks render's and the build workflow's inputs, and the draft upgrade note (draft.ts:2165-2182) and README.md:205-208 both say so. outcomeSpecHash (spec_source.ts:260-264) is canonical JSON of specification without version and changeSummary. It matches docs/contracts/outcome-spec.v1.example.json and the real Capture export testdata (spec_source_test passes). The new walk() in step 3's jq needs jq 1.6 or later. The skill's config block already uses IN(), which also needs 1.6, so this adds no new requirement. I ran step 3's jq block as written in bash and zsh -f with /usr/local/bin/jq (1.6) and /usr/bin/jq (1.7.1-apple): exit 0 every time, and the same output as withoutEmails on the same input. The over-matching of that regex is a data-fidelity problem, rated under data-access."
+    },
+    {
+      "id": "resource-management",
+      "verdict": "pass",
+      "note": "No process, handle, server or fetch change in shipped code since 4bf8e67; fetching keeps its timeout, size cap and https-only redirects (spec_source.ts:41-43). hideEmails is a pure recursive copy of a parsed JSON value (outcome_spec_v1.ts:110-121) whose size is already capped by the 1 MB read limit. The new and changed tests remove their temp folders in finally and await each spawned jq's output."
+    },
+    {
+      "id": "published-surface-hygiene",
+      "verdict": "pass",
+      "note": "With the tree clean at 97f2805, 'SWAMP_EXTENSION_REVIEW_DIR=$PWD swamp extension push manifest.yaml --dry-run --json' in /Users/mellens/dev/puddleworks-factory-release gave contentHash c5af7b6fbd6975b15ae9ad1176cafcfa42051ae9d4e51d68db8f5a9817de4ba4 and version 2026.11.30.1. Its only warning was 'review' (this report missing). Registry checks passed: authentication, reserved-collective, collective-membership, and 'Version 2026.11.30.1 is not published'. manifest.yaml ships draft.ts, web.ts, 9 workflows, the factory-build skill, README.md, LICENSE and docs/stagecraft/factory-build.yaml. .beads/, the review reports, the tests and testdata are not listed. No personal email or name is in a shipped file (a git grep over those paths finds none)."
+    },
+    {
+      "id": "schema-strictness",
+      "verdict": "pass",
+      "note": "specDigest is z.preprocess('' -> undefined, z.string().regex(/^[0-9a-f]{64}$/)) with SPEC_DIGEST_NEEDED as the message for missing and malformed (draft.ts:1227-1232), so a blank cannot skip the check. OutcomeSpecSchema adds only optional fields (kind, risk, complexity, security, approvers, environment, operationalExpectations; outcome_spec_v1.ts:48-67), and outcome_spec_v1_test refuses bad enum values by path. The hash is taken over the value as read, before Zod strips unknown keys (spec_source.ts:286), so fields Factory doesn't know are still covered and kept in revise's copy."
+    },
+    {
+      "id": "lifetime-gc",
+      "verdict": "pass",
+      "note": "No resource spec changes in draft.ts or web.ts in this release; every spec keeps lifetime 'infinite' and garbageCollection 20 (e.g. draft.ts:448-449)."
+    },
+    {
+      "id": "crud-completeness",
+      "verdict": "na",
+      "note": "Neither behavior manages an external resource's create/update/delete lifecycle. This release adds input checks (outcome specHash, required specDigest), optional contract fields, email hiding in the stored outcome-spec copy, and skill/README changes."
+    },
+    {
+      "id": "preflight-checks",
+      "verdict": "pass",
+      "note": "The outcome hash check runs inside loadOutcomeSpec, before assess, prefill or revise writes anything (spec_source.ts:286-294; revise calls it at draft.ts:2733 before any write). render checks the target, reads the spec, then compares the digest before renderDraft or any write (draft.ts:2413-2432). The workflow's input schema refuses a missing digest before the method runs. revise checks every output path (checkOutputPath) before writing any file (draft.ts:2854)."
+    },
+    {
+      "id": "instance-names",
+      "verdict": "pass",
+      "note": "MECHANICAL. No writeResource call, resource spec or instance name is added or changed since 4bf8e67. draft.ts changes its version, one upgrade entry, render's specDigest argument and check, and the copy revise writes."
+    },
+    {
+      "id": "data-access",
+      "verdict": "issue",
+      "note": "MEDIUM. Round 4's fix hides emails only in the outcome-spec copy. revise still writes them into the app repo through spec/change-plan.vN.md. Because the stored copy is now hidden, revise also re-lists every email-bearing item as changed, even when it did not change. specChanges(old.spec, now) (draft.ts:2788) compares the old copy, written by withoutEmails or step 3's jq, against the raw new export. changePlan (draft.ts:2847, revision.ts:111-150) then prints the new text. I reproduced this in a git-archive copy of HEAD. v1 had the constraints 'Failures are emailed to ops@acme-stores.co.uk' and 'Uses npm:zod@3.22.4 and jsr:@std/path@1.0.8', and was stored with withoutEmails. v2 changed only scope.in. revise's change-plan.v2.md said 'constraints, added: Failures are emailed to ops@acme-stores.co.uk' and 'constraints, removed: Failures are emailed to (email hidden)', and the same added/removed pair for the pin. Revise commits that file at once (SKILL.md 'Commit what it wrote untouched'). The emails gate (visibility.ts:402-416) flags it only in the current files, so the address stays in branch history. The change plan printing new text with an email was already in 2026.11.23.1. Re-listing unchanged items, and so leaking every email in scope, constraints, assumptions, criteria, problemStatement, desiredOutcome and recipe phrases on every revision, is new in 97f2805. Second, LOW and new in 97f2805: the email regex (outcome_spec_v1.ts:107, and the same regex at SKILL.md:390) also matches name@version text. In both withoutEmails and step 3's jq (jq 1.6 and 1.7.1, bash and zsh -f), 'Uses npm:zod@3.22.4 and jsr:@std/path@1.0.8' became 'Uses npm:(email hidden) and jsr:@(email hidden)'. That copy is what step 6, the plan reviewer and the adversarial reviewer read as the agreed request, so the agreed pin is lost. A recipe phrase with an email or a pin is also merged in hidden form with the real one (recipes.ts:473-478 via readiness.ts:212-238), so readiness checks a phrase nobody agreed (code read, not run). A smaller LOW: IDN addresses such as jo@münchen.de are not hidden. Fix: in revise, compare and print hidden text: const shownOld = withoutEmails(old.spec), shownNow = withoutEmails(now); specChanges(shownOld, shownNow); changePlan(args.name, shownOld, shownNow, changes). I checked that this compiles and that the 13 revise tests still pass. Make the last domain label start with a letter, in both places: /[^\\s@<>,;:()]+@[A-Za-z0-9-]+(?:\\.[A-Za-z0-9-]+)*\\.[A-Za-z][A-Za-z0-9-]*/g. I checked in JS and jq 1.6 that it keeps 'npm:zod@3.22.4', 'jsr:@std/path@1.0.8' and '@swamp/git@2026.1.1', and still hides 'ops@acme-stores.co.uk', 'ann@x.io, bob@y.io' and 'Ann <ann@x.io>'. Have latestOutcome skip phrases containing '(email hidden)', since draft.recipe.examples carries the real ones."
+    },
+    {
+      "id": "version-upgrades",
+      "verdict": "pass",
+      "note": "manifest.yaml:3, draft.ts:1907 and web.ts:29 are all 2026.11.30.1. The dry run confirms 2026.11.30.1 is not published, and 2026.11.28.1 was never published, so it is right that no upgrade entry names it. Each behavior's upgrades end 2026.11.23.1 then 2026.11.30.1 with identity upgradeAttributes (draft.ts:2164-2183; web.ts:76-82). The draft note now says revise keeps the copy 'with every email blanked or, in free text, hidden', which matches the code. No stored resource schema changes, so 'No data migration required' holds."
+    }
+  ]
+}

@@ -208,6 +208,9 @@ function outcomePhrases(spec: Record<string, unknown>): string[] {
     .filter(Boolean);
 }
 
+/** What the app repo's outcome-spec copy shows in place of an email. */
+const HIDDEN = "(email hidden)";
+
 /** The outcome spec with the highest specification.version in spec/. */
 export function latestOutcome(files: ReadinessFacts["files"]) {
   let best:
@@ -216,6 +219,7 @@ export function latestOutcome(files: ReadinessFacts["files"]) {
       version: number;
       criteria: Array<[string, string]>;
       phrases: string[];
+      hidden: string[];
     }
     | null = null;
   for (const f of files) {
@@ -231,7 +235,10 @@ export function latestOutcome(files: ReadinessFacts["files"]) {
       path: f.path,
       version,
       criteria: list.map((c) => [str(record(c)?.id), str(record(c)?.text)]),
-      phrases: outcomePhrases(spec),
+      // The copy hides emails, so a phrase that held one is not the phrase
+      // agreed; the app spec's own example must carry that.
+      phrases: outcomePhrases(spec).filter((p) => !p.includes(HIDDEN)),
+      hidden: outcomePhrases(spec).filter((p) => p.includes(HIDDEN)),
     };
   }
   return best;
