@@ -84,6 +84,8 @@ import { checkOutputPath, checkTarget } from "../lib/target.ts";
 import { qualityOf, realTests, type TestRunner } from "../lib/evidence.ts";
 import {
   DRAFT_LINE,
+  isRecipeWorkflow,
+  listedWorkflows,
   RECIPE_BUDGET_SECONDS,
   RECIPE_LABEL,
   recipeAnswers,
@@ -1582,23 +1584,30 @@ const SCHEMAS: Record<string, z.ZodType> = {
   reviewRounds: ReviewRoundsSchema,
 };
 
-/**
- * A resource as `safeData` gives it, or an error when that does not match
- * the resource's schema. A method that also writes a file checks first, so
- * it writes neither.
- */
+/** The recipe workflows the manifest in a checkout lists. */
+async function listedRecipes(root: string): Promise<string[]> {
+  const read = (path: string) =>
+    Deno.readTextFile(`${root}/${path}`).catch(() => "");
+  const found: string[] = [];
+  for (const file of listedWorkflows(await read("manifest.yaml"))) {
+    if (isRecipeWorkflow(await read(file))) found.push(file);
+  }
+  return found;
+}
+
 /**
  * The recipe a published build shipped, for its build result: the tag's `id`
- * and `empty`, and the agreed phrases the latest check found it answers. Left
- * out, with a warning, when there is no recipe file or it can't be read.
+ * and `empty`, and the agreed phrases the latest check found it answers. Its
+ * file is the one the draft recorded or, for a recipe added after the draft,
+ * the one the manifest in `root` lists. Left out, with a warning, when there is
+ * no such file, more than one, or it can't be read.
  */
 async function publishedRecipe(
   draft: DraftRecord,
+  root: string,
   examples: Array<{ phrase: string; passed: boolean }> | undefined,
   context: MethodContext,
 ): Promise<{ id: string; phrases: string[]; empty: string } | undefined> {
-  const file = draft.recipe?.workflow;
-  if (!file) return undefined;
   const leftOut = (why: string) => {
     context.logger.warning(
       "The build result leaves out the recipe: {why}",
@@ -1606,11 +1615,28 @@ async function publishedRecipe(
     );
     return undefined;
   };
+  let file = draft.recipe?.workflow;
+  if (!file) {
+    const found = await listedRecipes(root);
+    if (found.length > 1) {
+      return leftOut(
+        `the draft records no recipe workflow, and the manifest lists several: ${
+          found.join(", ")
+        }`,
+      );
+    }
+    file = found[0];
+    if (!file) {
+      return leftOut(
+        `no workflow listed in ${root}/manifest.yaml has a puddlerouterRecipe tag`,
+      );
+    }
+  }
   let text: string;
   try {
-    text = await Deno.readTextFile(`${draft.targetDir}/${file}`);
+    text = await Deno.readTextFile(`${root}/${file}`);
   } catch {
-    return leftOut(`${file} could not be read in ${draft.targetDir}`);
+    return leftOut(`${file} could not be read in ${root}`);
   }
   const answers = recipeAnswers(text);
   if ("error" in answers) return leftOut(`${file}: ${answers.error}`);
@@ -1621,6 +1647,11 @@ async function publishedRecipe(
   return { ...answers, phrases };
 }
 
+/**
+ * A resource as `safeData` gives it, or an error when that does not match
+ * the resource's schema. A method that also writes a file checks first, so
+ * it writes neither.
+ */
 function checkedResource<T>(specName: string, data: T): T {
   const clean = safeData(data);
   const checked = SCHEMAS[specName]?.safeParse(clean);
@@ -2592,9 +2623,16 @@ export const model = {
           ? readiness.data?.examples
           : undefined;
         // Once published, the recipe as the checkout's tag says: what the
-        // tool the spec came from compares with the agreed spec.
+        // tool the spec came from compares with the agreed spec. A revision
+        // leaves the draft naming its old checkout, so read the one readiness
+        // checked.
         const recipe = args.publishedVersion
-          ? await publishedRecipe(draft.data, examples, context)
+          ? await publishedRecipe(
+            draft.data,
+            checkedNow ? readiness.data!.targetDir : draft.data.targetDir,
+            examples,
+            context,
+          )
           : undefined;
         const candidate: BuildResultV2 = {
           apiVersion: BUILD_RESULT_V2,

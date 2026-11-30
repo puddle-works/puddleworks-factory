@@ -368,6 +368,25 @@ export function recipeAnswers(
   return { id, empty };
 }
 
+/** The workflow files, as paths in the repo, that a manifest's text lists. */
+export function listedWorkflows(manifest: string): string[] {
+  const read = parsedOrNull(manifest);
+  const listed = isObj(read) && Array.isArray(read.workflows)
+    ? read.workflows
+    : [];
+  return listed
+    .filter((f): f is string =>
+      typeof f === "string" && /^[^/]+\.ya?ml$/.test(f)
+    )
+    .map((f) => `workflows/${f}`);
+}
+
+/** Whether a workflow's text is tagged as a recipe. */
+export function isRecipeWorkflow(text: string): boolean {
+  const wf = parsedOrNull(text);
+  return isObj(wf) && isObj(wf.tags) && "puddlerouterRecipe" in wf.tags;
+}
+
 function parsedOrNull(text: string): unknown {
   try {
     return parseYaml(text);

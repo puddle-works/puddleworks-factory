@@ -436,6 +436,100 @@ Deno.test("recipe through the model: readiness checks it and the build result re
   assertEquals(calls.filter((c) => c.includes("match")).length, 2);
 });
 
+const publishedResult = async (ctx: ReturnType<typeof makeContext>) => {
+  const warnings: string[] = [];
+  ctx.logger.warning = (...args: unknown[]) =>
+    void warnings.push(JSON.stringify(args));
+  await model.methods.result.execute(
+    model.methods.result.arguments.parse({
+      name: "my-app",
+      buildRef: "draft/my-app",
+      publishedVersion: "2026.11.10.1",
+      publishedVisibility: "private",
+    }),
+    ctx,
+  );
+  return {
+    recipe: ctx.store.get("build-result-my-app")!.recipe,
+    warnings: warnings.join(" "),
+  };
+};
+
+const PUBLISHED_RECIPE = {
+  id: "my-app",
+  phrases: ["show issue 42?", "what's in issue 7"],
+  empty: "No such issue.",
+};
+
+/** The draft record of a recipe added by hand: it names no recipe workflow. */
+const forgetRecipe = (ctx: ReturnType<typeof makeContext>) => {
+  const { recipe: _r, ...draft } = ctx.store.get("my-app")!;
+  ctx.store.set("my-app", draft);
+};
+
+Deno.test("recipe through the model: a draft record with no recipe still reports the one the manifest lists", async () => {
+  await drafted(spec(), async (dir, ctx) => {
+    await finish(dir);
+    await readinessOf(dir, ctx);
+    forgetRecipe(ctx);
+    assertEquals((await publishedResult(ctx)).recipe, PUBLISHED_RECIPE);
+  });
+});
+
+Deno.test("recipe through the model: the recipe is read from the checkout readiness checked", async () => {
+  await drafted(spec(), async (dir, ctx) => {
+    await finish(dir);
+    // A revision: the record still names the first build's worktree.
+    ctx.store.set("my-app", {
+      ...ctx.store.get("my-app")!,
+      targetDir: `${dir}-removed-draft`,
+    });
+    await model.methods.readiness.execute(
+      model.methods.readiness.arguments.parse({
+        name: "my-app",
+        review: REVIEW,
+        targetDir: dir,
+      }),
+      ctx,
+    );
+    assertEquals((await publishedResult(ctx)).recipe, PUBLISHED_RECIPE);
+  });
+});
+
+Deno.test("recipe through the model: with no recipe to find, the result says it left it out", async () => {
+  await drafted(spec(), async (dir, ctx) => {
+    await finish(dir);
+    await readinessOf(dir, ctx);
+    forgetRecipe(ctx);
+    await Deno.remove(`${dir}/${RECIPE_FILE}`);
+    const { recipe, warnings } = await publishedResult(ctx);
+    assertEquals(recipe, undefined);
+    assertStringIncludes(warnings, "leaves out the recipe");
+    assertStringIncludes(warnings, "puddlerouterRecipe");
+  });
+});
+
+Deno.test("recipe through the model: two recipes and a record naming neither reports none", async () => {
+  await drafted(spec(), async (dir, ctx) => {
+    await finish(dir);
+    await readinessOf(dir, ctx);
+    forgetRecipe(ctx);
+    const second = "workflows/workflow-my-app-other.yaml";
+    await Deno.copyFile(`${dir}/${RECIPE_FILE}`, `${dir}/${second}`);
+    const manifest = await Deno.readTextFile(`${dir}/manifest.yaml`);
+    await Deno.writeTextFile(
+      `${dir}/manifest.yaml`,
+      manifest.replace(
+        /^workflows:\n/m,
+        "workflows:\n  - workflow-my-app-other.yaml\n",
+      ),
+    );
+    const { recipe, warnings } = await publishedResult(ctx);
+    assertEquals(recipe, undefined);
+    assertStringIncludes(warnings, "workflow-my-app-other.yaml");
+  });
+});
+
 Deno.test("recipe through the model: a blank whenEmpty blocks readiness, and no recipe is reported", async () => {
   const base = spec().specification.recipe;
   await drafted(
