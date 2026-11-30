@@ -72,18 +72,28 @@ Deno.test("package: shipped docs don't lean on Puddleworks' other tools", async 
     const text = await Deno.readTextFile(new URL(file, ROOT));
     assertEquals(/Capture/.test(text), false, `${file} mentions Capture`);
   }
-  const readme = await Deno.readTextFile(new URL("README.md", ROOT));
-  // Orca may be named, but only once it is said what it is.
-  const first = readme.indexOf("Orca");
-  assertEquals(
-    first === -1 || /Orca \([^)]*worktree/.test(readme.slice(first)),
-    true,
-    "the README names Orca without saying what it is",
-  );
+});
+
+Deno.test("package: the skill and README don't mention Orca, which Factory no longer uses", async () => {
+  for (const file of [".claude/skills/factory-build/SKILL.md", "README.md"]) {
+    const text = await Deno.readTextFile(new URL(file, ROOT));
+    assertEquals(/orca/i.test(text), false, `${file} mentions Orca`);
+  }
+});
+
+Deno.test("package: a factory-build.json that still sets worktrees is read as before", async () => {
+  for (const file of ['{"worktrees":"orca"}', '{"worktrees":"git"}']) {
+    const got = await readSettings(file);
+    assertEquals(got.code, 0, got.stderr);
+    assertEquals(
+      got.stdout,
+      "puddle-works|puddle-works/puddle-template|SWAMP_API_KEY SWAMP_SIGNIN_TOKEN|@puddleworks",
+    );
+  }
 });
 
 const SKILL = new URL(".claude/skills/factory-build/SKILL.md", ROOT);
-const SETTINGS_KEYS = ["org", "template", "secrets", "collective", "worktrees"];
+const SETTINGS_KEYS = ["org", "template", "secrets", "collective"];
 
 /** The skill without its Settings section, the one place defaults may be written. */
 async function skillOutsideSettings(): Promise<string> {
@@ -104,7 +114,7 @@ Deno.test("package: the skill has no Puddleworks setup outside its Settings sect
   assertEquals(skill.includes("sed -i ''"), false, "BSD-only sed -i ''");
 });
 
-Deno.test("package: the skill's Settings name each key with its default, and cover no Orca and no secrets", async () => {
+Deno.test("package: the skill's Settings name each key with its default, and cover no secrets", async () => {
   const skill = await Deno.readTextFile(SKILL);
   const settings = skill.slice(skill.indexOf("\n## Settings"));
   for (const key of SETTINGS_KEYS) {
@@ -212,12 +222,12 @@ Deno.test("package: the settings block refuses a setting it can't use, and a fil
       '{"org":null}',
       '{"org":""}',
       '{"template":5}',
-      '{"worktrees":["git"]}',
+      '{"engine":["steps"]}',
       '{"org":"a"}\n{"org":"b"}',
       // Text, but not a value the skill can use (issue #97).
       '{"collective":"acme"}',
       '{"collective":"@Acme"}',
-      '{"worktrees":"banana"}',
+      '{"engine":"banana"}',
       '{"org":"acme/apps"}',
       '{"template":"puddle-template"}',
       '{"secrets":["ONE TWO"]}',
@@ -232,7 +242,7 @@ Deno.test("package: the settings block refuses a setting it can't use, and a fil
   const bad = await readSettings("{}", '{"org":null}');
   assertEquals(bad.code === 0, false, bad.stdout);
   const good = await readSettings(
-    '{"org":"Acme-2","template":"acme/app.template","collective":"@acme-2","worktrees":"git","secrets":["A_1"]}',
+    '{"org":"Acme-2","template":"acme/app.template","collective":"@acme-2","engine":"stagecraft","secrets":["A_1"]}',
   );
   assertEquals(good.code, 0, good.stderr);
   assertEquals(good.stdout, "Acme-2|acme/app.template|A_1|@acme-2");
@@ -316,7 +326,7 @@ Deno.test("package: the settings block says when it found no factory-build.json"
 });
 
 Deno.test("package: bad arguments with no factory-build.json blame the arguments only", async () => {
-  const got = await readSettings(null, '{"worktrees":"banana"}');
+  const got = await readSettings(null, '{"engine":"banana"}');
   assertEquals(got.code === 0, false, got.stdout);
   assertStringIncludes(got.stderr, "the arguments (O=)");
   assertEquals(got.stderr.includes("factory-build.json"), false, got.stderr);
@@ -338,7 +348,7 @@ for (
       got.stdout,
       "acme|puddle-works/puddle-template|SWAMP_API_KEY SWAMP_SIGNIN_TOKEN|@puddleworks",
     );
-    const bad = await readSettings('{"worktrees":"banana"}', "{}", shell);
+    const bad = await readSettings('{"engine":"banana"}', "{}", shell);
     assertEquals(bad.code === 0, false, bad.stdout);
     assertEquals(bad.stdout, "", shell[0]);
   });
@@ -364,7 +374,6 @@ Deno.test("package: the docs follow the settings, not Puddleworks' own values", 
     false,
     "README: made from the template",
   );
-  assertEquals(flatReadme.includes("new Orca worktree"), false, "README: Orca");
 });
 
 Deno.test("package: the README documents each factory-build setting", async () => {

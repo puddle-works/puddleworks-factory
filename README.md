@@ -120,7 +120,6 @@ overrides for one run):
 | `template`   | `puddle-works/puddle-template`            | Template repo each app repo is made from                    |
 | `secrets`    | `["SWAMP_API_KEY", "SWAMP_SIGNIN_TOKEN"]` | Org Actions secrets granted to a new repo; `[]` grants none |
 | `collective` | `@puddleworks`                            | Collective the apps are published under                     |
-| `worktrees`  | `orca`                                    | `orca` or `git`; `git` is used when Orca is not installed   |
 
 ```json
 {
@@ -137,14 +136,13 @@ checks whether an existing extension or recipe already does what the outcome
 spec asks, and asks you whether to use it. To build a new app, it prefills an
 app spec, asks you to confirm the name, inputs, output, settings and delivery,
 makes the app's own repo from your `template` if it does not exist yet (asking
-first), adds it to Orca (the worktree manager Puddleworks builds in) as a
-project when `worktrees` is `orca`, makes the `draft/NAME` branch in a new
-worktree, writes both specs to `spec/` there, and generates the draft. It then
-builds the behaviour test-first, gets it through the checks (tests, contracts,
-guardrails, quality 100%), recommends public or private and asks you, has a
-fresh agent that has not seen the build review it against the spec, opens a PR
-to the app repo and publishes once you confirm a one-screen summary. Aim for
-about an hour. To prefill by hand instead:
+first), makes the `draft/NAME` branch in a new git worktree, writes both specs
+to `spec/` there, and generates the draft. It then builds the behaviour
+test-first, gets it through the checks (tests, contracts, guardrails, quality
+100%), recommends public or private and asks you, has a fresh agent that has not
+seen the build review it against the spec, opens a PR to the app repo and
+publishes once you confirm a one-screen summary. Aim for about an hour. To
+prefill by hand instead:
 
 ```bash
 swamp workflow run @puddleworks/puddleworks-factory-prefill \
