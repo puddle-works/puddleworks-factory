@@ -2155,11 +2155,13 @@ export const model = {
     {
       toVersion: "2026.11.28.1",
       description:
-        "The factory-build skill no longer uses Orca: step 4 always makes " +
-        "the draft/NAME branch with a plain git worktree beside the " +
-        "checkout, and the worktrees setting is gone (a factory-build.json " +
-        "that still sets it is read as before). No change to the model. No " +
-        "data migration required.",
+        "The factory-build skill no longer uses a separate worktree " +
+        "manager: step 4 makes the draft/NAME branch with a plain git " +
+        "worktree beside the checkout, and finds a re-draft's branch on " +
+        "origin, as a local branch or in a worktree. The worktrees setting " +
+        "is gone; a factory-build.json that still sets it keeps working and " +
+        "the key is ignored. No change to the model. No data migration " +
+        "required.",
       upgradeAttributes: (old: Record<string, unknown>) => old,
     },
   ],

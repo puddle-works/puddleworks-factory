@@ -75,7 +75,15 @@ Deno.test("package: shipped docs don't lean on Puddleworks' other tools", async 
 });
 
 Deno.test("package: the skill and README don't mention Orca, which Factory no longer uses", async () => {
-  for (const file of [".claude/skills/factory-build/SKILL.md", "README.md"]) {
+  for (
+    const file of [
+      ".claude/skills/factory-build/SKILL.md",
+      "README.md",
+      "extensions/models/draft.ts",
+      "extensions/models/web.ts",
+      "manifest.yaml",
+    ]
+  ) {
     const text = await Deno.readTextFile(new URL(file, ROOT));
     assertEquals(/orca/i.test(text), false, `${file} mentions Orca`);
   }
@@ -148,6 +156,7 @@ async function readSettings(
   file: string | null,
   args = "{}",
   shell = ["bash"],
+  show = "$ORG|$TEMPLATE|$SECRETS|$COLLECTIVE",
 ) {
   const dir = await Deno.makeTempDir({ prefix: "factory-settings-" });
   try {
@@ -156,7 +165,7 @@ async function readSettings(
     }
     const block = (await settingsBlock()).replace("O='{}'", `O='${args}'`);
     const script = `${block}
-echo "$ORG|$TEMPLATE|$SECRETS|$COLLECTIVE"`;
+echo "${show}"`;
     const out = await new Deno.Command(shell[0], {
       args: [...shell.slice(1), "-c", script],
       cwd: dir,
@@ -591,4 +600,142 @@ Deno.test("package: the skill's steps are numbered 1 to N in the order they run"
   assertEquals(glance, steps, "the run at a glance");
   // builder-workbench's QUICKSTART.md tells a new enough skill by this heading.
   assertEquals(/^## Step 13: Report$/m.test(skill), true, "## Step 13");
+});
+
+Deno.test("package: the settings block sets $ENGINE, steps unless the file or the arguments say stagecraft", async () => {
+  const engine = (file: string | null, args = "{}") =>
+    readSettings(file, args, ["bash"], "$ENGINE");
+  assertEquals((await engine(null)).stdout, "steps");
+  assertEquals((await engine('{"engine":"stagecraft"}')).stdout, "stagecraft");
+  assertEquals(
+    (await engine('{"engine":"stagecraft"}', '{"engine":"steps"}')).stdout,
+    "steps",
+  );
+  assertEquals((await engine('{"engine":"banana"}')).code === 0, false);
+});
+
+/** Run a git command in dir, failing the test if it fails. */
+async function git(dir: string, ...args: string[]): Promise<string> {
+  const out = await new Deno.Command("git", {
+    args: ["-C", dir, ...args],
+    stdout: "piped",
+    stderr: "piped",
+    env: {
+      GIT_AUTHOR_NAME: "t",
+      GIT_AUTHOR_EMAIL: "t@example.com",
+      GIT_COMMITTER_NAME: "t",
+      GIT_COMMITTER_EMAIL: "t@example.com",
+    },
+  }).output();
+  const err = new TextDecoder().decode(out.stderr);
+  assertEquals(out.code, 0, `git ${args.join(" ")}: ${err}`);
+  return new TextDecoder().decode(out.stdout).trim();
+}
+
+/**
+ * Step 4's block that finds or makes the draft branch's worktree, run in an
+ * app checkout cloned from an origin that main and, if asked, draft/app are on.
+ * `before` runs in the clone first. Returns the block's last line and the clone.
+ */
+async function draftWorktree(
+  remoteDraft: boolean,
+  before: (app: string, base: string) => Promise<void> = async () => {},
+) {
+  const skill = await Deno.readTextFile(SKILL);
+  const at = skill.indexOf("```bash\ngit -C APP fetch origin --quiet");
+  assertEquals(at >= 0, true, "step 4's worktree block");
+  const block = skill.slice(at + "```bash\n".length, skill.indexOf("\n```", at))
+    .replace(/\bAPP\b/g, "app").replace(/\bNAME\b/g, "app");
+  const base = await Deno.realPath(
+    await Deno.makeTempDir({ prefix: "factory-worktree-" }),
+  );
+  await git(base, "init", "-q", "-b", "main", "origin");
+  await git(`${base}/origin`, "commit", "-q", "--allow-empty", "-m", "first");
+  if (remoteDraft) {
+    await git(`${base}/origin`, "branch", "draft/app");
+    await git(`${base}/origin`, "checkout", "-q", "draft/app");
+    await git(`${base}/origin`, "commit", "-q", "--allow-empty", "-m", "draft");
+    await git(`${base}/origin`, "checkout", "-q", "main");
+  }
+  await git(base, "clone", "-q", `${base}/origin`, "app");
+  await before(`${base}/app`, base);
+  const out = await new Deno.Command("bash", {
+    args: ["-c", block],
+    cwd: base,
+    stdout: "piped",
+    stderr: "piped",
+  }).output();
+  const stderr = new TextDecoder().decode(out.stderr);
+  assertEquals(out.code, 0, stderr);
+  const lines = new TextDecoder().decode(out.stdout).trim().split("\n");
+  return { last: lines[lines.length - 1], base, app: `${base}/app` };
+}
+
+Deno.test("package: step 4 makes a new draft branch from origin/main when there is none", async () => {
+  const got = await draftWorktree(false);
+  try {
+    assertEquals(got.last, `new ${got.base}/app-draft`);
+    assertEquals(
+      await git(`${got.base}/app-draft`, "rev-parse", "--abbrev-ref", "HEAD"),
+      "draft/app",
+    );
+    assertEquals(
+      await git(got.app, "rev-parse", "draft/app"),
+      await git(got.app, "rev-parse", "origin/main"),
+    );
+  } finally {
+    await Deno.remove(got.base, { recursive: true });
+  }
+});
+
+Deno.test("package: step 4 re-drafts on the draft branch already on origin, in a fresh clone", async () => {
+  const got = await draftWorktree(true);
+  try {
+    assertEquals(got.last, `re-draft ${got.base}/app-draft`);
+    assertEquals(
+      await git(got.app, "rev-parse", "draft/app"),
+      await git(got.app, "rev-parse", "origin/draft/app"),
+    );
+  } finally {
+    await Deno.remove(got.base, { recursive: true });
+  }
+});
+
+Deno.test("package: step 4 re-drafts on a local draft branch whose worktree was removed", async () => {
+  const got = await draftWorktree(false, async (app) => {
+    await git(app, "branch", "draft/app");
+  });
+  try {
+    assertEquals(got.last, `re-draft ${got.base}/app-draft`);
+    assertEquals(
+      await git(`${got.base}/app-draft`, "rev-parse", "--abbrev-ref", "HEAD"),
+      "draft/app",
+    );
+  } finally {
+    await Deno.remove(got.base, { recursive: true });
+  }
+});
+
+Deno.test("package: step 4 reuses the worktree a re-draft already has, wherever it is", async () => {
+  const got = await draftWorktree(true, async (app, base) => {
+    await git(app, "worktree", "add", "-q", `${base}/elsewhere`, "draft/app");
+  });
+  try {
+    assertEquals(got.last, `re-draft ${got.base}/elsewhere`);
+    const list = await git(got.app, "worktree", "list", "--porcelain");
+    assertEquals(list.includes("app-draft"), false, list);
+  } finally {
+    await Deno.remove(got.base, { recursive: true });
+  }
+});
+
+Deno.test("package: step 4 says what a re-draft keeps and what it skips", async () => {
+  const skill = (await Deno.readTextFile(SKILL)).replace(/\s+/g, " ");
+  for (
+    const rule of [
+      "Reuse it as `W`",
+      "skip the clean-up below",
+      "pass `overwrite=true` in step 5 only if the user agrees to replace the files",
+    ]
+  ) assertEquals(skill.includes(rule), true, rule);
 });

@@ -160,7 +160,7 @@ Below:
   must list `@puddleworks/recipes`.
 - `NAME` is the app name, `SPEC` is the app spec to build from, `REPO` is the
   app repo's https URL (`https://github.com/ORG/NAME`), and `W` is the worktree
-  step 4 makes for the build, `NAME-draft` beside `APP`.
+  step 4 prints for the build, usually `NAME-draft` beside `APP`.
 - The contracts are in `docs/contracts/` in the puddleworks-factory repo.
 
 **When the spec came from Capture**, take Capture's own commands from the
@@ -420,18 +420,27 @@ Expect `<digits>+<login>@users.noreply.github.com`. If `git -C APP log`
 says `does not have any commits yet`, GitHub is still copying the template:
 wait a few seconds, delete `APP` and clone again.
 
-Make the branch with a plain `git worktree add`, beside the checkout, and use
-its path as `W`:
+Make the branch with a plain `git worktree add`, beside the checkout, unless
+`draft/NAME` already exists. It may exist on `origin` only (a fresh clone), as
+a local branch with no worktree, or in a worktree already:
 
 ```bash
 git -C APP fetch origin --quiet
-git -C APP worktree add ../NAME-draft -b draft/NAME origin/main
+P=$(git -C APP worktree list --porcelain | awk '/^worktree /{p=substr($0,10)} $0=="branch refs/heads/draft/NAME"{print p}')
+if [ -n "$P" ]; then echo "re-draft $P"
+elif git -C APP show-ref --verify --quiet refs/heads/draft/NAME; then
+  git -C APP worktree add -q ../NAME-draft draft/NAME && echo "re-draft $(cd APP/../NAME-draft && pwd -P)"
+elif git -C APP show-ref --verify --quiet refs/remotes/origin/draft/NAME; then
+  git -C APP worktree add -q --track -b draft/NAME ../NAME-draft origin/draft/NAME && echo "re-draft $(cd APP/../NAME-draft && pwd -P)"
+else
+  git -C APP worktree add -q -b draft/NAME ../NAME-draft origin/main && echo "new $(cd APP/../NAME-draft && pwd -P)"
+fi
 ```
 
-If the branch already exists, this is a re-draft: `git -C APP worktree list
---porcelain` shows the worktree on `draft/NAME`. Reuse it as `W`, skip the
-clean-up below, and pass `overwrite=true` in step 5 only if the user agrees to
-replace the files.
+The path it prints is `W`. `new` is a new branch. `re-draft` means the branch
+was there already: this is a re-draft. Reuse it as `W`, skip the clean-up
+below, and pass `overwrite=true` in step 5 only if the user agrees to replace
+the files.
 
 On a new branch, remove the template's placeholders so the draft replaces them,
 and give the repo its own swamp `repoId`:
