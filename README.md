@@ -18,6 +18,9 @@ The contracts, each with an example, are in
   what Factory builds from
 - [build-result.md](https://github.com/puddle-works/puddleworks-factory/blob/main/docs/contracts/build-result.md):
   what a build produced and where it is
+- [app-definition.md](https://github.com/puddle-works/puddleworks-factory/blob/main/docs/contracts/app-definition.md):
+  which settings a built app has and which are secret, for setting it up on a
+  desk (Distribution owns this one; Factory keeps a copy)
 
 Why Factory keeps its own copies of these contracts, and shares no code with the
 other Puddleworks apps, is recorded in
