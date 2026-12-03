@@ -289,7 +289,10 @@ else's extension over a new build is their call.
 ## Step 3: Prefill an app spec from an outcome spec
 
 Skip this for an app spec, except its last part: once the user has agreed the
-app spec, take `DIGEST` with `sha256sum SPEC | cut -d' ' -f1`.
+app spec, take `DIGEST` with `sha256sum SPEC | cut -d' ' -f1`. An app spec given
+as a URL or as JSON is saved first, to `SP/app-spec.json` (`curl -fsSL URL -o
+SP/app-spec.json`, or write the JSON there), and that file is `SPEC` from then
+on, so the digest is of the text step 5 renders.
 
 Let `OUTCOME` be the absolute path of the outcome spec file. If the user gave a
 URL or pasted JSON, save it first (`curl -fsSL URL -o SP/outcome-spec.json`, or write the

@@ -6,6 +6,7 @@ import { assertEquals, assertStringIncludes } from "jsr:@std/assert@1.0.19";
 import { parse } from "jsr:@std/yaml@1.0.12";
 import { model as draftModel } from "./draft.ts";
 import { model as webModel } from "./web.ts";
+import { loadAppSpec } from "../lib/spec_source.ts";
 
 const ROOT = new URL("../../", import.meta.url);
 
@@ -756,4 +757,54 @@ Deno.test("package: the skill's steps are numbered 1 to N in the order they run"
   assertEquals(glance, steps, "the run at a glance");
   // builder-workbench's QUICKSTART.md tells a new enough skill by this heading.
   assertEquals(/^## Step 13: Report$/m.test(skill), true, "## Step 13");
+});
+
+/** What sh prints for a command run in a folder holding spec.json. */
+async function shIn(dir: string, script: string): Promise<string> {
+  const out = await new Deno.Command("sh", {
+    args: ["-c", script],
+    cwd: dir,
+    stdout: "piped",
+    stderr: "piped",
+  }).output();
+  assertEquals(out.code, 0, new TextDecoder().decode(out.stderr));
+  return new TextDecoder().decode(out.stdout);
+}
+
+Deno.test("package: the README's DIGEST for the inline spec is what render checks", async () => {
+  const readme = await Deno.readTextFile(new URL("README.md", ROOT));
+  const block = readme.slice(readme.indexOf("`DIGEST` stands for it:"));
+  const code = block.slice(block.indexOf("```bash"), block.indexOf("```\n", 8));
+  const inline = code.split("\n").find((l) =>
+    l.includes("# DIGEST for the inline spec")
+  );
+  assertEquals(
+    typeof inline,
+    "string",
+    "the README gives no DIGEST for the inline spec",
+  );
+  assertStringIncludes(code, '--input "spec=$(cat spec.json)"');
+  const dir = await Deno.makeTempDir({ prefix: "factory-digest-" });
+  try {
+    await Deno.copyFile(
+      new URL("docs/contracts/app-spec.v1.example.json", ROOT),
+      `${dir}/spec.json`,
+    );
+    // The text swamp gets from --input "spec=$(cat spec.json)".
+    const given = await shIn(dir, 'printf %s "$(cat spec.json)"');
+    const { digest } = await loadAppSpec(given, {
+      readTextFile: () => Promise.reject(new Error("not a file")),
+      fetch: () => Promise.reject(new Error("not a URL")),
+    });
+    assertEquals((await shIn(dir, inline!)).trim(), digest);
+  } finally {
+    await Deno.remove(dir, { recursive: true });
+  }
+});
+
+Deno.test("package: the skill takes an app spec's DIGEST only from a file", async () => {
+  const skill = await Deno.readTextFile(SKILL);
+  const at = skill.indexOf("Skip this for an app spec, except its last part");
+  const said = skill.slice(at, skill.indexOf("\n\n", at));
+  assertStringIncludes(said, "SP/app-spec.json");
 });
