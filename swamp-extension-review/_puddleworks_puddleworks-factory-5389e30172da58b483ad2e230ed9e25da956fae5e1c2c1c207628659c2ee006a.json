@@ -1,0 +1,82 @@
+{
+  "extension": "@puddleworks/puddleworks-factory",
+  "version": "2026.12.03.1",
+  "reviewedAt": "2026-12-03T16:47:24Z",
+  "dimensions": [
+    {
+      "id": "credentials-secrets",
+      "verdict": "pass",
+      "note": "git diff 1d97686 f8f5edd adds no credential, env read or secret field to shipped code. The new inline digest line (README.md:171) hashes only the spec's text. The herdr reviewer steps tell the lead to put no credentials in a record or prompt (SKILL.md, step 6 herdr block). Spec URL tokens are still stripped from what is stored and shown (spec_source.ts:149,174), and README.md still warns that swamp keeps workflow inputs as given."
+    },
+    {
+      "id": "logging-quality",
+      "verdict": "pass",
+      "note": "No new logger calls in render. The one new log is publishedRecipe's warning, through leftOut with a {why} placeholder (draft.ts:1611-1632). Small nit: an app that has no recipe at all, which is legitimate for kind app, now gets the warning 'no workflow listed in ROOT/manifest.yaml has a puddlerouterRecipe tag' (draft.ts:1631) on every result run, where before it got nothing. The upgrade note says this is intended (draft.ts:2196-2214)."
+    },
+    {
+      "id": "error-handling",
+      "verdict": "pass",
+      "note": "Ran real swamp from a git archive of f8f5edd (local source plus the workflows source; scratch swamp repo and app checkout). Without specDigest the workflow refuses with 'Input validation failed: specDigest is required'; render run directly gives SPEC_DIGEST_NEEDED (draft.ts:1206-1208, 1229-1234). A wrong digest gives 'The spec at inline JSON has changed since it was approved: its SHA-256 is 6365..., not c1b5...' and writes nothing (draft.ts:2452-2457). A changed outcome spec is refused with both hashes (spec_source.ts:287-292). Nits: SPEC_DIGEST_NEEDED says 'sha256sum the spec file', and the mismatch message doesn't mention the dropped final newline, so someone passing an inline spec is pointed at the wrong digest. README.md:169-171 is what explains it."
+    },
+    {
+      "id": "testing-completeness",
+      "verdict": "pass",
+      "note": "TMPDIR=$(cd \"$TMPDIR\" && pwd -P) deno test -A extensions/ with swamp's deno 2.9.8: 682 passed, 0 failed (18s). deno fmt --check: 114 files, exit 0. The new test package_test.ts:774-803 runs the README's own inline line through sh against loadAppSpec on text made by printf %s \"$(cat spec.json)\". It would fail if the line went back to sha256sum spec.json, because the example file ends in a newline (checked with xxd). package_test.ts:805-810 only checks that SP/app-spec.json appears in the paragraph, which is weak but enough. Not run in CI or here as a gate: deno lint reports 79 findings (77 no-import-prefix, 2 require-await); ci.yml has no lint step."
+    },
+    {
+      "id": "idempotency-resilience",
+      "verdict": "pass",
+      "note": "render with the same spec text and specDigest gives the same result. A second file-form run with overwrite=true succeeded. outcomeSpecHash is a pure function of the spec as read, using canonical JSON with sorted keys and without version or changeSummary (spec_source.ts:238-264). revise's copy is written from the raw value, so a stored copy still matches its specHash (draft.ts:2764-2767, 2882)."
+    },
+    {
+      "id": "api-contracts",
+      "verdict": "pass",
+      "note": "Round 1's blocker is fixed, end to end. In a scratch swamp repo, swamp workflow run @puddleworks/puddleworks-factory-build --input \"spec=$(cat spec.json)\" with the file's sha256sum (c1b5...) failed with the mismatch, which reproduces round 1. With DIGEST from README.md:171, printf %s \"$(cat spec.json)\" | sha256sum (6365...), it succeeded and wrote the draft. The file form with sha256sum spec.json also succeeded, so swamp passes the inline input through unchanged. In SKILL.md:291-295, an app spec given as a URL or as JSON is saved to SP/app-spec.json and becomes SPEC, so step 5 (SKILL.md:488) renders the same bytes that were hashed. The Stagecraft spec artifact records that path and its sha256sum (SKILL.md:1220; factory-build.yaml:99-104,363). Breaking change: specDigest is now required (workflow-build.yaml:59-62), and the upgrade note says so. CI scripts already pass it (sandbox-dry-run.sh:33,44). An old factory-build.json with worktrees set still passes the settings jq, which checks only the keys it knows."
+    },
+    {
+      "id": "resource-management",
+      "verdict": "pass",
+      "note": "The new test's temp dir is removed in finally (package_test.ts:787-802), and its sh children are awaited with output(). listedRecipes reads files only, with .catch to an empty string (draft.ts:1588-1596). The release adds no long-lived process."
+    },
+    {
+      "id": "published-surface-hygiene",
+      "verdict": "pass",
+      "note": "swamp extension push manifest.yaml --dry-run --json on a git archive of f8f5edd, with SWAMP_EXTENSION_REVIEW_DIR in scratch: exit 0, status dry_run, contentHash 5389e30172da58b483ad2e230ed9e25da956fae5e1c2c1c207628659c2ee006a, archiveSize 280311. Its only warning is the missing review report. .beads/ isn't in additionalFiles. The new fixture testdata/outcome-spec.stale-repos.v1.json carries a real name and a 127.0.0.1:3002 URL, but it isn't shipped: the dry run with it deleted gave the same contentHash and size. The shipped SKILL.md names ~/git/agent-exchange only as a fallback for $AGENT_EXCHANGE."
+    },
+    {
+      "id": "schema-strictness",
+      "verdict": "pass",
+      "note": "specDigest is now a required string matching ^[0-9a-f]{64}$, with '' treated as missing (draft.ts:1229-1234). The outcome-spec copy adds optional enums for kind, risk and complexity, and optional string arrays and strings for the rest (outcome_spec_v1.ts:48-66). Bad values are refused (outcome_spec_v1_test.ts). rg finds no .passthrough() under extensions/."
+    },
+    {
+      "id": "lifetime-gc",
+      "verdict": "pass",
+      "note": "No resource spec changed. The specs still set lifetime infinite and garbageCollection 20 (draft.ts:450-451, 2224-2225 and the rest)."
+    },
+    {
+      "id": "crud-completeness",
+      "verdict": "na",
+      "note": "Neither behavior manages the create/update/delete lifecycle of an external resource. draft writes records about a build and files into a checkout; web serves a read-only page. This release changes render's inputs, outcome-spec reading and the result's recipe lookup."
+    },
+    {
+      "id": "preflight-checks",
+      "verdict": "pass",
+      "note": "render still checks the target (checkTarget, draft.ts:2446) and then the digest (draft.ts:2451-2457) before renderDraft writes anything. assess, prefill and revise check specHash inside loadOutcomeSpec before any write (draft.ts:2329, 2388, 2764). A refused render wrote nothing, as sandbox-dry-run.sh:41-48 asserts, and my wrong-digest run left only the earlier files."
+    },
+    {
+      "id": "instance-names",
+      "verdict": "pass",
+      "note": "MECHANICAL: the release adds no writeResource call, spec or instance name. Only method arguments (RenderArgsSchema) and the outcome-spec contract change. The build workflow still runs render on puddleworks-factory (workflow-build.yaml:72-82)."
+    },
+    {
+      "id": "data-access",
+      "verdict": "pass",
+      "note": "result still reads draft and readiness through stored records. The new code reads the checkout's manifest.yaml and the workflows it lists from disk (draft.ts:1588-1596), restricted to workflows/<file>.ya?ml with no slash (recipes.ts:371-381). That is evidence about the checkout, not stored data. With readiness newer than the draft, the root is readiness.data.targetDir, guarded by checkedNow (draft.ts:2640-2655)."
+    },
+    {
+      "id": "version-upgrades",
+      "verdict": "pass",
+      "note": "manifest.yaml, draft.ts and web.ts are all at 2026.12.03.1. Each has an identity upgradeAttributes entry (draft.ts:2196-2215, web.ts:77-81). draft's note states the breaking change: a build run without specDigest now fails, and outcome specs are checked against their specHash. package_test passes in the full run. f8f5edd changes only README, SKILL.md and a test, not the versions or notes."
+    }
+  ]
+}

@@ -166,6 +166,9 @@ SHA-256 of the spec a person approved, taken when they approved it; here
 ```bash
 # When the person approves spec.json:
 sha256sum spec.json | cut -d' ' -f1   # this is DIGEST
+# $(cat spec.json) drops the file's last newline, so the inline spec's
+# digest is taken from the same text:
+printf %s "$(cat spec.json)" | sha256sum | cut -d' ' -f1   # DIGEST for the inline spec
 
 swamp workflow run @puddleworks/puddleworks-factory-build \
   --input spec=$HOME/specs/spec.json --input specDigest=DIGEST \
