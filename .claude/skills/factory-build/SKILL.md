@@ -756,7 +756,10 @@ what matched, never the line; a secret's is `(hidden)`), then ask with
 
 **Always ask, every build, before step 10's dry run and the first publish.**
 Visibility is permanent once pushed, so never decide it yourself, even when one
-answer looks certain. Always offer both **Public** and **Private**. When `canBePublic` is false, still offer Public, and
+answer looks certain. Always offer both **Public** and **Private**. Describe **Private**
+plainly: only members of `$COLLECTIVE` can pull it, sharing it means adding
+someone to the collective, and a copy someone has already pulled keeps working
+after they leave it. When `canBePublic` is false, still offer Public, and
 say in its description which required checks block it and what fixing them
 takes; if the user picks it, fix them the way step 7 does, run step 8's checks,
 and run this step again before changing the manifest. The `quality` check
@@ -1124,7 +1127,8 @@ Capture's `record_router_test` (the quick start's `### Record a router test`).
 Until they do, Capture keeps the request at Building. If the result's log said
 it left out the recipe, Capture can't release it either: tell the user why.
 
-Tell the user: the package and version, its visibility and why, the PR (which
+Tell the user: the package and version, its visibility and why (for private,
+that a copy already pulled keeps working after someone leaves the collective), the PR (which
 they merge), the build result file and whether Capture took it, how long the
 run took, and anything skipped (the real run, a check). The build result's
 `examples` come from the last readiness check, and each passed one's `detail`
