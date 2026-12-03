@@ -808,3 +808,55 @@ Deno.test("package: the skill takes an app spec's DIGEST only from a file", asyn
   const said = skill.slice(at, skill.indexOf("\n\n", at));
   assertStringIncludes(said, "SP/app-spec.json");
 });
+
+Deno.test("package: the docs say how a check after publishing is mapped and run", async () => {
+  const flat = async (path: string) =>
+    (await Deno.readTextFile(new URL(path, ROOT))).replace(/\s+/g, " ");
+  const readme = await flat("README.md");
+  const skill = await flat(".claude/skills/factory-build/SKILL.md");
+  for (const [name, text] of [["README", readme], ["SKILL.md", skill]]) {
+    assertEquals(text.includes('"after": "publish"'), true, name);
+  }
+  assertEquals(readme.includes("afterPublish"), true, "README");
+  // Step 10's prompt tells the reviewer; step 12 says what to do when the
+  // result waits for one.
+  const review = skill.slice(
+    skill.indexOf("## Step 10"),
+    skill.indexOf("## Step 11"),
+  );
+  assertEquals(review.includes('"after": "publish"'), true, "step 10");
+  assertEquals(review.includes("under your home with ~"), true, "step 10");
+  const publish = skill.slice(
+    skill.indexOf("## Step 12"),
+    skill.indexOf("## Step 13"),
+  );
+  assertEquals(publish.includes("After publishing:"), true, "step 12");
+  assertEquals(
+    publish.includes("a fresh agent that didn't build it"),
+    true,
+    "step 12",
+  );
+  assertEquals(publish.includes("fixing it is a new version"), true, "step 12");
+  // The refusal's names show, home paths stay out of the map, and the map is
+  // committed once the result is written.
+  assertEquals(publish.includes('select(.status=="failed")'), true, "step 12");
+  assertEquals(publish.includes("under your home with ~"), true, "step 12");
+  assertEquals(
+    publish.includes("commit spec/acceptance.json on draft/NAME"),
+    true,
+    "step 12",
+  );
+  // What the result checks: the ids readiness listed, with check and by.
+  assertEquals(readme.includes("each one readiness listed"), true, "README");
+  // A pass is for one version.
+  assertEquals(
+    publish.includes('`"version"` the version published'),
+    true,
+    "step 12",
+  );
+  assertEquals(
+    readme.includes('`"version"` the version published'),
+    true,
+    "README",
+  );
+});

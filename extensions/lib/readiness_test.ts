@@ -9,6 +9,7 @@
  */
 import { assertEquals, assertStringIncludes } from "jsr:@std/assert@1.0.19";
 import {
+  afterPublishPending,
   assessReadiness,
   type ReadinessFacts,
   REVIEW_DIMENSIONS,
@@ -631,5 +632,203 @@ Deno.test("evidence: a manual check must say who did it and that it passed", () 
   blocks(
     withManual({ check: "Ran it", by: "Mark", passed: false }),
     "AC3's manual check did not pass",
+  );
+});
+
+Deno.test("evidence: a manual check to run after publishing is listed, not a blocker", () => {
+  const withManual = (manual: unknown) => {
+    const a = JSON.parse(ACCEPTANCE);
+    a.criteria[2].manual = manual;
+    return assessReadiness(facts({
+      files: replace("spec/acceptance.json", JSON.stringify(a)),
+    }));
+  };
+  const later = withManual({
+    check: "Pull the release on the desk",
+    by: "lead",
+    after: "publish",
+  });
+  assertEquals(later.blockers, []);
+  assertEquals(later.ready, true);
+  assertEquals(later.afterPublish, ["AC3"]);
+  const ac3 = later.criteria.find((c) => c.id === "AC3")!;
+  assertEquals([ac3.ok, ac3.afterPublish], [false, true]);
+  assertStringIncludes(later.summary, "After publishing: AC3");
+  // The summary marks it as waiting, and doesn't count it as unchecked.
+  assertStringIncludes(later.summary, "later AC3");
+  assertStringIncludes(later.summary, "1 to check after publishing");
+  // Once it has run on this version, it counts like any other check.
+  const ran = withManual({
+    check: "Pulled the release on the desk",
+    by: "lead",
+    after: "publish",
+    passed: true,
+    version: "2026.10.26.1",
+  });
+  assertEquals([ran.ready, ran.afterPublish], [true, []]);
+  assertEquals(ran.criteria.find((c) => c.id === "AC3")!.ok, true);
+  // A pass that names no version, or an earlier one, is for this version
+  // still to come.
+  for (const version of [undefined, "2026.10.25.1"]) {
+    const old = withManual({
+      check: "Pulled the release on the desk",
+      by: "lead",
+      after: "publish",
+      passed: true,
+      ...(version ? { version } : {}),
+    });
+    assertEquals([old.ready, old.afterPublish], [true, ["AC3"]], version);
+  }
+  blocks(
+    withManual({
+      check: "Ran it",
+      by: "lead",
+      after: "publish",
+      passed: false,
+    }),
+    "AC3's manual check did not pass",
+  );
+  blocks(
+    withManual({ check: "Ran it", by: "lead", after: "merge" }),
+    'AC3\'s manual check can only be after "publish"',
+  );
+  blocks(
+    withManual({ check: "", by: "lead", after: "publish" }),
+    "needs both check and by",
+  );
+});
+
+Deno.test("evidence: a check an earlier run listed stays listed until it passes on this version", () => {
+  const run = (manual: unknown, version = "2026.10.26.1") => {
+    const a = JSON.parse(ACCEPTANCE);
+    if (manual === undefined) a.criteria.splice(2, 1);
+    else a.criteria[2].manual = manual;
+    return assessReadiness(facts({
+      files: replace("spec/acceptance.json", JSON.stringify(a)),
+      earlier: { version, afterPublish: ["AC3"] },
+    }));
+  };
+  // The entry lost "after" and failed, or is gone: still listed, and blocked.
+  const failed = run({ check: "Pull it", by: "lead", passed: false });
+  assertEquals([failed.ready, failed.afterPublish], [false, ["AC3"]]);
+  const gone = run(undefined);
+  assertEquals([gone.ready, gone.afterPublish], [false, ["AC3"]]);
+  // Passed on this version: done.
+  const ran = run({
+    check: "Pulled it",
+    by: "reviewer",
+    after: "publish",
+    passed: true,
+    version: "2026.10.26.1",
+  });
+  assertEquals([ran.ready, ran.afterPublish], [true, []]);
+  // An earlier version's list isn't carried.
+  const other = run(
+    { check: "Ran it", by: "lead", passed: true },
+    "2026.10.25.1",
+  );
+  assertEquals([other.ready, other.afterPublish], [true, []]);
+});
+
+Deno.test("afterPublishPending: names the checks still to run after publishing", () => {
+  const a = JSON.parse(ACCEPTANCE);
+  a.criteria[1].manual = {
+    check: "Ran it",
+    by: "lead",
+    after: "publish",
+    passed: true,
+  };
+  a.criteria[2].manual = { check: "Pull it", by: "lead", after: "publish" };
+  assertEquals(afterPublishPending(JSON.stringify(a)), ["AC3"]);
+  assertEquals(afterPublishPending(ACCEPTANCE), []);
+  assertEquals(afterPublishPending("not json"), []);
+});
+
+Deno.test("afterPublishPending: a check readiness listed must say it passed, with check and by", () => {
+  const map = (manual?: Record<string, unknown>) => {
+    const a = JSON.parse(ACCEPTANCE);
+    if (manual) a.criteria[2].manual = manual;
+    else a.criteria.splice(2, 1);
+    return JSON.stringify(a);
+  };
+  const listed = ["AC3"];
+  // A failed check, in step 10's usual shape, without "after".
+  assertEquals(
+    afterPublishPending(
+      map({ check: "Pull it", by: "lead", passed: false }),
+      listed,
+    ),
+    ["AC3"],
+  );
+  // The entry removed.
+  assertEquals(afterPublishPending(map(), listed), ["AC3"]);
+  // Passed, but not saying what was checked or by whom.
+  assertEquals(
+    afterPublishPending(map({ after: "publish", passed: true }), listed),
+    ["AC3"],
+  );
+  // No map, or one that can't be read.
+  assertEquals(afterPublishPending(null, listed), ["AC3"]);
+  assertEquals(afterPublishPending("not json", listed), ["AC3"]);
+  assertEquals(afterPublishPending(JSON.stringify({ criteria: {} }), listed), [
+    "AC3",
+  ]);
+  // A string where the manual check should be.
+  const a = JSON.parse(ACCEPTANCE);
+  a.criteria[2].manual = "passed";
+  assertEquals(afterPublishPending(JSON.stringify(a), listed), ["AC3"]);
+  // Passed, with what was checked and by whom: nothing left.
+  assertEquals(
+    afterPublishPending(
+      map({
+        check: "Pulled it",
+        by: "reviewer",
+        after: "publish",
+        passed: true,
+        version: "2026.10.26.1",
+      }),
+      listed,
+      "2026.10.26.1",
+    ),
+    [],
+  );
+  // Nothing listed and no map: an older build, nothing to wait for.
+  assertEquals(afterPublishPending(null), []);
+});
+
+Deno.test("afterPublishPending: a pass counts only for the version it names", () => {
+  const map = (...manuals: Record<string, unknown>[]) => {
+    const a = JSON.parse(ACCEPTANCE);
+    a.criteria.splice(
+      2,
+      1,
+      ...manuals.map((manual) => ({ id: "AC3", tests: [], manual })),
+    );
+    return JSON.stringify(a);
+  };
+  const pass = {
+    check: "Pulled it",
+    by: "reviewer",
+    after: "publish",
+    passed: true,
+  };
+  const v = "2026.10.26.1";
+  assertEquals(
+    afterPublishPending(map({ ...pass, version: v }), ["AC3"], v),
+    [],
+  );
+  assertEquals(afterPublishPending(map(pass), ["AC3"], v), ["AC3"]);
+  assertEquals(
+    afterPublishPending(map({ ...pass, version: "2026.10.25.1" }), [], v),
+    ["AC3"],
+  );
+  // Every entry for it must pass: a second, failed one isn't hidden.
+  assertEquals(
+    afterPublishPending(
+      map({ ...pass, version: v }, { ...pass, version: v, passed: false }),
+      ["AC3"],
+      v,
+    ),
+    ["AC3"],
   );
 });

@@ -1,0 +1,82 @@
+{
+  "extension": "@puddleworks/puddleworks-factory",
+  "version": "2026.12.03.2",
+  "reviewedAt": "2026-12-03T20:32:23Z",
+  "dimensions": [
+    {
+      "id": "credentials-secrets",
+      "verdict": "pass",
+      "note": "git diff c73564e 40b8899 adds no credential, env read or secret field. The new code reads spec/acceptance.json from the checkout (draft.ts:2671-2694) and the stored readiness record (draft.ts:3377-3381), and neither is logged. The step 12 text asks for a role in by and a path under home written with ~ (SKILL.md:878-886, 1087-1107). Scanning the added lines for /Users/, email-shaped strings and private IPs found only version strings."
+    },
+    {
+      "id": "logging-quality",
+      "verdict": "pass",
+      "note": "No logger calls were added or changed. The refusal is a thrown error naming the pending ids, the map path, whether the map can't be read or doesn't say it passed, and the exact fields to write, including version (draft.ts:2681-2693). The summary adds 'N to check after publishing', marks a waiting criterion 'later' instead of '--', and adds an 'After publishing: ...' line (readiness.ts:541-581). Nit: a map that exists but is not valid JSON is reported as 'doesn't say it passed yet', not as unreadable."
+    },
+    {
+      "id": "error-handling",
+      "verdict": "pass",
+      "note": "afterPublishPending (readiness.ts:218-240) fails closed for every listed id. I ran it on a git archive of 40b8899: a null map, bad JSON, a criteria value that is not an array, a removed entry, passed:false without after, passed:'true' as a string, a blank check, a version with a trailing space, and a duplicate entry where one fails all leave the id pending. Only {check, by, passed:true, version:V} clears it. checkCriteria still blocks on passed:false, on a missing check or by, and on any after value other than 'publish' (readiness.ts:424-450). result refuses before it writes anything (draft.ts:2671-2695)."
+    },
+    {
+      "id": "testing-completeness",
+      "verdict": "pass",
+      "note": "TMPDIR=$(cd \"$TMPDIR\" && pwd -P) deno test -A extensions/ with swamp's deno 2.9.8: 693 passed, 0 failed (17s). deno fmt --check on the archive: 115 files, clean. I ran mutations on a scratch copy against readiness_test, draft_result_test and draft_recipe_test. Each of these fails at least one test: result ignoring readiness's list (2 fail), result needing checkedNow (1), the version check dropped from afterPublishPending (1), the version check dropped from checkCriteria's later (1), no carry in assessReadiness (2), and the readiness method not passing earlier (1, draft_recipe_test.ts:383). Two mutations survive: dropping only the check test, or only the by test, in afterPublishPending's passed. The tests cover both missing together (readiness_test.ts), and the real code checks each one. deno lint still reports 79 findings, the same as last release; it isn't a CI gate."
+    },
+    {
+      "id": "idempotency-resilience",
+      "verdict": "pass",
+      "note": "Running readiness again on the same version keeps every listed id that hasn't passed on that version (readiness.ts:723-734), so the list is stable across reruns and renders. result can be rerun safely: it refuses until the map passes, then records. Gap, fail-closed (probed with the test helper): the carry depends only on the version, so an id stays listed after a later round maps it to a test or to a pre-publish manual pass, or after it stops being a criterion at all. With earlier [AC3, AC9] and AC3 tested, the summary showed 'ok AC3' and 'After publishing: AC3, AC9', and result would refuse until the map gives each of them a passed entry with the version. README.md:316-318 documents this; bumping the version clears it."
+    },
+    {
+      "id": "api-contracts",
+      "verdict": "pass",
+      "note": "Round 2's fixes hold. (1) result takes readiness.afterPublish whenever readiness.data.version equals publishedVersion, current or not (draft.ts:2675-2680), and the carry keeps a listed id through a rerun after the entry is dropped, failed or loses after (readiness.ts:723-734; readiness_test 'stays listed', draft_result_test.ts:469,514). (2) A pass is tied to the version: checkCriteria treats a pass for another version, or one with no version, as later (readiness.ts:427-428), and result requires version equal to publishedVersion. Residual, judged acceptable: with no readiness record for the published version (readiness re-run on V+1 before V's result, or a publishedVersion that doesn't match the manifest text), only the ids the map marks after:publish are checked, so a map whose only change is passed:false without after records V. Step 12 runs readiness at the published version, and on a failed check it says to record nothing. README.md:318-320 states the limit. A reviewer writing passed:true with version before publishing is taken on trust, like every other manual check."
+    },
+    {
+      "id": "resource-management",
+      "verdict": "pass",
+      "note": "result makes one Deno.readTextFile, with .catch(() => null) (draft.ts:2672-2673), and readiness reads one more stored resource (draft.ts:3377-3381). No process, timer or temp file is added. The new tests' temp dirs follow the existing helpers."
+    },
+    {
+      "id": "published-surface-hygiene",
+      "verdict": "pass",
+      "note": "On a fresh git archive of 40b8899, with SWAMP_EXTENSION_REVIEW_DIR in scratch, swamp extension push manifest.yaml --dry-run --json gave status dry_run, contentHash 967ee8d5eee4e6c06c54dce4593364429e5a68017d01fefc45948eef694ced16 (the lead's hash) and archiveSize 283985. Its only warning is the missing review report. The added text and tests have no home path, email or private host. README.md:310-321 and SKILL.md:878-886, 1087-1107 match the code, including 'version' and the residual."
+    },
+    {
+      "id": "schema-strictness",
+      "verdict": "pass",
+      "note": "ReadinessSchema gains an optional criteria[].afterPublish boolean and an optional top-level afterPublish string array (records.ts:165,169), so readiness records from 2026.12.03.1 still parse and default to []. In the map, after must be exactly 'publish' or it blocks (readiness.ts:430-437). passed must be the boolean true and version must equal the version string exactly (readiness.ts:229-232, probed). rg finds no .passthrough()."
+    },
+    {
+      "id": "lifetime-gc",
+      "verdict": "pass",
+      "note": "No resource spec changed. They still set lifetime infinite and garbageCollection 20 (draft.ts:455-456, 2242-2243 and the rest). The readiness record keeps one name per app, and its afterPublish is overwritten on each run."
+    },
+    {
+      "id": "crud-completeness",
+      "verdict": "na",
+      "note": "Neither behavior manages the lifecycle of an external resource. This release changes how readiness classifies manual checks and when result records a published version."
+    },
+    {
+      "id": "preflight-checks",
+      "verdict": "pass",
+      "note": "result checks the after-publish ids after the draft, repository and link checks and before publishedRecipe or any write (draft.ts:2671-2695), so a refusal records nothing on the build result or the rounds (draft_result_test.ts:536). Readiness still refuses a failed, incomplete or malformed manual check before publishing. A pending after-publish check is deliberately not a blocker (readiness.ts:448)."
+    },
+    {
+      "id": "instance-names",
+      "verdict": "pass",
+      "note": "MECHANICAL: no new writeResource call or instance name. readiness still writes `${RESOURCE_PREFIX.readiness}${name}`, and the new read of the earlier record uses the same name (draft.ts:3377-3381) as result does (draft.ts:2653)."
+    },
+    {
+      "id": "data-access",
+      "verdict": "pass",
+      "note": "The earlier list comes from the stored readiness record through context.readResource and ReadinessSchema, not from files. The acceptance map is read from the checkout readiness checked when that check is current, else the draft's targetDir (draft.ts:2665-2667, also used for publishedRecipe). Whichever checkout is read, the ids readiness listed must pass there."
+    },
+    {
+      "id": "version-upgrades",
+      "verdict": "pass",
+      "note": "manifest.yaml:3, draft.ts:1943 and web.ts:29 are all at 2026.12.03.2. Each has an identity upgradeAttributes entry ending at that version (draft.ts:2223, web.ts:84). The draft note describes after, the listing, the version requirement and the carry, and says any other after value blocks; this matches readiness.ts. The schema additions are optional, so stored 2026.12.03.1 readiness records parse."
+    }
+  ]
+}

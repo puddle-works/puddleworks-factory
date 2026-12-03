@@ -438,3 +438,145 @@ Deno.test("result: an example's detail keeps no URL login, query or secret", asy
     }
   });
 });
+
+/** A current readiness record that listed these checks for after publishing. */
+function readinessListing(
+  ctx: ReturnType<typeof makeContext>,
+  dir: string,
+  afterPublish: string[],
+  { ready = true, version = "2026.10.26.1", minutes = 1 } = {},
+) {
+  ctx.store.set("readiness-obsidian-puddle-scanner", {
+    name: "obsidian-puddle-scanner",
+    targetDir: dir,
+    ready,
+    package: "@puddleworks/obsidian-puddle-scanner",
+    version,
+    visibility: "public",
+    recommendation: "public",
+    reviewFile: "",
+    review: null,
+    criteria: [],
+    blockers: [],
+    afterPublish,
+    summary: "",
+    pullRequest: PR,
+    commit: null,
+    assessedAt: new Date(Date.now() + minutes * 60_000).toISOString(),
+  });
+}
+
+Deno.test("result: a check readiness listed for after publishing can't be dropped or failed", async () => {
+  await withDraft(async (dir, ctx) => {
+    readinessListing(ctx, dir, ["AC9"]);
+    const published = resultArgs({
+      publishedVersion: "2026.10.26.1",
+      publishedVisibility: "public",
+    });
+    const before = ctx.writes.length;
+    const refuses = async (text: string | null) => {
+      await Deno.mkdir(`${dir}/spec`, { recursive: true });
+      if (text === null) {
+        await Deno.remove(`${dir}/spec/acceptance.json`).catch(() => {});
+      } else await Deno.writeTextFile(`${dir}/spec/acceptance.json`, text);
+      const err = await assertRejects(
+        () => model.methods.result.execute(published, ctx),
+        Error,
+      );
+      assertStringIncludes(err.message, "AC9");
+      assertEquals(ctx.writes.length, before);
+    };
+    const with9 = (manual: unknown) =>
+      JSON.stringify({ criteria: [{ id: "AC9", tests: [], manual }] });
+    // The map is missing.
+    await refuses(null);
+    // A failed check, without "after".
+    await refuses(with9({ check: "Pull it", by: "lead", passed: false }));
+    // The entry is gone.
+    await refuses(JSON.stringify({ criteria: [] }));
+    // Passed, with no check or by.
+    await refuses(with9({ after: "publish", passed: true }));
+    await Deno.writeTextFile(
+      `${dir}/spec/acceptance.json`,
+      with9({
+        check: "Pulled it",
+        by: "reviewer",
+        after: "publish",
+        passed: true,
+        version: "2026.10.26.1",
+      }),
+    );
+    await model.methods.result.execute(published, ctx);
+    assertEquals(ctx.writes.length, before + 1);
+  });
+});
+
+Deno.test("result: what readiness listed for the published version holds, from before a render too", async () => {
+  await withDraft(async (dir, ctx) => {
+    const published = resultArgs({
+      publishedVersion: "2026.10.26.1",
+      publishedVisibility: "public",
+    });
+    const before = ctx.writes.length;
+    // Readiness of this version from before the latest render, no map.
+    readinessListing(ctx, dir, ["AC9"], { minutes: -60 });
+    const err = await assertRejects(
+      () => model.methods.result.execute(published, ctx),
+      Error,
+    );
+    assertStringIncludes(err.message, "AC9");
+    assertEquals(ctx.writes.length, before);
+    // Another version's list is for that version.
+    readinessListing(ctx, dir, ["AC9"], { version: "2026.10.25.1" });
+    await model.methods.result.execute(published, ctx);
+    assertEquals(ctx.writes.length, before + 1);
+  });
+});
+
+Deno.test("result: a published version waits for the checks to run after publishing", async () => {
+  await withDraft(async (dir, ctx) => {
+    const map = (passed?: boolean) =>
+      Deno.writeTextFile(
+        `${dir}/spec/acceptance.json`,
+        JSON.stringify({
+          criteria: [{
+            id: "AC9",
+            tests: [],
+            manual: {
+              check: "Pull the release on the desk",
+              by: "lead",
+              after: "publish",
+              ...(passed === undefined
+                ? {}
+                : { passed, version: "2026.10.26.1" }),
+            },
+          }],
+        }),
+      );
+    await Deno.mkdir(`${dir}/spec`, { recursive: true });
+    await map();
+    readinessListing(ctx, dir, []);
+    const published = resultArgs({
+      publishedVersion: "2026.10.26.1",
+      publishedVisibility: "public",
+    });
+    const before = ctx.writes.length;
+    const err = await assertRejects(
+      () => model.methods.result.execute(published, ctx),
+      Error,
+    );
+    assertStringIncludes(err.message, "AC9");
+    assertStringIncludes(err.message, "after publishing");
+    assertEquals(ctx.writes.length, before);
+    // Nothing published yet: the branch's result doesn't wait for it.
+    await model.methods.result.execute(resultArgs(), ctx);
+    assertEquals(ctx.writes.length, before + 1);
+    await map(true);
+    await model.methods.result.execute(published, ctx);
+    const data = ctx.store.get("build-result-obsidian-puddle-scanner")!;
+    assertEquals(
+      (data.published as { version: string }).version,
+      "2026.10.26.1",
+    );
+  });
+});
