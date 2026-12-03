@@ -1387,6 +1387,42 @@ const ReadinessArgsSchema = z.object({
 
 type ReadinessArgs = z.infer<typeof ReadinessArgsSchema>;
 
+const PublicationArgsSchema = z.object({
+  /** The app spec's name, as drafted by `render` on this instance. */
+  name: z.string().regex(/^[a-z0-9][a-z0-9-]*$/),
+  /** The outcome owner's publication decision. */
+  decision: z.enum(["public", "private"]),
+  /**
+   * Who said yes to making it public, by name. Required for a public
+   * decision: it changes the package's visibility, which can't be undone.
+   */
+  approvedBy: optional(z.string().trim().min(1)),
+}).refine((a) => a.decision === "private" || a.approvedBy !== undefined, {
+  path: ["approvedBy"],
+  message:
+    "approvedBy must name the person who said yes to making it public: " +
+    "ask them first, every time.",
+});
+
+type PublicationArgs = z.infer<typeof PublicationArgsSchema>;
+
+/** Where the registry says, to anyone not signed in, whether a package is there. */
+const REGISTRY_API = "https://swamp-club.com/api/v1/extensions/";
+
+const PublicationSchema = z.object({
+  name: z.string(),
+  extension: z.string(),
+  decision: z.enum(["public", "private"]),
+  approvedBy: z.string().optional(),
+  /** The visibility swamp reported before and after. */
+  before: z.string().nullable(),
+  after: z.string().nullable(),
+  /** What the registry API answered with no login: 200 public, 404 private. */
+  registryStatus: z.number().int().nullable(),
+  problems: z.array(z.string()),
+  checkedAt: z.string(),
+});
+
 const RoundArgsSchema = z.object({
   /** The app spec's name, as drafted by `render` on this instance. */
   name: z.string().regex(/^[a-z0-9][a-z0-9-]*$/),
@@ -1616,6 +1652,7 @@ const SCHEMAS: Record<string, z.ZodType> = {
   readiness: ReadinessSchema,
   planReview: PlanReviewSchema,
   reviewRounds: ReviewRoundsSchema,
+  publication: PublicationSchema,
 };
 
 /** The recipe workflows the manifest in a checkout lists. */
@@ -2342,11 +2379,18 @@ export const model = {
       lifetime: "infinite" as const,
       garbageCollection: 20,
     },
+    publication: {
+      description:
+        "The last publication step of an app: the decision, who said yes to it, the visibility swamp reported before and after, and what the registry answered someone not signed in.",
+      schema: PublicationSchema,
+      lifetime: "infinite" as const,
+      garbageCollection: 20,
+    },
   },
   checks: {
     "draft-rendered": {
       description:
-        "Before result, revise, planReview, visibility, round and readiness: this instance has rendered a draft. " +
+        "Before result, revise, planReview, visibility, round, readiness and publication: this instance has rendered a draft. " +
         "Which app's draft is the method's own check, since checks get no arguments.",
       labels: ["policy"],
       appliesTo: [
@@ -2356,6 +2400,7 @@ export const model = {
         "visibility",
         "round",
         "readiness",
+        "publication",
       ],
       execute: async (context: CheckContext): Promise<CheckResult> => {
         let names: string[];
@@ -3443,6 +3488,111 @@ export const model = {
             assessedAt: new Date().toISOString(),
           },
         );
+        return { dataHandles: [handle] };
+      }),
+    },
+    publication: {
+      description:
+        "After the first, private push and the outcome owner's publication decision " +
+        "(ADR-004): for public, and only with approvedBy, the person who said yes, " +
+        "make the package public with swamp extension visibility --set public --yes; " +
+        "for private, change nothing. Then check from outside: the registry API, " +
+        "asked with no login, must answer 200 for public and 404 for private, so a " +
+        "package that is public without a public decision is flagged. Records the " +
+        "publication resource, and fails on any problem.",
+      arguments: PublicationArgsSchema,
+      execute: method(async (args: PublicationArgs, context: MethodContext) => {
+        context.logger.info("Checking the publication of {name}: {decision}", {
+          name: args.name,
+          decision: args.decision,
+        });
+        const raw = context.readResource
+          ? await context.readResource(args.name)
+          : null;
+        const draft = raw ? DraftSchema.safeParse(raw) : null;
+        if (!draft?.success) {
+          throw new Error(
+            `No draft of "${args.name}" has been rendered by this model instance. ` +
+              "Run @puddleworks/puddleworks-factory-build for the spec first.",
+          );
+        }
+        const pkg = draft.data.modelType;
+        const problems: string[] = [];
+        const swamp = context.runSwamp ?? realSwamp;
+        const set = args.decision === "public"
+          ? ["--set", "public", "--yes"]
+          : [];
+        const cmd = ["extension", "visibility", pkg, ...set, "--json"];
+        const out = await swamp(cmd, draft.data.targetDir);
+        let before: string | null = null;
+        let after: string | null = null;
+        if (out.code !== 0) {
+          problems.push(failure(cmd, out));
+        } else {
+          try {
+            const answer = JSON.parse(out.stdout);
+            before = typeof answer?.before === "string" ? answer.before : null;
+            after = typeof answer?.after === "string" ? answer.after : null;
+          } catch {
+            problems.push(`swamp ${cmd.join(" ")} did not answer JSON.`);
+          }
+          if (after !== args.decision && after !== null) {
+            problems.push(
+              args.decision === "public"
+                ? `swamp says ${pkg} is still ${after} after --set public.`
+                : `${pkg} is public without a public decision: swamp says it is ${after}.`,
+            );
+          }
+        }
+        const expected = args.decision === "public" ? 200 : 404;
+        let registryStatus: number | null = null;
+        try {
+          // No login: what anyone outside the collective sees.
+          const res = await io.fetch(`${REGISTRY_API}${pkg}`, {
+            redirect: "manual",
+          });
+          await res.body?.cancel();
+          registryStatus = res.status;
+        } catch (e) {
+          problems.push(
+            `The registry API could not be asked about ${pkg}: ${
+              (e as Error).message
+            }`,
+          );
+        }
+        if (registryStatus !== null && registryStatus !== expected) {
+          problems.push(
+            args.decision === "private" && registryStatus === 200
+              ? `${pkg} is public without a public decision: the registry API answered 200 to someone not signed in.`
+              : `The registry API answered ${registryStatus}, not ${expected}, for ${pkg} to someone not signed in.`,
+          );
+        }
+        const handle = await context.writeResource(
+          "publication",
+          `${RESOURCE_PREFIX.publication}${args.name}`,
+          {
+            name: args.name,
+            extension: pkg,
+            decision: args.decision,
+            ...(args.approvedBy ? { approvedBy: args.approvedBy } : {}),
+            before,
+            after,
+            registryStatus,
+            problems,
+            checkedAt: new Date().toISOString(),
+          },
+        );
+        if (problems.length) {
+          throw new Error(
+            `The publication of ${pkg} needs a look:\n- ${
+              problems.join("\n- ")
+            }`,
+          );
+        }
+        context.logger.info("{pkg} is {decision}, as decided", {
+          pkg,
+          decision: args.decision,
+        });
         return { dataHandles: [handle] };
       }),
     },

@@ -1520,7 +1520,7 @@ function checkContext(names: string[] | Error, methodName = "readiness") {
   };
 }
 
-Deno.test("check draft-rendered: a policy check before result, visibility, round and readiness", () => {
+Deno.test("check draft-rendered: a policy check before result, visibility, round, readiness and publication", () => {
   const check = model.checks["draft-rendered"];
   assertEquals(check.labels, ["policy"]);
   assertEquals(check.appliesTo, [
@@ -1530,6 +1530,7 @@ Deno.test("check draft-rendered: a policy check before result, visibility, round
     "visibility",
     "round",
     "readiness",
+    "publication",
   ]);
 });
 
