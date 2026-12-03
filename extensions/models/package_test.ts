@@ -93,7 +93,14 @@ Deno.test("package: a factory-build.json that still sets worktrees is read as be
 });
 
 const SKILL = new URL(".claude/skills/factory-build/SKILL.md", ROOT);
-const SETTINGS_KEYS = ["org", "template", "secrets", "collective"];
+const SETTINGS_KEYS = [
+  "org",
+  "template",
+  "secrets",
+  "collective",
+  "engine",
+  "reviewers",
+];
 
 /** The skill without its Settings section, the one place defaults may be written. */
 async function skillOutsideSettings(): Promise<string> {
@@ -406,8 +413,8 @@ async function section(heading: string): Promise<string> {
 
 for (
   const [heading, name] of [
-    ["Step 6:", "NAME-plan-r1"],
-    ["Step 10:", "NAME-r1"],
+    ["Step 6:", "NAME-plan-r$N"],
+    ["Step 10:", "NAME-r$N"],
   ]
 ) {
   Deno.test(`package: ${heading} keeps the subagent reviewer and adds a herdr one`, async () => {
@@ -422,12 +429,15 @@ for (
         "AGENT_EXCHANGE",
         "~/git/agent-exchange",
         "HC_TERMINAL_ID",
-        `hc run --bg --name ${name} --cwd W --label role=reviewer claude-reviewer`,
+        `hc run --bg --name "${name}" --cwd W --label role=reviewer claude-reviewer`,
         "hc send",
         "hc wait --children any",
         '"first_message": {"sent": false',
         "hc read",
         `workspaces/factory/out/NAME/${name}-verdict.md`,
+        `hc read ${name.replace("$N", "N")}`,
+        `hc kill ${name.replace("$N", "N")}`,
+        `hc rm ${name.replace("$N", "N")}`,
         "verdict: PASS",
         "verdict: FAIL",
         "hc kill",
@@ -437,6 +447,24 @@ for (
     assertEquals(/fresh/.test(flat), true, `${heading} a fresh reviewer`);
   });
 }
+
+// A second round must write a new verdict file and keep the first.
+Deno.test("package: the herdr review text numbers its rounds instead of fixing round 1", async () => {
+  for (const heading of ["Step 6:", "Step 10:"]) {
+    const text = await section(heading);
+    const herdr = text.slice(text.indexOf("With `REVIEWERS` at `herdr`"));
+    assertEquals(
+      /-r1\b|verdict 1\b/.test(herdr),
+      false,
+      `${heading} names a fixed round 1`,
+    );
+    assertEquals(/^N=/m.test(herdr), true, `${heading} sets N`);
+    assertStringIncludes(herdr, 'verdict $N"', `${heading} commit message`);
+    assertStringIncludes(herdr, '[ -e "$V" ]', `${heading} keeps a verdict`);
+  }
+  const step10 = await section("Step 10:");
+  assertStringIncludes(step10, "N=$(jq -r .round SP/review.json)");
+});
 
 Deno.test("package: with herdr, step 10's reviewer replies with the files and the lead writes them", async () => {
   const flat = (await section("Step 10:")).replace(/\s+/g, " ");
@@ -492,6 +520,34 @@ Deno.test("package: the README documents each factory-build setting", async () =
     assertEquals(readme.includes(`\`${key}\``), true, key);
   }
   assertEquals(/Puddleworks' own build procedure/.test(readme), false);
+});
+
+/** A settings table's rows, by key: [default, what it sets]. */
+function settingsRows(text: string): Map<string, string[]> {
+  const rows = new Map<string, string[]>();
+  for (const line of text.split("\n")) {
+    const m = /^\| `(\w+)` +\|(.*)\|(.*)\|$/.exec(line);
+    if (m) rows.set(m[1], [m[2].trim(), m[3].trim()]);
+  }
+  return rows;
+}
+
+Deno.test("package: the README's settings table lists engine and reviewers as the skill does", async () => {
+  const readme = await Deno.readTextFile(new URL("README.md", ROOT));
+  const from = readme.indexOf("### From an outcome spec");
+  const table = settingsRows(readme.slice(from, readme.indexOf("```", from)));
+  const skill = settingsRows(
+    (await section("Settings")).replace(/\s+\|$/gm, " |"),
+  );
+  for (const key of ["engine", "reviewers"]) {
+    assertEquals(table.has(key), true, `README row for ${key}`);
+    assertEquals(table.get(key)![0], skill.get(key)![0], `${key} default`);
+  }
+  assertEquals(table.get("reviewers")![1], skill.get("reviewers")![1]);
+  assertStringIncludes(
+    table.get("engine")![1],
+    "`stagecraft` drives a Stagecraft work item",
+  );
 });
 
 // What the draft writes, and what the docs say it writes, must not drift apart.

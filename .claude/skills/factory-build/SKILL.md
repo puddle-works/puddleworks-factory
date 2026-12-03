@@ -604,38 +604,43 @@ your whole reply to LEAD with hc send, quoting it with a here-document so its
 quotes survive: hc send LEAD "$(cat <<'EOF' ... EOF)".
 ```
 
-Then start it, and wait for its reply:
+`N` is the plan review's number: 1 for the first, 2 for the next, and so on.
+Set it in each block below, since it doesn't last between Bash calls, so each
+review gets its own reviewer and verdict file and keeps the earlier ones. Then
+start it, and wait for its reply:
 
 ```bash
-hc run --bg --name NAME-plan-r1 --cwd W --label role=reviewer claude-reviewer "$(cat SP/plan-prompt.txt)"
+N=1   # 2 for the next plan review, and so on
+hc run --bg --name "NAME-plan-r$N" --cwd W --label role=reviewer claude-reviewer "$(cat SP/plan-prompt.txt)"
 hc wait --children any
 ```
 
-Name the next plan review's reviewer `NAME-plan-r2`, and so on. If `hc run`
-printed `"first_message": {"sent": false`, the reviewer is waiting at a dialog,
-often Claude Code's folder-trust prompt: run `hc read NAME-plan-r1` and tell the
-user what it waits for. Never answer a trust prompt for them. `hc wait` ends on
-the reviewer's message or when it stops; if it only checks in, run it again.
-The message is the reply: write it to `SP/plan-review.txt` as below. Then record
+If `hc run` printed `"first_message": {"sent": false`, the reviewer is waiting
+at a dialog, often Claude Code's folder-trust prompt: run `hc read NAME-plan-rN`
+and tell the user what it waits for. Never answer a trust prompt for them.
+`hc wait` ends on the reviewer's message or when it stops; if it only checks
+in, run it again. The message is the reply: write it to `SP/plan-review.txt` as below. Then record
 the verdict in the agent exchange, `$AGENT_EXCHANGE`, else `~/git/agent-exchange`
 (as an hc lead on a brief, use the id and project the brief names in place of
 `factory` and `NAME`). `verdict: PASS` for a reply that starts PASS,
 `verdict: FAIL` for one that starts CONCERNS or FAIL:
 
 ```bash
+N=1   # this plan review's number, as above
 R=PASS   # or FAIL
 X=${AGENT_EXCHANGE:-$HOME/git/agent-exchange}
-V=$X/workspaces/factory/out/NAME/NAME-plan-r1-verdict.md
+V=$X/workspaces/factory/out/NAME/NAME-plan-r$N-verdict.md
+[ -e "$V" ] && { echo "$V is an earlier review's verdict: use the next N" >&2; exit 1; }
 mkdir -p "$(dirname "$V")"
 { echo "verdict: $R"; echo; echo "commit: C"
   echo "plan: sha256:$(sha256sum SP/plan.md | cut -d' ' -f1)"; echo; cat SP/plan-review.txt; } > "$V"
-git -C "$X" add "$V" && git -C "$X" commit -q -m "factory: NAME plan verdict 1"
+git -C "$X" add "$V" && git -C "$X" commit -q -m "factory: NAME plan verdict $N"
 ```
 
 Each verdict is its own new commit, by whatever author the user's instructions
 ask for there. Never amend or rewrite the exchange's history, and put no
 credentials in a record or a prompt. Then end the reviewer: `hc kill
-NAME-plan-r1`, then `hc rm NAME-plan-r1`.
+NAME-plan-rN`, then `hc rm NAME-plan-rN`.
 
 Write its reply to `SP/plan-review.txt` and record it, with `VERDICT` as `pass`
 or `concerns` from the reply's first line:
@@ -900,21 +905,36 @@ or criterion with no test or manual check. Send all of it to LEAD with hc send,
 quoting it with a here-document: hc send LEAD "$(cat <<'EOF' ... EOF)".
 ```
 
+`N` is the round the workflow started, read from `SP/review.json` in each
+block, so round 2 gets its own reviewer and verdict file and keeps round 1's:
+
 ```bash
-hc run --bg --name NAME-r1 --cwd W --label role=reviewer claude-reviewer "$(cat SP/review-prompt.txt)"
+N=$(jq -r .round SP/review.json)
+hc run --bg --name "NAME-r$N" --cwd W --label role=reviewer claude-reviewer "$(cat SP/review-prompt.txt)"
 hc wait --children any
 ```
 
-Name round 2's reviewer `NAME-r2`. If `hc run` printed
-`"first_message": {"sent": false`, run `hc read NAME-r1` and tell the user what
-it waits for, as step 6 says. From the reply, write the acceptance map to
-`W/spec/acceptance.json` and the report to `W/` followed by its `.file`, exactly
-as given. Then record the verdict in the exchange (`$AGENT_EXCHANGE`, else
-`~/git/agent-exchange`) as step 6 does, as
-`workspaces/factory/out/NAME/NAME-r1-verdict.md`: `verdict: PASS` or
+If `hc run` printed `"first_message": {"sent": false`, run `hc read NAME-rN`
+and tell the user what it waits for, as step 6 says. From the reply, write the
+acceptance map to `W/spec/acceptance.json` and the report to `W/` followed by
+its `.file`, exactly as given. Then record the verdict in the exchange
+(`$AGENT_EXCHANGE`, else `~/git/agent-exchange`), as step 6 does, as
+`workspaces/factory/out/NAME/NAME-r$N-verdict.md`: `verdict: PASS` or
 `verdict: FAIL` as the reply's first line says, then `commit: C`, then the
-reply without its JSON blocks. End the reviewer with `hc kill NAME-r1`, then
-`hc rm NAME-r1`.
+reply without its JSON blocks (in `SP/review-reply.txt`):
+
+```bash
+N=$(jq -r .round SP/review.json)
+R=PASS   # or FAIL
+X=${AGENT_EXCHANGE:-$HOME/git/agent-exchange}
+V=$X/workspaces/factory/out/NAME/NAME-r$N-verdict.md
+[ -e "$V" ] && { echo "$V exists: round $N already has a verdict, and it stays" >&2; exit 1; }
+mkdir -p "$(dirname "$V")"
+{ echo "verdict: $R"; echo; echo "commit: C"; echo; cat SP/review-reply.txt; } > "$V"
+git -C "$X" add "$V" && git -C "$X" commit -q -m "factory: NAME review verdict $N"
+```
+
+End the reviewer with `hc kill NAME-rN`, then `hc rm NAME-rN`.
 
 When it replies, check what it wrote:
 
