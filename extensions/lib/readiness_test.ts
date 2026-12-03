@@ -696,3 +696,53 @@ Deno.test("afterPublishPending: names the checks still to run after publishing",
   assertEquals(afterPublishPending(ACCEPTANCE), []);
   assertEquals(afterPublishPending("not json"), []);
 });
+
+Deno.test("afterPublishPending: a check readiness listed must say it passed, with check and by", () => {
+  const map = (manual?: Record<string, unknown>) => {
+    const a = JSON.parse(ACCEPTANCE);
+    if (manual) a.criteria[2].manual = manual;
+    else a.criteria.splice(2, 1);
+    return JSON.stringify(a);
+  };
+  const listed = ["AC3"];
+  // A failed check, in step 10's usual shape, without "after".
+  assertEquals(
+    afterPublishPending(
+      map({ check: "Pull it", by: "lead", passed: false }),
+      listed,
+    ),
+    ["AC3"],
+  );
+  // The entry removed.
+  assertEquals(afterPublishPending(map(), listed), ["AC3"]);
+  // Passed, but not saying what was checked or by whom.
+  assertEquals(
+    afterPublishPending(map({ after: "publish", passed: true }), listed),
+    ["AC3"],
+  );
+  // No map, or one that can't be read.
+  assertEquals(afterPublishPending(null, listed), ["AC3"]);
+  assertEquals(afterPublishPending("not json", listed), ["AC3"]);
+  assertEquals(afterPublishPending(JSON.stringify({ criteria: {} }), listed), [
+    "AC3",
+  ]);
+  // A string where the manual check should be.
+  const a = JSON.parse(ACCEPTANCE);
+  a.criteria[2].manual = "passed";
+  assertEquals(afterPublishPending(JSON.stringify(a), listed), ["AC3"]);
+  // Passed, with what was checked and by whom: nothing left.
+  assertEquals(
+    afterPublishPending(
+      map({
+        check: "Pulled it",
+        by: "reviewer",
+        after: "publish",
+        passed: true,
+      }),
+      listed,
+    ),
+    [],
+  );
+  // Nothing listed and no map: an older build, nothing to wait for.
+  assertEquals(afterPublishPending(null), []);
+});

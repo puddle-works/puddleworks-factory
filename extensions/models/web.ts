@@ -83,8 +83,9 @@ export const model = {
     {
       toVersion: "2026.12.03.2",
       description:
-        "No change to the page; the version moves with the package. No data " +
-        "migration required.",
+        "An acceptance criterion whose manual check runs after publishing " +
+        "shows as After publishing instead of Failed. No data migration " +
+        "required.",
       upgradeAttributes: (old: Record<string, unknown>) => old,
     },
   ],

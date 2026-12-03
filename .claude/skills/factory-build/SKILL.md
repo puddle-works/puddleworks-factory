@@ -1086,15 +1086,23 @@ which can move or go once the PR is merged.
 
 When readiness listed criteria under `After publishing:`, the result refuses
 until they have run, naming them: the package is published, and nothing is
-recorded yet. Run each check on the published version as its `check` says.
-Then have a fresh agent that didn't build it (with `REVIEWERS` at `herdr`, a
-fresh Herdr reviewer, as in step 10) read what you ran and saw, and give each
-criterion's entry with `"passed": true` or `false`, keeping `"after":
-"publish"`. Write its entries into `W/spec/acceptance.json` exactly as given,
-and don't commit them yet. On all passed, run only the `swamp workflow run`
-command again, with `buildRef` the published commit. On a fail, record nothing
-and tell the user: what was published doesn't meet that criterion, and fixing
-it is a new version.
+recorded yet. `jq -r .status` shows only `failed`; to see the names, run the
+`swamp workflow run` command again ending
+`| jq -r '.status + " " + ([.jobs[].steps[] | select(.status=="failed") | .error] | join(" | "))'`.
+Run each check on the published version as its `check` says. Then have a fresh
+agent that didn't build it (with `REVIEWERS` at `herdr`, a fresh Herdr
+reviewer, as in step 10) read what you ran and saw, and give each criterion's
+entry with `"passed": true` or `false`, a `check` saying what was run and seen
+and a `by`, keeping `"after": "publish"`; tell it to write a path under your
+home with ~, as in step 10. Write its entries into `W/spec/acceptance.json`
+exactly as given, and don't commit them yet. On all passed, run only the
+`swamp workflow run` command again, with `buildRef` the published commit: the
+result checks every criterion readiness listed, so an entry that is gone, says
+`false` or lacks `check` or `by` still refuses. Once it is written, commit
+spec/acceptance.json on draft/NAME and push it to the PR; `spec/` doesn't ship,
+so the published package is unchanged. On a fail, record nothing and tell the
+user: what was published doesn't meet that criterion, and fixing it is a new
+version.
 
 `make publish` never passes `--yes`; the clean dry run is its gate. If it stops,
 nothing is recorded: read what it lists, fix it, and repeat from step 10 (the

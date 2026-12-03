@@ -301,3 +301,30 @@ Deno.test("viewer html: secrets in older records are not shown", () => {
   assertStringIncludes(html, "https://specs.acme.io/a.json");
   assertStringIncludes(html, "…@acme.io");
 });
+
+Deno.test("appPage: a check to run after publishing shows as waiting, not failed", () => {
+  const html = appPage(
+    app([
+      record("draft", NAME, draft(NAME)),
+      record(
+        "readiness",
+        `readiness-${NAME}`,
+        readiness(NAME, {
+          criteria: [{
+            id: "AC9",
+            text: "The desk uses the release",
+            tests: [],
+            manual: "Pull the release on the desk",
+            ok: false,
+            afterPublish: true,
+          }],
+          afterPublish: ["AC9"],
+        }),
+      ),
+    ]),
+    READ_AT,
+  );
+  const criteria = html.slice(html.indexOf("Acceptance criteria"));
+  assertStringIncludes(criteria, "After publishing");
+  assertEquals(criteria.includes("Failed"), false);
+});

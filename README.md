@@ -310,8 +310,10 @@ can check one, give it
 instead). A manual check that can only run on the published version says
 `"after": "publish"` and has no `passed` yet: readiness lists it under
 `afterPublish` rather than blocking, and `result` with `publishedVersion`
-refuses until the map says it passed. Then check nothing is left. `review` is
-the report's path, from the dry run:
+refuses until the map says it passed: each one readiness listed, and each one
+the map marks, needs `"passed": true` with its `check` and `by`, and a missing
+map refuses too. Then check nothing is left. `review` is the report's path, from
+the dry run:
 
 ```bash
 swamp workflow run @puddleworks/puddleworks-factory-readiness \

@@ -837,4 +837,15 @@ Deno.test("package: the docs say how a check after publishing is mapped and run"
     "step 12",
   );
   assertEquals(publish.includes("fixing it is a new version"), true, "step 12");
+  // The refusal's names show, home paths stay out of the map, and the map is
+  // committed once the result is written.
+  assertEquals(publish.includes('select(.status=="failed")'), true, "step 12");
+  assertEquals(publish.includes("under your home with ~"), true, "step 12");
+  assertEquals(
+    publish.includes("commit spec/acceptance.json on draft/NAME"),
+    true,
+    "step 12",
+  );
+  // What the result checks: the ids readiness listed, with check and by.
+  assertEquals(readme.includes("each one readiness listed"), true, "README");
 });

@@ -201,17 +201,29 @@ const record = (v: unknown): Record<string, unknown> | null =>
 const str = (v: unknown): string => (typeof v === "string" ? v : "");
 
 /**
- * The criteria in an acceptance map whose manual check runs after publishing
- * and has not passed yet. The build result of a published version waits for
- * them.
+ * The criteria whose manual check runs after publishing and has not passed
+ * yet: each one readiness `listed`, and each one the map marks `"after":
+ * "publish"`. One passes only with `"passed": true` and a `check` and `by`
+ * saying what was checked and by whom. A map that is missing (`null`) or
+ * can't be read leaves every listed one pending. The build result of a
+ * published version waits for them.
  */
-export function afterPublishPending(acceptance: string): string[] {
-  const list = record(parseJson(acceptance))?.criteria;
-  if (!Array.isArray(list)) return [];
-  return list.flatMap((entry) => {
-    const e = record(entry);
-    const by = record(e?.manual);
-    return by?.after === "publish" && by.passed !== true ? [str(e?.id)] : [];
+export function afterPublishPending(
+  acceptance: string | null,
+  listed: readonly string[] = [],
+): string[] {
+  const list = acceptance === null
+    ? null
+    : record(parseJson(acceptance))?.criteria;
+  const entries = Array.isArray(list) ? list.map(record) : [];
+  const ids = new Set(listed);
+  for (const e of entries) {
+    if (record(e?.manual)?.after === "publish") ids.add(str(e?.id));
+  }
+  return [...ids].filter((id) => {
+    const by = record(entries.find((e) => str(e?.id) === id)?.manual);
+    return !(by && by.passed === true && str(by.check).trim() &&
+      str(by.by).trim());
   });
 }
 

@@ -2226,8 +2226,8 @@ export const model = {
         "when it can only run on the published version. With no passed yet, " +
         "readiness lists it in afterPublish and the summary instead of " +
         "blocking, and result with publishedVersion refuses until the map " +
-        "says it passed. Any other after value blocks. No data migration " +
-        "required.",
+        "says each one readiness listed passed, with its check and by. Any " +
+        "other after value blocks. No data migration required.",
       upgradeAttributes: (old: Record<string, unknown>) => old,
     },
   ],
@@ -2664,18 +2664,25 @@ export const model = {
           ? readiness.data!.targetDir
           : draft.data.targetDir;
         // A published version is recorded only once each check that could
-        // only run on it has passed.
+        // only run on it has passed: each one readiness listed, and each one
+        // the map still marks for after publishing.
         if (args.publishedVersion) {
           const map = await Deno.readTextFile(`${checkout}/${ACCEPTANCE_PATH}`)
             .catch(() => null);
-          const pending = map === null ? [] : afterPublishPending(map);
+          const pending = afterPublishPending(
+            map,
+            checkedNow ? readiness.data!.afterPublish ?? [] : [],
+          );
           if (pending.length) {
             throw new Error(
               `${pending.join(", ")} ${
                 pending.length === 1 ? "is" : "are"
-              } checked by hand after publishing, and ${ACCEPTANCE_PATH} ` +
-                `doesn't say it passed yet. Run the check on the published ` +
-                `version, have it recorded with "passed": true, then run this again.`,
+              } checked by hand after publishing, and ${checkout}/${ACCEPTANCE_PATH} ` +
+                `${
+                  map === null ? "can't be read" : "doesn't say it passed yet"
+                }. Run the check on the published version, have it recorded ` +
+                `there with "passed": true and what was checked ("check") by ` +
+                `whom ("by"), then run this again.`,
             );
           }
         }

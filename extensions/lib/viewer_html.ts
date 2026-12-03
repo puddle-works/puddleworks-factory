@@ -575,7 +575,9 @@ function Readiness({ app }: { app: App }) {
             h(
               "dd",
               null,
-              h(Verdict, { ok: c.ok }),
+              c.afterPublish
+                ? h("span", { class: "badge badge-review" }, "After publishing")
+                : h(Verdict, { ok: c.ok }),
               ` ${safe(c.text)}`,
               c.tests.length > 0 &&
                 h(List, { items: c.tests.map(code), class: "tests" }),
