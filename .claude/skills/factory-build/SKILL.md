@@ -878,7 +878,12 @@ Read nothing else outside W except SP/review.json.
    W/README.md says) and record it in "manual" as {"check": what you ran and
    saw, "by": "independent reviewer", "passed": true or false} (a role or a
    name in "by", never an email); otherwise leave
-   "manual" out. Write W/spec/acceptance.json, one entry per criterion:
+   "manual" out. A check that can only run on the published version (the
+   desk pulling the release, say) is {"check": what to run, "by": who will,
+   "after": "publish"}, with no "passed": readiness lists it without blocking,
+   and the build result waits for it. Write a path under your home with ~, as
+   the visibility check reads this file. Write W/spec/acceptance.json, one
+   entry per criterion:
    {"criteria": [{"id": "AC1", "tests": ["exact Deno.test name"]}]}
    Skip this step if there is no outcome spec. In round 2, keep the earlier
    map and change only what the diff touches.
@@ -1078,6 +1083,18 @@ Expect `published $COLLECTIVE/NAME@VERSION (HASH)`, then `succeeded`. The
 build result is part of the publish command so it is never forgotten, and its
 `buildRef` is the commit that was reviewed and published, not `draft/NAME`,
 which can move or go once the PR is merged.
+
+When readiness listed criteria under `After publishing:`, the result refuses
+until they have run, naming them: the package is published, and nothing is
+recorded yet. Run each check on the published version as its `check` says.
+Then have a fresh agent that didn't build it (with `REVIEWERS` at `herdr`, a
+fresh Herdr reviewer, as in step 10) read what you ran and saw, and give each
+criterion's entry with `"passed": true` or `false`, keeping `"after":
+"publish"`. Write its entries into `W/spec/acceptance.json` exactly as given,
+and don't commit them yet. On all passed, run only the `swamp workflow run`
+command again, with `buildRef` the published commit. On a fail, record nothing
+and tell the user: what was published doesn't meet that criterion, and fixing
+it is a new version.
 
 `make publish` never passes `--yes`; the clean dry run is its gate. If it stops,
 nothing is recorded: read what it lists, fix it, and repeat from step 10 (the

@@ -9,6 +9,7 @@
  */
 import { assertEquals, assertStringIncludes } from "jsr:@std/assert@1.0.19";
 import {
+  afterPublishPending,
   assessReadiness,
   type ReadinessFacts,
   REVIEW_DIMENSIONS,
@@ -632,4 +633,66 @@ Deno.test("evidence: a manual check must say who did it and that it passed", () 
     withManual({ check: "Ran it", by: "Mark", passed: false }),
     "AC3's manual check did not pass",
   );
+});
+
+Deno.test("evidence: a manual check to run after publishing is listed, not a blocker", () => {
+  const withManual = (manual: unknown) => {
+    const a = JSON.parse(ACCEPTANCE);
+    a.criteria[2].manual = manual;
+    return assessReadiness(facts({
+      files: replace("spec/acceptance.json", JSON.stringify(a)),
+    }));
+  };
+  const later = withManual({
+    check: "Pull the release on the desk",
+    by: "lead",
+    after: "publish",
+  });
+  assertEquals(later.blockers, []);
+  assertEquals(later.ready, true);
+  assertEquals(later.afterPublish, ["AC3"]);
+  const ac3 = later.criteria.find((c) => c.id === "AC3")!;
+  assertEquals([ac3.ok, ac3.afterPublish], [false, true]);
+  assertStringIncludes(later.summary, "After publishing: AC3");
+  assertStringIncludes(later.summary, "-- AC3");
+  // Once it has run, it counts like any other check.
+  const ran = withManual({
+    check: "Pulled the release on the desk",
+    by: "lead",
+    after: "publish",
+    passed: true,
+  });
+  assertEquals([ran.ready, ran.afterPublish], [true, []]);
+  assertEquals(ran.criteria.find((c) => c.id === "AC3")!.ok, true);
+  blocks(
+    withManual({
+      check: "Ran it",
+      by: "lead",
+      after: "publish",
+      passed: false,
+    }),
+    "AC3's manual check did not pass",
+  );
+  blocks(
+    withManual({ check: "Ran it", by: "lead", after: "merge" }),
+    'AC3\'s manual check can only be after "publish"',
+  );
+  blocks(
+    withManual({ check: "", by: "lead", after: "publish" }),
+    "needs both check and by",
+  );
+});
+
+Deno.test("afterPublishPending: names the checks still to run after publishing", () => {
+  const a = JSON.parse(ACCEPTANCE);
+  a.criteria[1].manual = {
+    check: "Ran it",
+    by: "lead",
+    after: "publish",
+    passed: true,
+  };
+  a.criteria[2].manual = { check: "Pull it", by: "lead", after: "publish" };
+  assertEquals(afterPublishPending(JSON.stringify(a)), ["AC3"]);
+  assertEquals(afterPublishPending(ACCEPTANCE), []);
+  assertEquals(afterPublishPending("not json"), []);
 });

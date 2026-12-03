@@ -438,3 +438,48 @@ Deno.test("result: an example's detail keeps no URL login, query or secret", asy
     }
   });
 });
+
+Deno.test("result: a published version waits for the checks to run after publishing", async () => {
+  await withDraft(async (dir, ctx) => {
+    const map = (passed?: boolean) =>
+      Deno.writeTextFile(
+        `${dir}/spec/acceptance.json`,
+        JSON.stringify({
+          criteria: [{
+            id: "AC9",
+            tests: [],
+            manual: {
+              check: "Pull the release on the desk",
+              by: "lead",
+              after: "publish",
+              ...(passed === undefined ? {} : { passed }),
+            },
+          }],
+        }),
+      );
+    await Deno.mkdir(`${dir}/spec`, { recursive: true });
+    await map();
+    const published = resultArgs({
+      publishedVersion: "2026.10.26.1",
+      publishedVisibility: "public",
+    });
+    const before = ctx.writes.length;
+    const err = await assertRejects(
+      () => model.methods.result.execute(published, ctx),
+      Error,
+    );
+    assertStringIncludes(err.message, "AC9");
+    assertStringIncludes(err.message, "after publishing");
+    assertEquals(ctx.writes.length, before);
+    // Nothing published yet: the branch's result doesn't wait for it.
+    await model.methods.result.execute(resultArgs(), ctx);
+    assertEquals(ctx.writes.length, before + 1);
+    await map(true);
+    await model.methods.result.execute(published, ctx);
+    const data = ctx.store.get("build-result-obsidian-puddle-scanner")!;
+    assertEquals(
+      (data.published as { version: string }).version,
+      "2026.10.26.1",
+    );
+  });
+});

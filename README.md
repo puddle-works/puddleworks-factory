@@ -307,8 +307,11 @@ check it in `spec/acceptance.json`
 (`{"criteria": [{"id": "AC1", "tests": ["a Deno.test name"]}]}`; when no test
 can check one, give it
 `"manual": {"check": "what was run and seen", "by": "who", "passed": true}`
-instead). Then check nothing is left. `review` is the report's path, from the
-dry run:
+instead). A manual check that can only run on the published version says
+`"after": "publish"` and has no `passed` yet: readiness lists it under
+`afterPublish` rather than blocking, and `result` with `publishedVersion`
+refuses until the map says it passed. Then check nothing is left. `review` is
+the report's path, from the dry run:
 
 ```bash
 swamp workflow run @puddleworks/puddleworks-factory-readiness \

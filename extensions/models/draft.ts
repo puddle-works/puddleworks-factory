@@ -68,7 +68,12 @@ import {
 } from "../lib/names.ts";
 import { assessVisibility, type CommitPeople } from "../lib/visibility.ts";
 import { linkProblem, safeData, safeText } from "../lib/redact.ts";
-import { assessReadiness, REVIEW_DIMENSIONS } from "../lib/readiness.ts";
+import {
+  ACCEPTANCE_PATH,
+  afterPublishPending,
+  assessReadiness,
+  REVIEW_DIMENSIONS,
+} from "../lib/readiness.ts";
 import {
   acceptedWarnings,
   buildRounds,
@@ -1935,7 +1940,7 @@ async function carriedReview(
  */
 export const model = {
   type: "@puddleworks/puddleworks-factory/draft",
-  version: "2026.12.03.1",
+  version: "2026.12.03.2",
   upgrades: [
     {
       toVersion: "2026.10.16.2",
@@ -2212,6 +2217,17 @@ export const model = {
         "records its verdict in the agent exchange. No data migration " +
         "required. A build workflow run without specDigest now fails: pass " +
         "the digest, as the skill's step 5 does.",
+      upgradeAttributes: (old: Record<string, unknown>) => old,
+    },
+    {
+      toVersion: "2026.12.03.2",
+      description:
+        'A manual check in spec/acceptance.json may say "after": "publish" ' +
+        "when it can only run on the published version. With no passed yet, " +
+        "readiness lists it in afterPublish and the summary instead of " +
+        "blocking, and result with publishedVersion refuses until the map " +
+        "says it passed. Any other after value blocks. No data migration " +
+        "required.",
       upgradeAttributes: (old: Record<string, unknown>) => old,
     },
   ],
@@ -2644,6 +2660,25 @@ export const model = {
           : checkedNow
           ? readiness.data?.examples
           : undefined;
+        const checkout = checkedNow
+          ? readiness.data!.targetDir
+          : draft.data.targetDir;
+        // A published version is recorded only once each check that could
+        // only run on it has passed.
+        if (args.publishedVersion) {
+          const map = await Deno.readTextFile(`${checkout}/${ACCEPTANCE_PATH}`)
+            .catch(() => null);
+          const pending = map === null ? [] : afterPublishPending(map);
+          if (pending.length) {
+            throw new Error(
+              `${pending.join(", ")} ${
+                pending.length === 1 ? "is" : "are"
+              } checked by hand after publishing, and ${ACCEPTANCE_PATH} ` +
+                `doesn't say it passed yet. Run the check on the published ` +
+                `version, have it recorded with "passed": true, then run this again.`,
+            );
+          }
+        }
         // Once published, the recipe as the checkout's tag says: what the
         // tool the spec came from compares with the agreed spec. A revision
         // leaves the draft naming its old checkout, so read the one readiness
@@ -2651,7 +2686,7 @@ export const model = {
         const recipe = args.publishedVersion
           ? await publishedRecipe(
             draft.data,
-            checkedNow ? readiness.data!.targetDir : draft.data.targetDir,
+            checkout,
             examples,
             context,
           )

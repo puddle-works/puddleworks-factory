@@ -29,6 +29,8 @@ export interface CriterionCheck {
   manual: string;
   /** Who checked it by hand, as the acceptance map says. */
   checkedBy?: string;
+  /** Its manual check can only run on the published version, and hasn't yet. */
+  afterPublish?: boolean;
   ok: boolean;
 }
 
@@ -54,6 +56,12 @@ export interface Readiness {
   /** The review round recorded for this content, or null when there is none. */
   round: ReviewRound | null;
   criteria: CriterionCheck[];
+  /**
+   * Criteria whose manual check runs on the published version (`"after":
+   * "publish"` with no `passed` yet). Not blockers: the build result waits for
+   * them instead.
+   */
+  afterPublish: string[];
   blockers: string[];
   /** How the recipe went, or why there is none; null when no phrase was agreed. */
   recipe: string | null;
@@ -191,6 +199,21 @@ const record = (v: unknown): Record<string, unknown> | null =>
     ? v as Record<string, unknown>
     : null;
 const str = (v: unknown): string => (typeof v === "string" ? v : "");
+
+/**
+ * The criteria in an acceptance map whose manual check runs after publishing
+ * and has not passed yet. The build result of a published version waits for
+ * them.
+ */
+export function afterPublishPending(acceptance: string): string[] {
+  const list = record(parseJson(acceptance))?.criteria;
+  if (!Array.isArray(list)) return [];
+  return list.flatMap((entry) => {
+    const e = record(entry);
+    const by = record(e?.manual);
+    return by?.after === "publish" && by.passed !== true ? [str(e?.id)] : [];
+  });
+}
 
 function parseJson(text: string): unknown {
   try {
@@ -373,7 +396,17 @@ function checkCriteria(
     const by = record(e?.manual);
     const manual = (by ? str(by.check) : str(e?.manual)).trim();
     const checkedBy = by ? str(by.by).trim() : "";
-    let ok = true;
+    const after = by?.after;
+    const later = !!by && after === "publish" && by.passed === undefined;
+    let ok = !later;
+    if (by && after !== undefined && after !== "publish") {
+      blockers.push(
+        `${id}'s manual check can only be after "publish", not ${
+          JSON.stringify(after)
+        }.`,
+      );
+      ok = false;
+    }
     if (manual && !by) {
       blockers.push(
         `${id}'s manual check doesn't say who did it or how it went: write ` +
@@ -383,7 +416,7 @@ function checkCriteria(
     } else if (by && (!manual || !checkedBy)) {
       blockers.push(`${id}'s manual check needs both check and by.`);
       ok = false;
-    } else if (by && by.passed !== true) {
+    } else if (by && by.passed !== true && !later) {
       blockers.push(`${id}'s manual check did not pass.`);
       ok = false;
     }
@@ -418,6 +451,7 @@ function checkCriteria(
       tests,
       manual,
       ...(checkedBy ? { checkedBy } : {}),
+      ...(later ? { afterPublish: true } : {}),
       ok,
     };
   });
@@ -502,6 +536,16 @@ function summarise(
     }
   }
 
+  if (r.afterPublish.length) {
+    lines.push(
+      clip(
+        `After publishing: ${
+          r.afterPublish.join(", ")
+        }, checked by hand before the build result is written`,
+        160,
+      ),
+    );
+  }
   if (r.recipe) lines.push(clip(`Recipe: ${r.recipe}`, 400));
 
   if (r.blockers.length) {
@@ -638,6 +682,7 @@ export function assessReadiness(facts: ReadinessFacts): Readiness {
     review,
     round: rounds.round ?? null,
     criteria,
+    afterPublish: criteria.filter((c) => c.afterPublish).map((c) => c.id),
     blockers,
     recipe: facts.recipe?.line ?? null,
     ...(facts.recipe?.examples ? { examples: facts.recipe.examples } : {}),
