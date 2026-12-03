@@ -386,6 +386,22 @@ Deno.test("recipe through the model: render records why there is no recipe", asy
   });
 });
 
+Deno.test("readiness through the model: a check the last run listed for after publishing stays listed", async () => {
+  await drafted(spec(), async (dir, ctx) => {
+    await finish(dir);
+    const first = await readinessOf(dir, ctx);
+    ctx.store.set("readiness-my-app", { ...first, afterPublish: ["AC9"] });
+    assertEquals((await readinessOf(dir, ctx)).afterPublish, ["AC9"]);
+    // A list from another version is for that version.
+    ctx.store.set("readiness-my-app", {
+      ...first,
+      version: "2020.01.01.1",
+      afterPublish: ["AC9"],
+    });
+    assertEquals((await readinessOf(dir, ctx)).afterPublish, []);
+  });
+});
+
 Deno.test("recipe through the model: readiness checks it and the build result reports it", async () => {
   const calls: string[][] = [];
   await drafted(spec(), async (dir, ctx) => {

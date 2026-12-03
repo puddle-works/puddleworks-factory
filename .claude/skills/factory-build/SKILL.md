@@ -877,7 +877,12 @@ Read nothing else outside W except SP/review.json.
    W/README.md says) and record it in "manual" as {"check": what you ran and
    saw, "by": "independent reviewer", "passed": true or false} (a role or a
    name in "by", never an email); otherwise leave
-   "manual" out. Write W/spec/acceptance.json, one entry per criterion:
+   "manual" out. A check that can only run on the published version (the
+   desk pulling the release, say) is {"check": what to run, "by": who will,
+   "after": "publish"}, with no "passed": readiness lists it without blocking,
+   and the build result waits for it. Write a path under your home with ~, as
+   the visibility check reads this file. Write W/spec/acceptance.json, one
+   entry per criterion:
    {"criteria": [{"id": "AC1", "tests": ["exact Deno.test name"]}]}
    Skip this step if there is no outcome spec. In round 2, keep the earlier
    map and change only what the diff touches.
@@ -1102,6 +1107,28 @@ expecting 200 for public and 404 for private. On `failed`, read its record
 (`swamp data query 'behavior("puddleworks-factory") && name == "publication-NAME"'
 --select content --json`) and tell the user each problem. A package that is
 public without a public decision is one of them: stop, and tell them.
+
+When readiness listed criteria under `After publishing:`, the result refuses
+until they have run, naming them: the package is published, and nothing is
+recorded yet. `jq -r .status` shows only `failed`; to see the names, run the
+`swamp workflow run` command again ending
+`| jq -r '.status + " " + ([.jobs[].steps[] | select(.status=="failed") | .error] | join(" | "))'`.
+Run each check on the published version as its `check` says. Then have a fresh
+agent that didn't build it (with `REVIEWERS` at `herdr`, a fresh Herdr
+reviewer, as in step 10) read what you ran and saw, and give each criterion's
+entry with `"passed": true` or `false`, a `check` saying what was run and seen,
+a `by` and `"version"` the version published, keeping `"after": "publish"`;
+tell it to write a path under your home with ~, as in step 10. Write its
+entries into `W/spec/acceptance.json` exactly as given, and don't commit them
+yet. On all passed, run only the `swamp workflow run` command again, with
+`buildRef` the published commit: the result checks every criterion readiness
+listed for that version, so an entry that is gone, says `false`, lacks `check`
+or `by`, or names another version still refuses. Once it is written, commit
+spec/acceptance.json on draft/NAME and push it to the PR; `spec/` doesn't ship,
+so the published package is unchanged. A pass counts only for the version it
+names, so the next version's readiness lists the check again. On a fail, record nothing and tell the
+user: what was published doesn't meet that criterion, and fixing it is a new
+version.
 
 `make publish` never passes `--yes`; the clean dry run is its gate. If it stops,
 nothing is recorded: read what it lists, fix it, and repeat from step 10 (the

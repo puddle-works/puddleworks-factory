@@ -161,8 +161,12 @@ export const ReadinessSchema = z.object({
     manual: z.string(),
     /** Who checked it by hand. */
     checkedBy: z.string().optional(),
+    /** Its manual check runs on the published version, and hasn't yet. */
+    afterPublish: z.boolean().optional(),
     ok: z.boolean(),
   })),
+  /** Criteria checked by hand after publishing; absent before this was added. */
+  afterPublish: z.array(z.string()).optional(),
   blockers: z.array(z.string()),
   /** The review round for this content, when one is recorded. */
   round: ReviewRoundSchema.nullable().optional(),

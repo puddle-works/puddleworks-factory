@@ -313,8 +313,18 @@ check it in `spec/acceptance.json`
 (`{"criteria": [{"id": "AC1", "tests": ["a Deno.test name"]}]}`; when no test
 can check one, give it
 `"manual": {"check": "what was run and seen", "by": "who", "passed": true}`
-instead). Then check nothing is left. `review` is the report's path, from the
-dry run:
+instead). A manual check that can only run on the published version says
+`"after": "publish"` and has no `passed` yet: readiness lists it under
+`afterPublish` rather than blocking, and `result` with `publishedVersion`
+refuses until the map says it passed on that version: each one readiness listed
+for that version, and each one the map marks, needs `"passed": true` with its
+`check`, its `by` and `"version"` the version published. A criterion readiness
+listed stays listed by the next readiness check of the same version until it
+passes, even if the map no longer marks it, and the result refuses it when the
+map is missing. The result relies on readiness having checked the version
+published, as step 12 of the skill does; with no readiness of that version, it
+checks only the criteria the map marks. Then check nothing is left. `review` is
+the report's path, from the dry run:
 
 ```bash
 swamp workflow run @puddleworks/puddleworks-factory-readiness \
