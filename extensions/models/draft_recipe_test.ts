@@ -77,6 +77,12 @@ function render(input: Record<string, unknown>) {
 const fileOf = (files: ReturnType<typeof render>, path: string) =>
   files.find((f) => f.path === path)?.content;
 const RECIPE_FILE = "workflows/workflow-my-app-recipe.yaml";
+/** A call readiness makes to load the type for the app definition check. */
+const typeCheck = (c: string[]) =>
+  c.join(" ") === "repo init" ||
+  ["extension source add", "behavior type describe"].includes(
+    c.slice(0, 3).join(" "),
+  );
 
 Deno.test("recipe draft: a spec that fits gets a recipe workflow the engine accepts", () => {
   const files = render(spec());
@@ -592,7 +598,8 @@ Deno.test("recipe through the model: no recipe leaves examples out, and says why
     );
     assertEquals("examples" in ctx.store.get("build-result-my-app")!, false);
   }, calls);
-  assertEquals(calls, []);
+  // Only the app definition's type check, never the recipe engine.
+  assertEquals(calls.filter((c) => !typeCheck(c)), []);
 });
 
 Deno.test("recipe through the model: a required number with no piece blocks, it isn't free text", async () => {
@@ -684,5 +691,6 @@ Deno.test("recipe through the model: a spec without a recipe never starts swamp"
     assertEquals(readiness.recipe, null);
     assertEquals(readiness.summary.includes("Recipe"), false);
   }, calls);
-  assertEquals(calls, []);
+  // Only the app definition's type check, never the recipe engine.
+  assertEquals(calls.filter((c) => !typeCheck(c)), []);
 });

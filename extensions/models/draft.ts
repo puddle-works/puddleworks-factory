@@ -83,9 +83,9 @@ import { git, type GitRun, realGit } from "../lib/git.ts";
 import {
   APP_DEFINITION_V1,
   type AppDefinition,
-  definitionTypeProblems,
   parseAppDefinition,
 } from "../contracts/app_definition_v1.ts";
+import { appDefinitionBlockers } from "../lib/app_definition_check.ts";
 import { checkOutputPath, checkTarget } from "../lib/target.ts";
 import { qualityOf, realTests, type TestRunner } from "../lib/evidence.ts";
 import {
@@ -3359,6 +3359,7 @@ export const model = {
           swamp,
           { dir: root },
         );
+        const appDefinition = await appDefinitionBlockers(root, files, swamp);
         const recorded = await reviewRounds(context, args.name);
         const rounds = buildRounds(
           recorded?.rounds ?? [],
@@ -3371,6 +3372,7 @@ export const model = {
           review: reviewText === null
             ? null
             : { path: reviewFile, text: reviewText },
+          appDefinition,
           visibility,
           quality,
           tests,
