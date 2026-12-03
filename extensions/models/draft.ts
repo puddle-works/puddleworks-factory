@@ -80,6 +80,12 @@ import {
   type ReviewRound,
 } from "../lib/rounds.ts";
 import { git, type GitRun, realGit } from "../lib/git.ts";
+import {
+  APP_DEFINITION_V1,
+  type AppDefinition,
+  definitionTypeProblems,
+  parseAppDefinition,
+} from "../contracts/app_definition_v1.ts";
 import { checkOutputPath, checkTarget } from "../lib/target.ts";
 import { qualityOf, realTests, type TestRunner } from "../lib/evidence.ts";
 import {
@@ -720,6 +726,29 @@ jobs:
 `;
 }
 
+/** Where an app's definition sits in its repo and its package. */
+export const appDefinitionFile = (app: string) => `${app}.app-definition.json`;
+
+/**
+ * The app definition a desk reads to set the app up (ADR-004): every setting
+ * the spec gives, which become the type's global arguments, with the package
+ * and its entry workflow.
+ */
+function renderAppDefinition(input: AppSpec, n: Names): string {
+  const definition: AppDefinition = {
+    apiVersion: APP_DEFINITION_V1,
+    kind: "AppDefinition",
+    extension: n.modelType,
+    workflow: n.entryPointRef,
+    settings: (input.specification.settings ?? []).map((s) => ({
+      name: s.name,
+      description: s.description,
+      sensitive: s.sensitive,
+    })),
+  };
+  return JSON.stringify(definition, null, 2) + "\n";
+}
+
 function renderManifest(
   input: AppSpec,
   n: Names,
@@ -736,6 +765,7 @@ visibility: ${opts.visibility ?? "private"}
 ${recipe ? `labels:\n  - ${RECIPE_LABEL}\n` : ""}additionalFiles:
   - README.md
   - LICENSE
+  - ${appDefinitionFile(n.app)}
 models:
   - ${n.fileBase}.ts
 workflows:
@@ -1143,6 +1173,10 @@ export function renderDraft(
       content: renderManifest(input, n, opts, recipeFits),
     },
     { path: "README.md", content: renderReadme(input, n) },
+    {
+      path: appDefinitionFile(n.app),
+      content: renderAppDefinition(input, n),
+    },
     {
       path: "LICENSE",
       content: renderLicense(opts.repository, opts.now),
