@@ -2226,8 +2226,10 @@ export const model = {
         "when it can only run on the published version. With no passed yet, " +
         "readiness lists it in afterPublish and the summary instead of " +
         "blocking, and result with publishedVersion refuses until the map " +
-        "says each one readiness listed passed, with its check and by. Any " +
-        "other after value blocks. No data migration required.",
+        "says each one readiness listed passed on that version, with its " +
+        "check, by and version. Readiness keeps listing one until it passes " +
+        "on the version it checks. Any other after value blocks. No data " +
+        "migration required.",
       upgradeAttributes: (old: Record<string, unknown>) => old,
     },
   ],
@@ -2669,9 +2671,13 @@ export const model = {
         if (args.publishedVersion) {
           const map = await Deno.readTextFile(`${checkout}/${ACCEPTANCE_PATH}`)
             .catch(() => null);
+          // What readiness listed for this version, from before a render too.
           const pending = afterPublishPending(
             map,
-            checkedNow ? readiness.data!.afterPublish ?? [] : [],
+            readiness.data?.version === args.publishedVersion
+              ? readiness.data.afterPublish ?? []
+              : [],
+            args.publishedVersion,
           );
           if (pending.length) {
             throw new Error(
@@ -2680,9 +2686,10 @@ export const model = {
               } checked by hand after publishing, and ${checkout}/${ACCEPTANCE_PATH} ` +
                 `${
                   map === null ? "can't be read" : "doesn't say it passed yet"
-                }. Run the check on the published version, have it recorded ` +
-                `there with "passed": true and what was checked ("check") by ` +
-                `whom ("by"), then run this again.`,
+                } for this version. Run the check on the published version, ` +
+                `have it recorded there with "passed": true, what was checked ` +
+                `("check") by whom ("by") and "version": ` +
+                `"${args.publishedVersion}", then run this again.`,
             );
           }
         }
@@ -3367,6 +3374,11 @@ export const model = {
           swamp,
           { dir: root },
         );
+        const earlier = ReadinessSchema.safeParse(
+          await context.readResource?.(
+            `${RESOURCE_PREFIX.readiness}${args.name}`,
+          ),
+        );
         const recorded = await reviewRounds(context, args.name);
         const rounds = buildRounds(
           recorded?.rounds ?? [],
@@ -3384,6 +3396,14 @@ export const model = {
           tests,
           pullRequest: args.pullRequest,
           commit: args.commit,
+          ...(earlier.success
+            ? {
+              earlier: {
+                version: earlier.data.version,
+                afterPublish: earlier.data.afterPublish ?? [],
+              },
+            }
+            : {}),
         });
         context.logger.info("Readiness for {name}: {ready}", {
           name: args.name,

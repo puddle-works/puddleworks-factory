@@ -108,6 +108,12 @@ export interface ReadinessFacts {
   rounds: ReviewRound[];
   pullRequest?: string;
   commit?: string;
+  /**
+   * The last readiness check's version and the criteria it listed to check
+   * after publishing. Those still not passed on this version stay listed,
+   * even when the map no longer marks them.
+   */
+  earlier?: { version: string | null; afterPublish: string[] };
 }
 
 /**
@@ -203,14 +209,16 @@ const str = (v: unknown): string => (typeof v === "string" ? v : "");
 /**
  * The criteria whose manual check runs after publishing and has not passed
  * yet: each one readiness `listed`, and each one the map marks `"after":
- * "publish"`. One passes only with `"passed": true` and a `check` and `by`
- * saying what was checked and by whom. A map that is missing (`null`) or
- * can't be read leaves every listed one pending. The build result of a
- * published version waits for them.
+ * "publish"`. One passes only when every entry for it says `"passed": true`,
+ * with a `check` and `by` saying what was checked and by whom and, when
+ * `version` is given, `"version"` that version. A map that is missing
+ * (`null`) or can't be read leaves every listed one pending. The build result
+ * of a published version waits for them.
  */
 export function afterPublishPending(
   acceptance: string | null,
   listed: readonly string[] = [],
+  version?: string,
 ): string[] {
   const list = acceptance === null
     ? null
@@ -220,10 +228,14 @@ export function afterPublishPending(
   for (const e of entries) {
     if (record(e?.manual)?.after === "publish") ids.add(str(e?.id));
   }
+  const passed = (e: Record<string, unknown> | null) => {
+    const by = record(e?.manual);
+    return !!by && by.passed === true && !!str(by.check).trim() &&
+      !!str(by.by).trim() && (version === undefined || by.version === version);
+  };
   return [...ids].filter((id) => {
-    const by = record(entries.find((e) => str(e?.id) === id)?.manual);
-    return !(by && by.passed === true && str(by.check).trim() &&
-      str(by.by).trim());
+    const mine = entries.filter((e) => str(e?.id) === id);
+    return mine.length === 0 || !mine.every(passed);
   });
 }
 
@@ -359,6 +371,7 @@ function checkCriteria(
   files: ReadinessFacts["files"],
   run: Map<string, boolean> | null,
   blockers: string[],
+  version: string | null,
 ): { criteria: CriterionCheck[]; outcomePath: string | null } {
   const outcome = latestOutcome(files);
   if (!outcome) return { criteria: [], outcomePath: null };
@@ -409,7 +422,10 @@ function checkCriteria(
     const manual = (by ? str(by.check) : str(e?.manual)).trim();
     const checkedBy = by ? str(by.by).trim() : "";
     const after = by?.after;
-    const later = !!by && after === "publish" && by.passed === undefined;
+    // A check after publishing waits until it has passed on this version: a
+    // pass on an earlier one is for that one. A failure still blocks.
+    const later = !!by && after === "publish" && by.passed !== false &&
+      !(by.passed === true && by.version === version);
     let ok = !later;
     if (by && after !== undefined && after !== "publish") {
       blockers.push(
@@ -523,8 +539,11 @@ function summarise(
     );
   } else {
     const ok = r.criteria.filter((c) => c.ok).length;
+    const later = r.criteria.filter((c) => c.afterPublish).length;
     lines.push(
-      `${ok} of ${r.criteria.length} acceptance criteria checked (${outcomePath})`,
+      `${ok} of ${r.criteria.length} acceptance criteria checked${
+        later ? `, ${later} to check after publishing` : ""
+      } (${outcomePath})`,
     );
     const shown = r.criteria.slice(0, 7);
     for (const c of shown) {
@@ -538,7 +557,9 @@ function summarise(
       ].filter(Boolean).join("; ") || "not checked";
       lines.push(
         clip(
-          `  ${c.ok ? "ok" : "--"} ${c.id} ${clip(c.text, 50)}: ${how}`,
+          `  ${c.ok ? "ok" : c.afterPublish ? "later" : "--"} ${c.id} ${
+            clip(c.text, 50)
+          }: ${how}`,
           100,
         ),
       );
@@ -641,7 +662,12 @@ export function assessReadiness(facts: ReadinessFacts): Readiness {
   // limit unseen, and nothing that ships changes after the last one.
   const rounds = roundCheck(facts.rounds, version, hash);
   if (rounds.blocker) blockers.push(rounds.blocker);
-  const { criteria, outcomePath } = checkCriteria(facts.files, run, blockers);
+  const { criteria, outcomePath } = checkCriteria(
+    facts.files,
+    run,
+    blockers,
+    version,
+  );
 
   const given = manifest?.visibility;
   const checked = facts.visibility === "outdated" ? null : facts.visibility;
@@ -694,7 +720,18 @@ export function assessReadiness(facts: ReadinessFacts): Readiness {
     review,
     round: rounds.round ?? null,
     criteria,
-    afterPublish: criteria.filter((c) => c.afterPublish).map((c) => c.id),
+    afterPublish: [
+      ...new Set([
+        ...criteria.filter((c) => c.afterPublish).map((c) => c.id),
+        ...(version && facts.earlier?.version === version
+          ? afterPublishPending(
+            facts.files.find((f) => f.path === ACCEPTANCE_PATH)?.text ?? null,
+            facts.earlier.afterPublish,
+            version,
+          ).filter((id) => facts.earlier!.afterPublish.includes(id))
+          : []),
+      ]),
+    ],
     blockers,
     recipe: facts.recipe?.line ?? null,
     ...(facts.recipe?.examples ? { examples: facts.recipe.examples } : {}),

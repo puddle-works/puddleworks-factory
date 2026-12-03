@@ -848,4 +848,15 @@ Deno.test("package: the docs say how a check after publishing is mapped and run"
   );
   // What the result checks: the ids readiness listed, with check and by.
   assertEquals(readme.includes("each one readiness listed"), true, "README");
+  // A pass is for one version.
+  assertEquals(
+    publish.includes('`"version"` the version published'),
+    true,
+    "step 12",
+  );
+  assertEquals(
+    readme.includes('`"version"` the version published'),
+    true,
+    "README",
+  );
 });

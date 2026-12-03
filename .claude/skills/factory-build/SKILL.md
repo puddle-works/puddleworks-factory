@@ -1092,15 +1092,17 @@ recorded yet. `jq -r .status` shows only `failed`; to see the names, run the
 Run each check on the published version as its `check` says. Then have a fresh
 agent that didn't build it (with `REVIEWERS` at `herdr`, a fresh Herdr
 reviewer, as in step 10) read what you ran and saw, and give each criterion's
-entry with `"passed": true` or `false`, a `check` saying what was run and seen
-and a `by`, keeping `"after": "publish"`; tell it to write a path under your
-home with ~, as in step 10. Write its entries into `W/spec/acceptance.json`
-exactly as given, and don't commit them yet. On all passed, run only the
-`swamp workflow run` command again, with `buildRef` the published commit: the
-result checks every criterion readiness listed, so an entry that is gone, says
-`false` or lacks `check` or `by` still refuses. Once it is written, commit
+entry with `"passed": true` or `false`, a `check` saying what was run and seen,
+a `by` and `"version"` the version published, keeping `"after": "publish"`;
+tell it to write a path under your home with ~, as in step 10. Write its
+entries into `W/spec/acceptance.json` exactly as given, and don't commit them
+yet. On all passed, run only the `swamp workflow run` command again, with
+`buildRef` the published commit: the result checks every criterion readiness
+listed for that version, so an entry that is gone, says `false`, lacks `check`
+or `by`, or names another version still refuses. Once it is written, commit
 spec/acceptance.json on draft/NAME and push it to the PR; `spec/` doesn't ship,
-so the published package is unchanged. On a fail, record nothing and tell the
+so the published package is unchanged. A pass counts only for the version it
+names, so the next version's readiness lists the check again. On a fail, record nothing and tell the
 user: what was published doesn't meet that criterion, and fixing it is a new
 version.
 

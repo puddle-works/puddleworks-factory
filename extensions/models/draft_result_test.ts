@@ -444,13 +444,14 @@ function readinessListing(
   ctx: ReturnType<typeof makeContext>,
   dir: string,
   afterPublish: string[],
+  { ready = true, version = "2026.10.26.1", minutes = 1 } = {},
 ) {
   ctx.store.set("readiness-obsidian-puddle-scanner", {
     name: "obsidian-puddle-scanner",
     targetDir: dir,
-    ready: true,
+    ready,
     package: "@puddleworks/obsidian-puddle-scanner",
-    version: "2026.10.26.1",
+    version,
     visibility: "public",
     recommendation: "public",
     reviewFile: "",
@@ -461,7 +462,7 @@ function readinessListing(
     summary: "",
     pullRequest: PR,
     commit: null,
-    assessedAt: new Date(Date.now() + 60_000).toISOString(),
+    assessedAt: new Date(Date.now() + minutes * 60_000).toISOString(),
   });
 }
 
@@ -502,8 +503,31 @@ Deno.test("result: a check readiness listed for after publishing can't be droppe
         by: "reviewer",
         after: "publish",
         passed: true,
+        version: "2026.10.26.1",
       }),
     );
+    await model.methods.result.execute(published, ctx);
+    assertEquals(ctx.writes.length, before + 1);
+  });
+});
+
+Deno.test("result: what readiness listed for the published version holds, from before a render too", async () => {
+  await withDraft(async (dir, ctx) => {
+    const published = resultArgs({
+      publishedVersion: "2026.10.26.1",
+      publishedVisibility: "public",
+    });
+    const before = ctx.writes.length;
+    // Readiness of this version from before the latest render, no map.
+    readinessListing(ctx, dir, ["AC9"], { minutes: -60 });
+    const err = await assertRejects(
+      () => model.methods.result.execute(published, ctx),
+      Error,
+    );
+    assertStringIncludes(err.message, "AC9");
+    assertEquals(ctx.writes.length, before);
+    // Another version's list is for that version.
+    readinessListing(ctx, dir, ["AC9"], { version: "2026.10.25.1" });
     await model.methods.result.execute(published, ctx);
     assertEquals(ctx.writes.length, before + 1);
   });
@@ -522,13 +546,16 @@ Deno.test("result: a published version waits for the checks to run after publish
               check: "Pull the release on the desk",
               by: "lead",
               after: "publish",
-              ...(passed === undefined ? {} : { passed }),
+              ...(passed === undefined
+                ? {}
+                : { passed, version: "2026.10.26.1" }),
             },
           }],
         }),
       );
     await Deno.mkdir(`${dir}/spec`, { recursive: true });
     await map();
+    readinessListing(ctx, dir, []);
     const published = resultArgs({
       publishedVersion: "2026.10.26.1",
       publishedVisibility: "public",
