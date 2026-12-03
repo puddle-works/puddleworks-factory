@@ -1682,6 +1682,41 @@ async function publishedRecipe(
 }
 
 /**
+ * The app definition the package ships, for its build result: its file name
+ * and text, from the checkout in `root`. Left out, with a warning, when it
+ * isn't there or isn't a valid one.
+ */
+async function shippedDefinition(
+  draft: DraftRecord,
+  root: string,
+  context: MethodContext,
+): Promise<{ file: string; text: string } | undefined> {
+  const file = appDefinitionFile(draft.name);
+  const leftOut = (why: string) => {
+    context.logger.warning(
+      "The build result leaves out the app definition: {why}",
+      { why },
+    );
+    return undefined;
+  };
+  let text: string;
+  try {
+    text = await Deno.readTextFile(`${root}/${file}`);
+  } catch {
+    return leftOut(`${file} could not be read in ${root}`);
+  }
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    return leftOut(`${file} is not JSON`);
+  }
+  const parsed = parseAppDefinition(value);
+  if (!parsed.ok) return leftOut(`${file}: ${parsed.problems.join("; ")}`);
+  return { file, text };
+}
+
+/**
  * A resource as `safeData` gives it, or an error when that does not match
  * the resource's schema. A method that also writes a file checks first, so
  * it writes neither.
@@ -2690,6 +2725,11 @@ export const model = {
             context,
           )
           : undefined;
+        const definition = await shippedDefinition(
+          draft.data,
+          checkedNow ? readiness.data!.targetDir : draft.data.targetDir,
+          context,
+        );
         const candidate: BuildResultV2 = {
           apiVersion: BUILD_RESULT_V2,
           kind: "BuildResult",
@@ -2718,6 +2758,7 @@ export const model = {
             }
             : {}),
           ...(recipe ? { recipe } : {}),
+          ...(definition ? { appDefinition: definition.file } : {}),
           builtAt: new Date().toISOString(),
         };
         const parsed = parseBuildResultV2(candidate);
@@ -2733,6 +2774,12 @@ export const model = {
         const result = checkedResource("buildResult", parsed.result);
         if (args.out) {
           await writeFileIn(args.out, JSON.stringify(result, null, 2) + "\n");
+          if (definition) {
+            await writeFileIn(
+              `${args.out.replace(/[^/]*$/, "")}${definition.file}`,
+              definition.text,
+            );
+          }
           context.logger.info("Wrote the build result for {name} to {out}", {
             name: args.name,
             out: args.out,

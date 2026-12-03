@@ -84,3 +84,27 @@ Deno.test("build-result v2: the contract doc names the recipe and who tests thro
   }
   assertStringIncludes(doc, "outcome owner");
 });
+
+// ADR-004: a build result names the app definition that ships with the package.
+Deno.test("build-result v2: an optional appDefinition names the definition's file", () => {
+  assertEquals(
+    parseBuildResultV2({
+      ...EXAMPLE,
+      appDefinition: "my-app.app-definition.json",
+    }).ok,
+    true,
+  );
+  for (
+    const file of [
+      "../secret.json",
+      "my-app.json",
+      "/tmp/my-app.app-definition.json",
+    ]
+  ) {
+    const result = parseBuildResultV2({ ...EXAMPLE, appDefinition: file });
+    assertEquals(result.ok, false, file);
+    if (!result.ok) {
+      assertStringIncludes(result.problems.join(" "), "appDefinition");
+    }
+  }
+});
