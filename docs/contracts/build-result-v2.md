@@ -37,6 +37,14 @@ must hold every phrase of the agreed recipe (it may hold more), and
 refused, so a recipe with nothing to say when it finds nothing can't be
 reported, and the agreed spec must say what that answer is.
 
+## `appDefinition`
+
+Optional: the file name of the app's [app definition](app-definition.md),
+`NAME.app-definition.json`. It ships in the package, and Factory writes a copy
+beside the build result file. Left out, with a warning in the log, when the
+checkout has none or it isn't valid. A reader that doesn't know the field
+ignores it.
+
 ## Moving from v1
 
 Writers emit v2 once every reader accepts it, and readers accept v1 and v2 until

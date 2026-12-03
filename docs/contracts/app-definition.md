@@ -20,6 +20,14 @@ Factory keeps its own copy and shares no code with Distribution
 example file, so if Distribution changes the example, copy it here again and the
 tests show whether Factory's copy still reads it.
 
+## How Factory writes one
+
+`render` writes `NAME.app-definition.json` at the app repo's root for every
+build, from the spec's `settings`, with `extension` the package and `workflow`
+its entry workflow, and lists it in the manifest's `additionalFiles`, so it
+ships in the package. `readiness` blocks publishing when it doesn't match the
+type (below), and `result` names it in the build result's `appDefinition`.
+
 ## Shape
 
 | Field                    | Required | Meaning                                                                 |

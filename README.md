@@ -58,11 +58,13 @@ flowchart LR
 3. **Generate and implement**: generate a starter app that passes its own tests,
    then build the behaviour test-first.
 4. **Validate**: format, tests, contracts, guardrails and quality all pass.
-5. **Decide visibility**: Factory recommends public or private; you decide.
+5. **Decide visibility**: Factory recommends public or private, and the outcome
+   owner decides. Every package is still pushed private first.
 6. **Independent review**: a reviewer that didn't build it checks it against the
    spec, and readiness checks that nothing is left.
-7. **PR and publication**: a pull request to the app's repo, then publishing
-   once you confirm the readiness summary.
+7. **PR and publication**: a pull request to the app's repo, then a private push
+   once you confirm the readiness summary, then making it public if that was
+   decided and a person says yes again.
 8. **Record**: a build result says where the build went and what was published.
 
 These are the stages in
@@ -270,11 +272,11 @@ recommends private, and leaves the choice to you. Secret-looking values in test
 code (`*_test.*`, `test_*`, `tests/`, in a source file) are still scanned but
 reported as their own `secrets-in-tests` signal for a person to look at, since
 most are fixtures and real secrets do get pasted into tests. Other files in
-those places, like `tests/.env`, count as config, so they fail `secrets`. Set
-`visibility:` in the manifest and in `.github/workflows/ci.yml` (`render` writes
-one, unless the repo already has its own) before writing the review report: the
-report is bound to the content hash, which the manifest is part of, so it is
-never passed as `--visibility`.
+those places, like `tests/.env`, count as config, so they fail `secrets`. Leave
+`visibility: private` in the manifest and in `.github/workflows/ci.yml` whatever
+is decided: the first push is always private, because a package that starts
+public can never go private, and a later push doesn't change visibility
+([ADR 0004](https://github.com/puddle-works/puddleworks-factory/blob/main/docs/adr/0004-private-first-publish-and-app-definition.md)).
 
 Before publishing, have someone other than the builder review it, in at most two
 rounds. Commit everything first, then start each round with `round`:
@@ -350,6 +352,33 @@ swamp workflow run @puddleworks/puddleworks-factory-result \
   --input buildRef=draft/obsidian-puddle-scanner \
   --input out=$HOME/obsidian-puddle-scanner.build-result.json
 ```
+
+The build result names the app's definition (`appDefinition`), and `result`
+writes a copy of it beside `out`. `render` writes that file,
+`NAME.app-definition.json`, at the root of the app's repo and ships it in the
+package: it lists every setting from the spec, and whether it is secret, so a
+desk that pulls the package knows what to ask for when it sets the app up.
+Readiness blocks publishing when the file is missing, isn't shipped, or
+disagrees with the type's global arguments as swamp loads them.
+
+After the private push, carry out the publication decision. For private, this
+only checks the registry doesn't show it to someone not signed in. For public,
+ask the person again first, since it can't be undone, and pass their name:
+
+```bash
+swamp workflow run @puddleworks/puddleworks-factory-publication \
+  --input name=obsidian-puddle-scanner --input decision=public --input approvedBy="Priya Shah"
+```
+
+It runs `swamp extension visibility <package> --set public --yes`, then asks
+`https://swamp-club.com/api/v1/extensions/<package>` with no login: 200 means
+public, 404 private. A package public without a public decision fails the run.
+Where a package is shared privately, sharing means adding someone to the
+collective, and a copy someone already pulled keeps working after they leave it.
+
+The Stagecraft definition (`docs/stagecraft/factory-build.yaml`) still sets the
+manifest's visibility to the choice and pushes with it. Until it follows the
+private-first step, drive public builds with the skill's own steps.
 
 The last step is to record the file against the request, in the tool the spec
 came from. Factory doesn't call that tool; the builder runs the tool's own
