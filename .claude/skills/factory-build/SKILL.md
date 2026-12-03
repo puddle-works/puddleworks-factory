@@ -65,6 +65,14 @@ stages' order. Revisions stay on `steps`.
 Factory reads only the spec. Whoever wrote the spec (a person, another tool)
 has already agreed it; Factory does not check approvals.
 
+When /factory-build runs as an hc lead (in a Herdr terminal started from a lead
+template), it may hand a separate piece of build work, such as one test file or
+a fixture, to a worker:
+`hc run --bg --name NAME-w1 --cwd W --label role=worker claude-worker "TASK"`,
+one output each, the task naming that output and `$HC_TERMINAL_ID` to report
+to. A worker doesn't push or publish. Check its change in `W` with git before
+you commit it, and end it with `hc kill` and `hc rm` once its part is done.
+
 ## Settings
 
 Read these before step 1, from `factory-build.json` at the root of the swamp
@@ -78,12 +86,13 @@ repo you run from (a key it leaves out keeps its default). An argument to
 | `secrets`    | `SWAMP_API_KEY`, `SWAMP_SIGNIN_TOKEN` | Org Actions secrets granted to a new repo; `[]` grants none |
 | `collective` | `@puddleworks`                  | Collective the apps are published under (`typeScope`)         |
 | `engine`     | `steps`                         | `steps` follows the steps below; `stagecraft` drives a Stagecraft work item (see Driving Stagecraft) |
+| `reviewers`  | `subagent`                      | Who reviews in steps 6 and 10: `subagent` starts an `Agent` subagent; `herdr` starts a fresh read-only Herdr reviewer per round and records its verdict in the agent exchange |
 
 ```bash
 O='{}'   # the arguments given to /factory-build, e.g. O='{"org":"acme"}'
 D='{"org":"puddle-works","template":"puddle-works/puddle-template",
     "secrets":["SWAMP_API_KEY","SWAMP_SIGNIN_TOKEN"],"collective":"@puddleworks",
-    "engine":"steps"}'
+    "engine":"steps","reviewers":"subagent"}'
 F='{}'; if [ -f factory-build.json ]; then F=$(cat factory-build.json); fi
 S=$(jq -es --argjson a "$O" 'select(length == 2) |
     (.[1] | objects) as $o | .[0] * $o * $a |
@@ -92,20 +101,21 @@ S=$(jq -es --argjson a "$O" 'select(length == 2) |
       (.template | ok("^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+$")) and
       (.collective | ok("^@[a-z0-9-]+$")) and
       (.engine | IN("steps", "stagecraft")) and
+      (.reviewers | IN("subagent", "herdr")) and
       (.secrets | type == "array" and all(ok("^[A-Za-z_][A-Za-z0-9_]*$"))))' \
   <(echo "$D") <(printf %s "$F")) || {
   W="the arguments (O=)"; [ -f factory-build.json ] && W="factory-build.json or the arguments (O=)"
-  echo "$W must be one JSON object, with org a GitHub owner, template owner/repo, collective @name, engine steps or stagecraft, and secrets a list of secret names: fix whichever is wrong" >&2; exit 1; }
+  echo "$W must be one JSON object, with org a GitHub owner, template owner/repo, collective @name, engine steps or stagecraft, reviewers subagent or herdr, and secrets a list of secret names: fix whichever is wrong" >&2; exit 1; }
 [ -f factory-build.json ] || echo "no factory-build.json here: using the defaults" >&2
 ORG=$(jq -r .org <<<"$S"); TEMPLATE=$(jq -r .template <<<"$S")
 SECRETS=$(jq -r '.secrets | join(" ")' <<<"$S"); COLLECTIVE=$(jq -r .collective <<<"$S")
-ENGINE=$(jq -r .engine <<<"$S")
+ENGINE=$(jq -r .engine <<<"$S"); REVIEWERS=$(jq -r .reviewers <<<"$S")
 ```
 
 Shell variables don't last between Bash calls, so run this block again, from
 the swamp repo root (not an app worktree, where it falls back to the defaults),
 at the start of every Bash call that uses `$ORG`, `$TEMPLATE`, `$SECRETS`,
-`$COLLECTIVE` or `$ENGINE`, with the user's `/factory-build` arguments in the first
+`$COLLECTIVE`, `$ENGINE` or `$REVIEWERS`, with the user's `/factory-build` arguments in the first
 line every time. If it stops, show the user its message and wait for the file or
 the arguments to be fixed. Don't carry on with the defaults.
 
@@ -580,6 +590,53 @@ renamed, added or removed? Is it a good plan? Start your reply with PASS or
 CONCERNS on a line of its own, then say why in under 200 words.
 ```
 
+With `REVIEWERS` at `herdr`, the reviewer is a fresh read-only Herdr terminal
+instead, one for each plan review. This session must run in a Herdr terminal
+itself: if `$HC_TERMINAL_ID` is empty, stop and tell the user to start
+/factory-build from one, or to set `reviewers` to `subagent`. Write the prompt
+above to `SP/plan-prompt.txt`, followed by these lines, with `C` the commit the
+plan is for (`git -C W rev-parse HEAD`, in full) and `LEAD` the value of
+`$HC_TERMINAL_ID`:
+
+```text
+You are a Herdr reviewer: the candidate is commit C in W. Write no file. Send
+your whole reply to LEAD with hc send, quoting it with a here-document so its
+quotes survive: hc send LEAD "$(cat <<'EOF' ... EOF)".
+```
+
+Then start it, and wait for its reply:
+
+```bash
+hc run --bg --name NAME-plan-r1 --cwd W --label role=reviewer claude-reviewer "$(cat SP/plan-prompt.txt)"
+hc wait --children any
+```
+
+Name the next plan review's reviewer `NAME-plan-r2`, and so on. If `hc run`
+printed `"first_message": {"sent": false`, the reviewer is waiting at a dialog,
+often Claude Code's folder-trust prompt: run `hc read NAME-plan-r1` and tell the
+user what it waits for. Never answer a trust prompt for them. `hc wait` ends on
+the reviewer's message or when it stops; if it only checks in, run it again.
+The message is the reply: write it to `SP/plan-review.txt` as below. Then record
+the verdict in the agent exchange, `$AGENT_EXCHANGE`, else `~/git/agent-exchange`
+(as an hc lead on a brief, use the id and project the brief names in place of
+`factory` and `NAME`). `verdict: PASS` for a reply that starts PASS,
+`verdict: FAIL` for one that starts CONCERNS or FAIL:
+
+```bash
+R=PASS   # or FAIL
+X=${AGENT_EXCHANGE:-$HOME/git/agent-exchange}
+V=$X/workspaces/factory/out/NAME/NAME-plan-r1-verdict.md
+mkdir -p "$(dirname "$V")"
+{ echo "verdict: $R"; echo; echo "commit: C"
+  echo "plan: sha256:$(sha256sum SP/plan.md | cut -d' ' -f1)"; echo; cat SP/plan-review.txt; } > "$V"
+git -C "$X" add "$V" && git -C "$X" commit -q -m "factory: NAME plan verdict 1"
+```
+
+Each verdict is its own new commit, by whatever author the user's instructions
+ask for there. Never amend or rewrite the exchange's history, and put no
+credentials in a record or a prompt. Then end the reviewer: `hc kill
+NAME-plan-r1`, then `hc rm NAME-plan-r1`.
+
 Write its reply to `SP/plan-review.txt` and record it, with `VERDICT` as `pass`
 or `concerns` from the reply's first line:
 
@@ -781,7 +838,9 @@ reviewer with the `Agent` tool, `subagent_type: "general-purpose"`. Never
 `fork`: a fork carries this conversation, which is exactly what the reviewer
 must not see. Fill in `W`, `SPEC` and `SP`, and send this as the prompt. The
 words "adversarial reviewer" in its first line make the repo's hook ask the
-user before the round starts:
+user before the round starts. That hook, builder-workbench's, only sees the
+`Agent` tool: with `REVIEWERS` at `herdr` it doesn't ask, and the round limit
+above is what holds.
 
 ```text
 You are the adversarial reviewer of a swamp extension before it is published.
@@ -823,6 +882,39 @@ Reply in under 300 words: each issue verdict, each scope problem, each
 criterion with no test or manual check, and anything else the builder must fix.
 Say "no findings" if there are none.
 ```
+
+With `REVIEWERS` at `herdr`, start a fresh Herdr reviewer for each round, never
+the last round's, as step 6 does: this session must be in a Herdr terminal
+(`$HC_TERMINAL_ID` set), or stop and say so. Write the prompt above to
+`SP/review-prompt.txt`, followed by these lines, with `C` the commit you just
+committed (`git -C W rev-parse HEAD`, in full) and `LEAD` the value of
+`$HC_TERMINAL_ID`:
+
+```text
+You are a Herdr reviewer: the candidate is commit C in W, and you can't write
+files. In steps 4 and 5, put what you would write in your reply instead: the
+acceptance map and the review report, each as one JSON block after the path it
+goes to. The 300 words don't count those blocks. Start your reply with PASS or
+FAIL on a line of its own: FAIL if there is any issue verdict, scope problem,
+or criterion with no test or manual check. Send all of it to LEAD with hc send,
+quoting it with a here-document: hc send LEAD "$(cat <<'EOF' ... EOF)".
+```
+
+```bash
+hc run --bg --name NAME-r1 --cwd W --label role=reviewer claude-reviewer "$(cat SP/review-prompt.txt)"
+hc wait --children any
+```
+
+Name round 2's reviewer `NAME-r2`. If `hc run` printed
+`"first_message": {"sent": false`, run `hc read NAME-r1` and tell the user what
+it waits for, as step 6 says. From the reply, write the acceptance map to
+`W/spec/acceptance.json` and the report to `W/` followed by its `.file`, exactly
+as given. Then record the verdict in the exchange (`$AGENT_EXCHANGE`, else
+`~/git/agent-exchange`) as step 6 does, as
+`workspaces/factory/out/NAME/NAME-r1-verdict.md`: `verdict: PASS` or
+`verdict: FAIL` as the reply's first line says, then `commit: C`, then the
+reply without its JSON blocks. End the reviewer with `hc kill NAME-r1`, then
+`hc rm NAME-r1`.
 
 When it replies, check what it wrote:
 
@@ -1036,6 +1128,12 @@ never inline: `payload=@SP/FILE.json` is the one input where the leading `@` is
 meant, since swamp reads the payload from that file. `dispatch` prints the schema of
 each product the stage records; a payload that breaks it is kept as feedback,
 so fix it and record it again.
+
+With `REVIEWERS` at `herdr`, send the dispatched `plan-review` and `code-review`
+prompts to a fresh Herdr reviewer the same way steps 6 and 10 do: it replies
+with what it would write, and you write the files the prompt names (for
+`code-review`, the review report, `spec/acceptance.json` and the findings file)
+and record its verdict in the exchange.
 
 ### Set up, once per swamp repo
 

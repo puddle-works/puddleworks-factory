@@ -148,6 +148,7 @@ async function readSettings(
   file: string | null,
   args = "{}",
   shell = ["bash"],
+  print = "$ORG|$TEMPLATE|$SECRETS|$COLLECTIVE",
 ) {
   const dir = await Deno.makeTempDir({ prefix: "factory-settings-" });
   try {
@@ -156,7 +157,7 @@ async function readSettings(
     }
     const block = (await settingsBlock()).replace("O='{}'", `O='${args}'`);
     const script = `${block}
-echo "$ORG|$TEMPLATE|$SECRETS|$COLLECTIVE"`;
+echo "${print}"`;
     const out = await new Deno.Command(shell[0], {
       args: [...shell.slice(1), "-c", script],
       cwd: dir,
@@ -353,6 +354,114 @@ for (
     assertEquals(bad.stdout, "", shell[0]);
   });
 }
+
+Deno.test("package: the reviewers setting is subagent by default, or herdr, and nothing else", async () => {
+  const read = (file: string | null, args = "{}") =>
+    readSettings(file, args, ["bash"], "$ENGINE|$REVIEWERS");
+  const none = await read(null);
+  assertEquals(none.code, 0, none.stderr);
+  assertEquals(none.stdout, "steps|subagent");
+  for (const value of ["subagent", "herdr"]) {
+    const got = await read(`{"reviewers":"${value}"}`);
+    assertEquals(got.code, 0, got.stderr);
+    assertEquals(got.stdout, `steps|${value}`);
+  }
+  const arg = await read('{"reviewers":"subagent"}', '{"reviewers":"herdr"}');
+  assertEquals(arg.stdout, "steps|herdr", "the argument wins");
+  for (
+    const bad of [
+      '{"reviewers":"banana"}',
+      '{"reviewers":"Herdr"}',
+      '{"reviewers":["herdr"]}',
+      '{"reviewers":null}',
+    ]
+  ) {
+    const got = await read(bad);
+    assertEquals(got.code === 0, false, `${bad}: ${got.stdout}`);
+    assertEquals(got.stdout, "", bad);
+    assertStringIncludes(got.stderr, "factory-build.json", bad);
+    assertStringIncludes(got.stderr, "reviewers subagent or herdr", bad);
+  }
+  const skill = await Deno.readTextFile(SKILL);
+  const settings = skill.slice(
+    skill.indexOf("\n## Settings"),
+    skill.indexOf("\n## Input"),
+  );
+  assertEquals(
+    /^\| `reviewers` +\| `subagent` +\|.*`herdr`/m.test(settings),
+    true,
+    "a Settings row for reviewers",
+  );
+  assertStringIncludes(settings.replace(/\s+/g, " "), "or `$REVIEWERS`");
+});
+
+/** One of the skill's sections, from its heading to the next ## heading. */
+async function section(heading: string): Promise<string> {
+  const skill = await Deno.readTextFile(SKILL);
+  const at = skill.indexOf(`\n## ${heading}`);
+  assertEquals(at >= 0, true, heading);
+  const end = skill.indexOf("\n## ", at + 1);
+  return skill.slice(at, end < 0 ? undefined : end);
+}
+
+for (
+  const [heading, name] of [
+    ["Step 6:", "NAME-plan-r1"],
+    ["Step 10:", "NAME-r1"],
+  ]
+) {
+  Deno.test(`package: ${heading} keeps the subagent reviewer and adds a herdr one`, async () => {
+    const text = await section(heading);
+    const flat = text.replace(/\s+/g, " ");
+    for (
+      const want of [
+        // subagent, as today
+        'subagent_type: "general-purpose"',
+        // herdr: where, a fresh read-only reviewer, its reply, the verdict
+        "`REVIEWERS` at `herdr`",
+        "AGENT_EXCHANGE",
+        "~/git/agent-exchange",
+        "HC_TERMINAL_ID",
+        `hc run --bg --name ${name} --cwd W --label role=reviewer claude-reviewer`,
+        "hc send",
+        "hc wait --children any",
+        '"first_message": {"sent": false',
+        "hc read",
+        `workspaces/factory/out/NAME/${name}-verdict.md`,
+        "verdict: PASS",
+        "verdict: FAIL",
+        "hc kill",
+        "hc rm",
+      ]
+    ) assertStringIncludes(flat, want, `${heading} ${want}`);
+    assertEquals(/fresh/.test(flat), true, `${heading} a fresh reviewer`);
+  });
+}
+
+Deno.test("package: with herdr, step 10's reviewer replies with the files and the lead writes them", async () => {
+  const flat = (await section("Step 10:")).replace(/\s+/g, " ");
+  for (
+    const want of [
+      "spec/acceptance.json",
+      "in your reply",
+      "only sees the `Agent` tool",
+      "round limit",
+    ]
+  ) assertStringIncludes(flat, want);
+});
+
+Deno.test("package: Driving Stagecraft sends its review prompts to the herdr reviewer too", async () => {
+  const flat = (await section("Driving Stagecraft")).replace(/\s+/g, " ");
+  assertStringIncludes(flat, "`REVIEWERS` at `herdr`");
+  assertStringIncludes(flat, "`plan-review` and `code-review` prompts");
+});
+
+Deno.test("package: as an hc lead, the skill may hand separate work to a claude-worker", async () => {
+  const flat = (await Deno.readTextFile(SKILL)).replace(/\s+/g, " ");
+  assertStringIncludes(flat, "hc run --bg");
+  assertStringIncludes(flat, "--label role=worker claude-worker");
+  assertStringIncludes(flat, "one output each");
+});
 
 Deno.test("package: the skill says its settings don't last between Bash calls", async () => {
   const skill = await Deno.readTextFile(SKILL);

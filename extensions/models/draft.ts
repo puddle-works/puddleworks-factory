@@ -1935,7 +1935,7 @@ async function carriedReview(
  */
 export const model = {
   type: "@puddleworks/puddleworks-factory/draft",
-  version: "2026.11.23.1",
+  version: "2026.12.03.1",
   upgrades: [
     {
       toVersion: "2026.10.16.2",
@@ -2190,6 +2190,28 @@ export const model = {
         "any command in the input was passed on. An app whose " +
         "tests command readiness now refuses must write it as plain deno test " +
         "flags in ci.yml. No data migration required.",
+      upgradeAttributes: (old: Record<string, unknown>) => old,
+    },
+    {
+      toVersion: "2026.12.03.1",
+      description:
+        "render refuses to run without specDigest, the SHA-256 of the spec a " +
+        "person approved, and always compares it; the build workflow requires " +
+        "the input. assess, prefill and revise recompute an outcome spec's " +
+        "specHash from the spec as read and refuse a mismatch. The " +
+        "outcome-spec/v1 copy takes Capture's optional specification.kind, " +
+        "risk, complexity, security, approvers, environment and " +
+        "operationalExpectations; nothing acts on them yet. revise writes its " +
+        "outcome-spec copy as read, with emails blanked, so it keeps fields " +
+        "Factory doesn't know and still matches its specHash. When the draft " +
+        "record names no recipe, result takes the one tagged workflow the " +
+        "manifest lists, and logs why whenever it still leaves the recipe " +
+        "out. The factory-build skill no longer uses Orca, and has a " +
+        "reviewers setting: subagent, the default, or herdr, which starts a " +
+        "fresh read-only Herdr reviewer per round in steps 6 and 10 and " +
+        "records its verdict in the agent exchange. No data migration " +
+        "required. A build workflow run without specDigest now fails: pass " +
+        "the digest, as the skill's step 5 does.",
       upgradeAttributes: (old: Record<string, unknown>) => old,
     },
   ],
