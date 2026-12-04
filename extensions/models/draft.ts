@@ -69,7 +69,7 @@ import {
 import { assessVisibility, type CommitPeople } from "../lib/visibility.ts";
 import { linkProblem, safeData, safeText } from "../lib/redact.ts";
 import {
-  ACCEPTANCE_PATH,
+  acceptancePath,
   afterPublishPending,
   assessReadiness,
   REVIEW_DIMENSIONS,
@@ -2692,7 +2692,7 @@ export const model = {
         // only run on it has passed: each one readiness listed, and each one
         // the map still marks for after publishing.
         if (args.publishedVersion) {
-          const map = await Deno.readTextFile(`${checkout}/${ACCEPTANCE_PATH}`)
+          const map = await Deno.readTextFile(`${checkout}/${acceptancePath()}`)
             .catch(() => null);
           // What readiness listed for this version, from before a render too.
           const pending = afterPublishPending(
@@ -2706,7 +2706,7 @@ export const model = {
             throw new Error(
               `${pending.join(", ")} ${
                 pending.length === 1 ? "is" : "are"
-              } checked by hand after publishing, and ${checkout}/${ACCEPTANCE_PATH} ` +
+              } checked by hand after publishing, and ${checkout}/${acceptancePath()} ` +
                 `${
                   map === null ? "can't be read" : "doesn't say it passed yet"
                 } for this version. Run the check on the published version, ` +

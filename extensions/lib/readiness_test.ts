@@ -832,3 +832,70 @@ Deno.test("afterPublishPending: a pass counts only for the version it names", ()
     ["AC3"],
   );
 });
+
+// A later request's files are in spec/requests/<id>/, the first request's
+// beside them, or in spec/ itself in an app built before requests had folders.
+const REQUEST_DIR = "spec/requests/req-b";
+
+function inFolder(over: Partial<ReadinessFacts> = {}): ReadinessFacts {
+  return facts({
+    files: [
+      ...facts().files,
+      {
+        path: `${REQUEST_DIR}/outcome-spec.v1.json`,
+        text: outcome(1, ["L1"]),
+      },
+      {
+        path: `${REQUEST_DIR}/acceptance.json`,
+        text: JSON.stringify({
+          criteria: [{ id: "L1", tests: ["run: skips done tasks"] }],
+        }),
+      },
+    ],
+    specDir: REQUEST_DIR,
+    ...over,
+  });
+}
+
+Deno.test("readiness: a request's criteria and map are read from its own folder", () => {
+  const r = assessReadiness(inFolder());
+  assertEquals(r.blockers, []);
+  assertEquals(r.criteria.map((c) => [c.id, c.ok]), [["L1", true]]);
+  assertStringIncludes(r.summary, `${REQUEST_DIR}/outcome-spec.v1.json`);
+  // The first request's files, in spec/, are still read for it.
+  assertEquals(assessReadiness(facts()).criteria.map((c) => c.id), [
+    "AC1",
+    "AC2",
+    "AC3",
+  ]);
+});
+
+Deno.test("readiness: a request with no map of its own blocks, whatever another request mapped", () => {
+  const r = assessReadiness(inFolder({
+    files: inFolder().files.filter((f) =>
+      f.path !== `${REQUEST_DIR}/acceptance.json`
+    ),
+  }));
+  assertEquals(r.ready, false);
+  assertStringIncludes(
+    r.blockers.join("\n"),
+    `There is no ${REQUEST_DIR}/acceptance.json`,
+  );
+});
+
+Deno.test("readiness: a check after publishing is read from the request's own map", () => {
+  const later = JSON.stringify({
+    criteria: [{
+      id: "L1",
+      manual: { check: "Run it once published", by: "Mark", after: "publish" },
+    }],
+  });
+  const r = assessReadiness(inFolder({
+    files: inFolder().files.map((f) =>
+      f.path === `${REQUEST_DIR}/acceptance.json` ? { ...f, text: later } : f
+    ),
+    earlier: { version: "2026.10.26.1", afterPublish: ["L1"] },
+  }));
+  assertEquals(r.blockers, []);
+  assertEquals(r.afterPublish, ["L1"]);
+});

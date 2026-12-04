@@ -4,8 +4,8 @@
  *
  * The same files give the same answer every time. It reads the manifest, the
  * review report, the outcome spec's acceptance criteria and the reviewer's map
- * of each criterion to the tests that check it (`spec/acceptance.json`), and
- * the visibility check, whose required checks must pass whatever the
+ * of each criterion to the tests that check it (`acceptance.json` beside the
+ * outcome spec, in the request's folder), and the visibility check, whose required checks must pass whatever the
  * manifest's visibility (#145). Anything left undone is a blocker.
  *
  * @module
@@ -14,9 +14,14 @@ import { parse as parseYaml } from "jsr:@std/yaml@1.0.12";
 import { hideEmails, type Visibility } from "./visibility.ts";
 import type { QualityEvidence, TestRun } from "./evidence.ts";
 import { type ReviewRound, roundCheck } from "./rounds.ts";
+import { FLAT_DIR } from "./requests.ts";
 
-/** Where the reviewer maps each acceptance criterion to its tests. */
-export const ACCEPTANCE_PATH = "spec/acceptance.json";
+/**
+ * Where the reviewer maps each acceptance criterion to its tests: beside the
+ * request's outcome spec, in the folder `specDir` (lib/requests.ts).
+ */
+export const acceptancePath = (specDir: string = FLAT_DIR) =>
+  `${specDir}/acceptance.json`;
 
 /** One acceptance criterion and how it is checked. */
 export interface CriterionCheck {
@@ -79,6 +84,12 @@ export interface Readiness {
 export interface ReadinessFacts {
   /** Text files, with paths relative to the repo root. */
   files: Array<{ path: string; text: string }>;
+  /**
+   * The folder holding the outcome spec and acceptance map of the request
+   * being built (lib/requests.ts `specDirOf`). Left out, it is `spec/`,
+   * where an app built before requests had folders keeps them.
+   */
+  specDir?: string;
   /** The review report from the publish dry run, or null when it could not be read. */
   review: { path: string; text: string } | null;
   /**
@@ -255,8 +266,14 @@ function outcomePhrases(spec: Record<string, unknown>): string[] {
     .filter(Boolean);
 }
 
-/** The outcome spec with the highest specification.version in spec/. */
-export function latestOutcome(files: ReadinessFacts["files"]) {
+/**
+ * The outcome spec with the highest specification.version in `specDir`, the
+ * folder of one request's files.
+ */
+export function latestOutcome(
+  files: ReadinessFacts["files"],
+  specDir: string = FLAT_DIR,
+) {
   let best:
     | {
       path: string;
@@ -266,7 +283,9 @@ export function latestOutcome(files: ReadinessFacts["files"]) {
     }
     | null = null;
   for (const f of files) {
-    if (!/^spec\/outcome-spec\.[^/]*\.json$/.test(f.path)) continue;
+    if (!f.path.startsWith(`${specDir}/`)) continue;
+    const name = f.path.slice(specDir.length + 1);
+    if (!/^outcome-spec\.[^/]*\.json$/.test(name)) continue;
     const spec = record(record(parseJson(f.text))?.specification);
     const version = Number(spec?.version);
     if (!spec || !Number.isFinite(version)) continue;
@@ -372,32 +391,34 @@ function checkCriteria(
   run: Map<string, boolean> | null,
   blockers: string[],
   version: string | null,
+  specDir: string,
 ): { criteria: CriterionCheck[]; outcomePath: string | null } {
-  const outcome = latestOutcome(files);
+  const outcome = latestOutcome(files, specDir);
   if (!outcome) return { criteria: [], outcomePath: null };
+  const mapPath = acceptancePath(specDir);
 
   const known = new Set(
     files.filter((f) => f.path.endsWith("_test.ts")).flatMap((f) =>
       testNames(f.text)
     ),
   );
-  const raw = files.find((f) => f.path === ACCEPTANCE_PATH);
+  const raw = files.find((f) => f.path === mapPath);
   const list = raw ? record(parseJson(raw.text))?.criteria : undefined;
   const mapped = new Map<string, Record<string, unknown>>();
   if (!raw) {
     blockers.push(
-      `There is no ${ACCEPTANCE_PATH}: the reviewer maps each acceptance criterion to its tests there.`,
+      `There is no ${mapPath}: the reviewer maps each acceptance criterion to its tests there.`,
     );
   } else if (!Array.isArray(list)) {
     blockers.push(
-      `${ACCEPTANCE_PATH} must be {"criteria": [{"id", "tests", "manual"}]}.`,
+      `${mapPath} must be {"criteria": [{"id", "tests", "manual"}]}.`,
     );
   } else {
     for (const entry of list) {
       const e = record(entry) ?? {};
       if (mapped.has(str(e.id))) {
         blockers.push(
-          `${ACCEPTANCE_PATH} maps ${str(e.id) || "(no id)"} more than once.`,
+          `${mapPath} maps ${str(e.id) || "(no id)"} more than once.`,
         );
       }
       mapped.set(str(e.id), e);
@@ -408,7 +429,7 @@ function checkCriteria(
   for (const id of mapped.keys()) {
     if (!ids.has(id)) {
       blockers.push(
-        `${ACCEPTANCE_PATH} maps ${
+        `${mapPath} maps ${
           id || "(no id)"
         }, which is not an acceptance criterion in ${outcome.path}.`,
       );
@@ -449,7 +470,7 @@ function checkCriteria(
       ok = false;
     }
     if (raw && Array.isArray(list) && !e) {
-      blockers.push(`${id} is not in ${ACCEPTANCE_PATH}.`);
+      blockers.push(`${id} is not in ${mapPath}.`);
       ok = false;
     } else if (!e) ok = false;
     else if (tests.length === 0 && !manual) {
@@ -662,11 +683,13 @@ export function assessReadiness(facts: ReadinessFacts): Readiness {
   // limit unseen, and nothing that ships changes after the last one.
   const rounds = roundCheck(facts.rounds, version, hash);
   if (rounds.blocker) blockers.push(rounds.blocker);
+  const specDir = facts.specDir ?? FLAT_DIR;
   const { criteria, outcomePath } = checkCriteria(
     facts.files,
     run,
     blockers,
     version,
+    specDir,
   );
 
   const given = manifest?.visibility;
@@ -725,7 +748,8 @@ export function assessReadiness(facts: ReadinessFacts): Readiness {
         ...criteria.filter((c) => c.afterPublish).map((c) => c.id),
         ...(version && facts.earlier?.version === version
           ? afterPublishPending(
-            facts.files.find((f) => f.path === ACCEPTANCE_PATH)?.text ?? null,
+            facts.files.find((f) => f.path === acceptancePath(specDir))?.text ??
+              null,
             facts.earlier.afterPublish,
             version,
           ).filter((id) => facts.earlier!.afterPublish.includes(id))
