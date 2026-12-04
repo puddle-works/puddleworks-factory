@@ -441,6 +441,25 @@ Deno.test("recipe in the repo: a later outcome spec's phrases count too", () => 
   assertEquals(found.phrases, ["show issue 42", "show issue 7?"]);
 });
 
+Deno.test("recipe in the repo: a later request's phrases are its own, from its own folder", () => {
+  const outcome = (phrase: string) =>
+    JSON.stringify({
+      specification: { version: 1, recipe: { examples: [{ phrase }] } },
+    });
+  const found = assessRecipe(
+    repo({
+      "spec/outcome-spec.v1.json": outcome("an old phrase"),
+      "spec/requests/req-b/outcome-spec.v1.json": outcome("start a lead"),
+    }),
+    {
+      entryPointRef: DRAFT.entryPointRef,
+      recipe: { examples: [], pieces: [] },
+      specDir: "spec/requests/req-b",
+    },
+  );
+  assertEquals(found.phrases, ["start a lead"]);
+});
+
 Deno.test("recipe in the repo: blocks what would stop it reaching the app", () => {
   const blocker = (
     what: string,

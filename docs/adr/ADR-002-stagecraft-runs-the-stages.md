@@ -159,6 +159,42 @@ Fixes to the earlier definition:
 limit) and 12 of 12 saved scenarios. Four of the earlier scenarios carry over;
 the others are replaced by ones that walk the example's stages.
 
+## Amendment: a route for changing a built app
+
+A new request may change an app another request built (the `extend` method, and
+the `extend-our-extension` assess verdict). The definition gives that a route of
+its own rather than a second definition:
+
+- `intake` gains the exit `extend` to `target`, on the verdict, the person's
+  `reuse-choice` of `extend` and their `extend-approval`. No app spec is
+  prefilled: the `spec` artifact is the request's outcome spec, under the app's
+  name, so the spec digest that `publish-approval` binds is the request's.
+- `target` gains the exit `existing-extend` to `plan`, for a repo that exists,
+  once `extended` is recorded (the app, the request and its `specDir`, after the
+  extend workflow ran in the checkout). `generate` is never reached on this
+  route: `existing` refuses the choice, and so does `create-repo`, since an app
+  to change must have a repo.
+- `round` records which record the round is in and its `specDir`, and
+  `code-review` and `pr` read the request's outcome spec and acceptance map
+  there, so a later request is reviewed against its own criteria.
+
+The route joins the others at `plan`, so it goes through the private-first
+release and the `publication` stage that
+[ADR 0004](0004-private-first-publish-and-app-definition.md) added.
+
+`validate` under the swamp CLI with `@swamp/stagecraft` 2026.11.11.1: 21 stages
+with ADR 0004's `publication`, the same 1 warning and 15 of 15 saved scenarios
+(`extend-built-app` and `extend-declined` are this route's).
+`.github/scripts/stagecraft-drive.sh` drives a second work item down the route
+with the real `extend` method.
+
+A later version of a package that is already public is pushed public, by the
+amendment to ADR 0004: the visibility stage records `package-visibility`, and
+the release stage has a third exit, `released-public`, that the gates take only
+for such a package. `validate` then gives 21 stages, the same 1 warning and 17
+of 17 saved scenarios (`public-package-later-version` and
+`public-push-needs-a-public-package` are new).
+
 ## Consequences
 
 - Users pull `@swamp/stagecraft` alongside Factory, and the factory-build skill

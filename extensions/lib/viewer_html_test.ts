@@ -328,3 +328,30 @@ Deno.test("appPage: a check to run after publishing shows as waiting, not failed
   assertStringIncludes(criteria, "After publishing");
   assertEquals(criteria.includes("Failed"), false);
 });
+
+Deno.test("viewer html: an app being changed for a later request says which, and when", () => {
+  const html = appPage(
+    app([
+      ...allRecords(NAME),
+      record("requests", `requests-${NAME}`, {
+        name: NAME,
+        first: null,
+        building: "req-b",
+        requests: [{
+          id: "req-b",
+          source: { url: "https://capture.example/requests/b", version: 3 },
+          examples: [],
+          pieces: [],
+          targetDir: `/tmp/${NAME}`,
+          recordedAt: "2026-11-01T09:00:00.000Z",
+        }],
+      }),
+    ]),
+    READ_AT,
+  );
+  assertStringIncludes(html, "Being changed for");
+  assertStringIncludes(html, 'href="https://capture.example/requests/b"');
+  assertStringIncludes(html, "(version 3)");
+  // That request has no checks yet, whatever the first one had.
+  assertStringIncludes(html, "Not started.");
+});

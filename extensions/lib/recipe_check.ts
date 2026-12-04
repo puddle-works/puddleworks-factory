@@ -14,9 +14,9 @@ import { stringify } from "jsr:@std/yaml@1.0.12";
 import {
   ANY_TURN_PROBES,
   assessRecipe,
-  type DraftRecipe,
   onlyReads,
   RECIPE_BUDGET_SECONDS,
+  type RecipeDraft,
 } from "./recipes.ts";
 import { BUILT_IN_RECIPE_IDS } from "./names.ts";
 
@@ -471,7 +471,7 @@ async function checkExamples(
 /** The recipe in the repo, checked against the phrases agreed for the app. */
 export async function recipeReadiness(
   files: Array<{ path: string; text: string }>,
-  draft: { entryPointRef: string; recipe?: DraftRecipe },
+  draft: RecipeDraft,
   run: SwampRun = realSwamp,
   app?: AppUnderCheck,
 ): Promise<RecipeReadiness> {

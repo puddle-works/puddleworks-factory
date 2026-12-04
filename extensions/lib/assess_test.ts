@@ -6,7 +6,7 @@
  *
  * @module
  */
-import { assertEquals } from "jsr:@std/assert@1.0.19";
+import { assertEquals, assertThrows } from "jsr:@std/assert@1.0.19";
 import { assess, type Candidate, ownerOf } from "./assess.ts";
 
 const ALL = {
@@ -114,5 +114,64 @@ Deno.test("assess: a recipe doesn't serve a schedule", () => {
   assertEquals(
     assess([], "scheduled_workflow", [match("one", "github-open-prs")]).verdict,
     "build-functionality",
+  );
+});
+
+Deno.test("assess: with no fit and one of our extensions named, extend it", () => {
+  const a = assess(
+    [candidate("@puddleworks/exchange", { wholeJob: false })],
+    "packaged_script",
+    [{ phrase: "start a lead for 12", recipe: null, extension: null }],
+    undefined,
+    "@puddleworks/exchange",
+  );
+  assertEquals(a.verdict, "extend-our-extension");
+  // The type is the one looked at; the method doesn't exist yet.
+  assertEquals(a.chosen, {
+    extension: "@puddleworks/exchange",
+    type: "@puddleworks/exchange/model",
+    method: null,
+  });
+  assertEquals(a.reason.includes("@puddleworks/exchange"), true);
+  // No candidate of it was looked at, so no type is known either.
+  assertEquals(
+    assess([], "scheduled_workflow", [], undefined, "@mesgme/notes").chosen,
+    { extension: "@mesgme/notes", type: null, method: null },
+  );
+});
+
+Deno.test("assess: without an extension to extend, no fit still means build it", () => {
+  const a = assess(
+    [candidate("@puddleworks/exchange", { wholeJob: false })],
+    "packaged_script",
+  );
+  assertEquals(a.verdict, "build-functionality");
+  assertEquals(a.chosen, null);
+});
+
+Deno.test("assess: an exact fit, or a recipe that already answers, wins over extending", () => {
+  const fit = assess(
+    [candidate("@webframp/github")],
+    "packaged_script",
+    [],
+    undefined,
+    "@puddleworks/exchange",
+  );
+  assertEquals(fit.verdict, "recipe-in-pack");
+  const done = assess(
+    [],
+    "packaged_script",
+    [{ phrase: "open prs", recipe: "github-open-prs", extension: null }],
+    undefined,
+    "@puddleworks/exchange",
+  );
+  assertEquals(done.verdict, "done");
+});
+
+Deno.test("assess: only one of our own extensions can be extended", () => {
+  assertThrows(
+    () => assess([], "packaged_script", [], undefined, "@webframp/github"),
+    Error,
+    "not in one of our collectives",
   );
 });

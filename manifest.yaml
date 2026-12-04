@@ -1,7 +1,7 @@
 manifestVersion: 1
 name: "@puddleworks/puddleworks-factory"
-version: "2026.12.04.1"
-description: "Puddleworks Factory: prefill an app spec from an agreed puddleworks.dev/outcome-spec/v1, build the first draft of a swamp app from a puddleworks.dev/app-spec/v1 spec read from a file, an https URL or inline JSON, recommend whether to publish it publicly or privately, check the independent review before publishing, report where it went, and every recipe it published, as a puddleworks.dev/build-result/v2, and show every app by stage on a read-only page on 127.0.0.1"
+version: "2026.12.04.2"
+description: "Puddleworks Factory: prefill an app spec from an agreed puddleworks.dev/outcome-spec/v1, build the first draft of a swamp app from a puddleworks.dev/app-spec/v1 spec read from a file, an https URL or inline JSON, change an app that is already built for a newer version of its request or for another request, recommend whether to publish it publicly or privately, check the independent review before publishing, report where it went, and every recipe it published, as a puddleworks.dev/build-result/v2, and show every app by stage on a read-only page on 127.0.0.1"
 repository: "https://github.com/puddle-works/puddleworks-factory"
 license: MIT
 labels:
@@ -22,6 +22,7 @@ workflows:
   - workflow-readiness.yaml
   - workflow-round.yaml
   - workflow-revise.yaml
+  - workflow-extend.yaml
   - workflow-plan-review.yaml
   - workflow-publication.yaml
 skills:

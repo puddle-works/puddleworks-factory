@@ -20,7 +20,9 @@ definition:
     gains decision (the person's publication decision), released goes to
     record and needs decision private and visibility private, and a new
     exit, make-public, goes to publication and needs decision public and
-    visibility private. Factory adds intake, record-existing, target,
+    visibility private; a third exit, released-public, goes to record for a
+    later version of a package that was public before this build, pushed
+    public. Factory adds intake, record-existing, target,
     create-repo, generate, visibility, round, pr, pre-publish, publication,
     record and reused. In release the driver publishes the approved
     publish-request head with make publish, always private, and records
@@ -29,6 +31,19 @@ definition:
     private whatever the choice; publication carries out a public decision
     with Factory's publication workflow.
 
+    One case is not private first. The registry refuses a private push of a
+    package that is already public, so a later version of one is pushed
+    public. The visibility stage records what the registry said before the
+    person was asked (package-visibility). Only when that says public do
+    the gates take a manifest that says public and a release pushed public,
+    and then they take nothing else; without it everything is as above.
+
+    A request that changes an app another request built (the assessment's
+    extend-our-extension, with the person's yes) takes intake's extend exit
+    and target's existing-extend exit, which goes to plan once Factory's
+    extend workflow has written the request's spec and change plan into the
+    app's repo. Nothing is generated, and the repo must exist.
+
     Change first: nothing here. The review limit is Factory's: its round
     workflow counts two reviews per build until a publish, and code-review's
     maxCycles mirrors it. A third review needs the person's yes, given both
@@ -36,7 +51,8 @@ definition:
     workflow.
 
     People decide at: reusing what the assessment found (reuse-approval),
-    the spec (spec-approval), creating a repo (repo-creation), the plan
+    changing an app that is already built (extend-approval), the spec
+    (spec-approval), creating a repo (repo-creation), the plan
     (plan-approval), waiving the quality score (quality-waiver), public or
     private (visibility-choice), the reviewed change (release-approval),
     publishing a named head, version and visibility (publish-approval),
@@ -62,22 +78,27 @@ definition:
           assessment record as assessment. For an app spec, record assessment
           with verdict build-functionality. Show the person any other verdict
           and record their answer as reuse-choice; for reuse or done, show the
-          verdict and the method it chose, and ask for reuse-approval. To
-          build, prefill the app spec, agree it with the person, record it as
-          spec with the sha256 digest of the spec file, and ask for
-          spec-approval.
+          verdict and the method it chose, and ask for reuse-approval. For
+          extend (the verdict extend-our-extension: the request changes an
+          app of ours that is already built), show the extension it names,
+          record the request's outcome spec as spec, with the app's name, where
+          the outcome spec is and the sha256 digest of that file, and ask for
+          extend-approval. To build, prefill the app spec, agree it with the
+          person, record it as spec with the sha256 digest of the spec file,
+          and ask for spec-approval.
       evidence:
         - name: reuse-choice
           description: >-
             The person's answer to the assessment: reuse (write the recipe or
-            workflow), done (build nothing) or build-new.
+            workflow), done (build nothing), extend (change the app of ours
+            the assessment names) or build-new.
           recordedBy: person
           schema:
             type: object
             required: [answer]
             additionalProperties: false
             properties:
-              answer: { enum: [reuse, done, build-new] }
+              answer: { enum: [reuse, done, extend, build-new] }
               reason: { type: string, minLength: 1 }
       artifacts:
         - name: assessment
@@ -92,15 +113,20 @@ definition:
                   - recipe-in-pack
                   - workflow-in-our-extension
                   - workflow-app
+                  - extend-our-extension
                   - build-functionality
               reason: { type: string, minLength: 1 }
               chosen:
+                description: >-
+                  The extension the verdict names. For extend-our-extension
+                  the method does not exist yet, so type and method may be
+                  null.
                 type: [object, "null"]
                 required: [extension, type, method]
                 properties:
                   extension: { type: string, minLength: 1 }
-                  type: { type: string, minLength: 1 }
-                  method: { type: string, minLength: 1 }
+                  type: { type: [string, "null"], minLength: 1 }
+                  method: { type: [string, "null"], minLength: 1 }
         - name: spec
           schema:
             type: object
@@ -151,6 +177,26 @@ definition:
                 message: the verdict is not a recipe or workflow for an existing method
             - type: human-approval
               config: { id: reuse-approval }
+        - name: extend
+          to: target
+          description: >-
+            Change an app of ours that is already built, for this request: a
+            branch of the app's repo, with no draft generated. The spec is
+            the request's outcome spec.
+          gates:
+            - type: evidence-recorded
+              config: { name: reuse-choice, requireField: { answer: extend } }
+            - type: cel
+              config:
+                expr: >-
+                  "assessment" in artifacts &&
+                  artifacts["assessment"].payload.verdict ==
+                  "extend-our-extension"
+                message: the verdict is not to extend one of our extensions
+            - type: artifact-exists
+              config: { artifact: spec }
+            - type: human-approval
+              config: { id: extend-approval }
         - name: already-done
           to: record-existing
           description: >-
@@ -209,7 +255,13 @@ definition:
           and whether the repo exists. Do not create a repo here. For a repo
           that does not exist, show the person its name and the visibility it
           is created with (public for a new recipes pack, otherwise private)
-          and ask for repo-creation.
+          and ask for repo-creation. To change an app that is already built
+          (reuse-choice extend), the repo must exist: record target with
+          route extend and a branch of its own for this request, check that
+          branch out as the checkout, run Factory's extend workflow
+          (@puddleworks/puddleworks-factory-extend) with the app's name, the
+          outcome spec recorded as spec and the checkout as targetDir, and
+          record extended. The plan then starts from the change plan it wrote.
       evidence:
         - name: target
           schema:
@@ -225,8 +277,23 @@ definition:
               branch: { type: string, minLength: 1 }
               exists: { type: boolean }
               route:
-                description: build for a new app; reuse for a recipe or workflow.
-                enum: [build, reuse]
+                description: >-
+                  build for a new app; reuse for a recipe or workflow; extend
+                  for a request that changes an app already built.
+                enum: [build, reuse, extend]
+        - name: extended
+          description: >-
+            Factory's extend workflow ran in the target checkout: the app,
+            the request it is now being changed for, and the folder its
+            outcome spec and change plan are in.
+          schema:
+            type: object
+            required: [name, request, specDir]
+            additionalProperties: false
+            properties:
+              name: { type: string, minLength: 1 }
+              request: { type: string, minLength: 1 }
+              specDir: { type: string, pattern: "^spec/requests/[^/]+$" }
       transitions:
         - name: existing
           to: generate
@@ -243,10 +310,12 @@ definition:
                   (evidence["target"].payload.exists &&
                   !(artifacts["assessment"].payload.verdict != "build-functionality"
                   && "reuse-choice" in evidence &&
-                  evidence["reuse-choice"].payload.answer == "reuse"))
+                  evidence["reuse-choice"].payload.answer in ["reuse",
+                  "extend"]))
                 message: >-
-                  the repo does not exist yet (take create-repo), or this is
-                  a recipe or workflow (take existing-reuse)
+                  the repo does not exist yet (take create-repo), this is a
+                  recipe or workflow (take existing-reuse), or it changes an
+                  app already built (take existing-extend)
         - name: existing-reuse
           to: plan
           description: >-
@@ -267,6 +336,40 @@ definition:
                   && "reuse-choice" in evidence &&
                   evidence["reuse-choice"].payload.answer == "reuse")
                 message: this is a new build, or the repo does not exist yet
+        - name: existing-extend
+          to: plan
+          description: >-
+            A request that changes an app already built: Factory's extend
+            workflow has written its spec and change plan into the app's
+            repo, and nothing is generated.
+          gates:
+            - type: evidence-recorded
+              config: {
+                name: target,
+                requireField: { exists: true, route: extend },
+              }
+            - type: cel
+              config:
+                expr: >-
+                  "target" in evidence && "assessment" in artifacts &&
+                  (evidence["target"].payload.exists &&
+                  artifacts["assessment"].payload.verdict ==
+                  "extend-our-extension" && "reuse-choice" in evidence &&
+                  evidence["reuse-choice"].payload.answer == "extend")
+                message: >-
+                  this is not a request that changes an app already built, or
+                  the repo does not exist yet
+            - type: evidence-recorded
+              config: { name: extended }
+            - type: cel
+              config:
+                expr: >-
+                  "extended" in evidence && "spec" in artifacts &&
+                  evidence["extended"].payload.name ==
+                  artifacts["spec"].payload.name
+                message: >-
+                  Factory's extend workflow must have run for the app the spec
+                  names
         - name: create-repo
           to: create-repo
           description: >-
@@ -285,9 +388,11 @@ definition:
                   evidence["reuse-choice"].payload.answer == "reuse") &&
                   !evidence["target"].payload.exists &&
                   !(artifacts["assessment"].payload.verdict in
-                  ["recipe-in-our-extension", "workflow-in-our-extension"]))
+                  ["recipe-in-our-extension", "workflow-in-our-extension"]) &&
+                  !("reuse-choice" in evidence &&
+                  evidence["reuse-choice"].payload.answer == "extend"))
                 message: >-
-                  the repo exists already, or the verdict puts the work in our
+                  the repo exists already, or the work goes in our
                   extension's own repo
             - type: human-approval
               config: { id: repo-creation }
@@ -815,11 +920,19 @@ definition:
         choice (ADR 0004): the first push is always private, and a public
         decision is carried out after the release. A manifest that says
         public, or a public choice that the required checks block, goes back
-        to implement.
+        to implement. A package that was public before this build is the
+        other way round: the registry refuses a private push of it, so the
+        person is told this version is public the moment it is pushed, the
+        choice must be public, and the manifest must say public before the
+        review, since the review is of the content hash and the manifest's
+        visibility is part of it.
       work:
         mode: interactive
         systemPrompt: |
-          Run Factory's visibility workflow on commit {{commit}} and record
+          First record package-visibility: what swamp extension visibility
+          says of the package now (its after), or absent when the registry
+          has no such package. Run Factory's visibility workflow on commit
+          {{commit}} and record
           visibility-recommendation from its record, adding the commit. If
           visibility-choice is already recorded and the recommendation is the
           same as last time, do not ask again. Otherwise show the person the
@@ -828,7 +941,13 @@ definition:
           manifest.yaml and ci.yml whatever they choose. Then record
           manifest-visibility: the visibility manifest.yaml and ci.yml say at
           {{commit}}, and matchesChoice: true only when they say private and a
-          public choice is not blocked by a required check.
+          public choice is not blocked by a required check. When
+          package-visibility says public, it is the other way round: tell the
+          person this version will be public the moment it is pushed and
+          that private is not on offer, set visibility: public in
+          manifest.yaml and ci.yml, and record matchesChoice: true only when
+          they say public, the choice is public and no required check blocks
+          it.
         let:
           commit: artifacts["change-summary"].payload.commit
       artifacts:
@@ -844,6 +963,19 @@ definition:
                 type: array
                 items: { type: string, minLength: 1 }
       evidence:
+        - name: package-visibility
+          description: >-
+            Who could see the package in the registry before this build,
+            read before the person is asked: swamp extension visibility's
+            after, or absent for a package the registry does not have. A
+            package that is already public can't be pushed private.
+          schema:
+            type: object
+            required: [extension, before]
+            additionalProperties: false
+            properties:
+              extension: { type: string, pattern: "^@[a-z0-9-]+/[a-z0-9-]+$" }
+              before: { enum: [public, private, absent] }
         - name: visibility-choice
           recordedBy: person
           schema:
@@ -882,21 +1014,31 @@ definition:
                   artifacts["change-summary"].payload.commit &&
                   evidence["manifest-visibility"].payload.commit ==
                   artifacts["change-summary"].payload.commit &&
-                  evidence["manifest-visibility"].payload.visibility ==
+                  (("package-visibility" in evidence &&
+                  evidence["package-visibility"].payload.before == "public") ?
+                  (evidence["manifest-visibility"].payload.visibility ==
+                  "public" && evidence["visibility-choice"].payload.visibility
+                  == "public" &&
+                  artifacts["visibility-recommendation"].payload.canBePublic) :
+                  (evidence["manifest-visibility"].payload.visibility ==
                   "private" &&
                   (evidence["visibility-choice"].payload.visibility == "private"
-                  || artifacts["visibility-recommendation"].payload.canBePublic))
+                  || artifacts["visibility-recommendation"].payload.canBePublic))))
                 message: >-
                   the recommendation and the manifest must be for the
                   change-summary commit, the manifest must say private whatever
                   the choice (the first push is always private), and public
-                  needs every required check to pass
+                  needs every required check to pass; only for a package that
+                  was public before this build (package-visibility) must the
+                  manifest and the choice both say public
         - name: change
           to: implement
           description: >-
             The manifest says public, or public was chosen while a required
             check blocks it. Implement makes the change, and it is checked
-            again.
+            again. For a package that was public before this build: the
+            manifest does not say public yet, or a required check blocks
+            it.
           gates:
             - type: evidence-recorded
               config:
@@ -909,13 +1051,20 @@ definition:
                 expr: >-
                   "visibility-recommendation" in artifacts &&
                   "manifest-visibility" in evidence && "visibility-choice" in
-                  evidence && (evidence["manifest-visibility"].payload.visibility
+                  evidence && (("package-visibility" in evidence &&
+                  evidence["package-visibility"].payload.before == "public") ?
+                  (evidence["manifest-visibility"].payload.visibility !=
+                  "public" ||
+                  !artifacts["visibility-recommendation"].payload.canBePublic) :
+                  (evidence["manifest-visibility"].payload.visibility
                   != "private" ||
                   (evidence["visibility-choice"].payload.visibility == "public"
-                  && !artifacts["visibility-recommendation"].payload.canBePublic))
+                  && !artifacts["visibility-recommendation"].payload.canBePublic)))
                 message: >-
                   the manifest already says private, and the choice is private
-                  or no required check blocks public
+                  or no required check blocks public; or the package was
+                  public before this build, and the manifest already says
+                  public with no required check blocking it
 
     - id: round
       tracker: { status: in_progress }
@@ -931,11 +1080,12 @@ definition:
         mode: interactive
         systemPrompt: |
           In {{checkout}}, which must be at commit {{commit}} with nothing
-          uncommitted, run make publish VISIBILITY={{visibility}} DRY_RUN=1.
+          uncommitted, run make publish VISIBILITY={{manifestVisibility}} DRY_RUN=1.
           Then run Factory's round workflow and record round from its record's
-          latest round, adding the app name. A third round needs the person's
-          yes: on it, grant a cycle override for code-review and run the round
-          workflow again with grant=true. If the dry run or the round workflow
+          latest round, adding the app name, the record's own name as record,
+          and its specDir and request when it has them. A third round needs
+          the person's yes: on it, grant a cycle override for code-review and
+          run the round workflow again with grant=true. If the dry run or the round workflow
           refuses, record round with outcome refused, the commit and its
           message. Otherwise outcome is review, or skip for a carried or
           committed review. A
@@ -945,7 +1095,9 @@ definition:
         let:
           commit: artifacts["change-summary"].payload.commit
           checkout: evidence["target"].payload.checkout
-          visibility: evidence["visibility-choice"].payload.visibility
+          # What manifest.yaml says, not the person's choice: the publish
+          # script refuses a visibility the manifest doesn't say.
+          manifestVisibility: evidence["manifest-visibility"].payload.visibility
       evidence:
         - name: round
           description: >-
@@ -962,6 +1114,23 @@ definition:
                 enum: [review, skip, refused]
               message: { type: string, minLength: 1 }
               name: { type: string, minLength: 1 }
+              record:
+                description: >-
+                  The review-rounds record's own name: review-rounds-NAME, or
+                  review-rounds-NAME.REQUEST for a later request that changes
+                  the app.
+                type: string
+                minLength: 1
+              request:
+                description: The later request the rounds are of, when there is one.
+                type: string
+                minLength: 1
+              specDir:
+                description: >-
+                  The folder of the request's outcome spec and acceptance
+                  map, in the checkout.
+                type: string
+                pattern: "^spec(/requests/[^/]+)?$"
               kind: { enum: [review, carried, committed, unrecorded] }
               round: { type: integer, minimum: 0 }
               version:
@@ -1086,12 +1255,12 @@ definition:
           the checkout): inputs and settings as the spec names them, nothing on
           its out-of-scope list, and no permissions or secrets the settings do
           not name. Map each acceptance criterion in the highest
-          spec/outcome-spec.v*.json, when there is one, to the tests that
-          really check it, in spec/acceptance.json. Write the swamp review
-          report to {{report}} in the checkout, from the skeleton in Factory's
-          round record
+          {{specDir}}/outcome-spec.v*.json, when there is one, to the tests
+          that really check it, in {{specDir}}/acceptance.json. Write the swamp
+          review report to {{report}} in the checkout, from the skeleton in
+          Factory's round record
           (swamp data query 'behavior("puddleworks-factory") && name ==
-          "review-rounds-{{appName}}"' --select content --json, its
+          "{{roundRecord}}"' --select content --json, its
           .latest.skeleton), with a verdict and a note for every dimension.
           Change no code or spec, and commit nothing.
           The products below may include a quality score and a person's waiver
@@ -1113,7 +1282,13 @@ definition:
           roundNumber: string(int(evidence["round"].payload.round))
           checkout: evidence["target"].payload.checkout
           report: evidence["round"].payload.file
-          appName: evidence["round"].payload.name
+          roundRecord: >-
+            "record" in evidence["round"].payload ?
+            evidence["round"].payload.record : "review-rounds-" +
+            evidence["round"].payload.name
+          specDir: >-
+            "specDir" in evidence["round"].payload ?
+            evidence["round"].payload.specDir : "spec"
           spec: >-
             "spec" in artifacts ? artifacts["spec"].payload.source :
             "no app spec: a recipe or workflow for an existing method"
@@ -1178,8 +1353,8 @@ definition:
         mode: interactive
         systemPrompt: |
           On top of commit {{commit}}, commit the review report and
-          spec/acceptance.json if they are not committed yet, and nothing
-          else. Run make publish VISIBILITY={{visibility}} DRY_RUN=1, push
+          {{specDir}}/acceptance.json if they are not committed yet, and
+          nothing else. Run make publish VISIBILITY={{manifestVisibility}} DRY_RUN=1, push
           {{branch}} and open the PR, or use the one already open. Record
           pull-request with its URL, the reviewed commit {{commit}} and the
           head you pushed. Run Factory's readiness workflow with the PR and the
@@ -1188,8 +1363,13 @@ definition:
           and ask for publish-approval. Never merge the PR.
         let:
           commit: artifacts["change-summary"].payload.commit
-          visibility: evidence["visibility-choice"].payload.visibility
+          # What manifest.yaml says, not the person's choice: the publish
+          # script refuses a visibility the manifest doesn't say.
+          manifestVisibility: evidence["manifest-visibility"].payload.visibility
           branch: evidence["target"].payload.branch
+          specDir: >-
+            "round" in evidence && "specDir" in evidence["round"].payload ?
+            evidence["round"].payload.specDir : "spec"
       artifacts:
         - name: publish-request
           description: >-
@@ -1219,7 +1399,10 @@ definition:
               visibility: { enum: [public, private] }
               pullRequest: { type: string, format: uri }
               specDigest:
-                description: The approved spec's digest; null for a recipe or workflow.
+                description: >-
+                  The approved spec's digest (the request's outcome spec, for
+                  a change to an app already built); null for a recipe or
+                  workflow.
                 type: [string, "null"]
                 pattern: "^[0-9a-f]{64}$"
               ready: { const: true }
@@ -1409,7 +1592,10 @@ definition:
           record the release with its merge commit once it merges. Push
           private, whatever the person decided: never make the package or
           the GitHub repo public here, and never pass --visibility. Record
-          visibility private.
+          visibility private. Only when package-visibility says the package
+          was public before this build does the manifest say public: that
+          push is public, so record visibility public and take
+          released-public.
         let:
           commit: artifacts["change-summary"].payload.commit
       evidence:
@@ -1430,7 +1616,8 @@ definition:
               decision:
                 description: >-
                   The person's publication decision, from publish-request. The
-                  push itself is always private.
+                  push itself is private, unless the package was public before
+                  this build.
                 enum: [public, private]
             allOf:
               - if:
@@ -1487,7 +1674,11 @@ definition:
             out in publication.
           gates:
             - type: evidence-recorded
-              config: { name: release, requireField: { decision: public } }
+              config:
+                {
+                  name: release,
+                  requireField: { decision: public, visibility: private },
+                }
             - type: cel
               config:
                 expr: >-
@@ -1521,6 +1712,54 @@ definition:
                 message: >-
                   the release's decision must be the approved one; only a build
                   the person decided public is made public
+        - name: released-public
+          to: record
+          description: >-
+            A later version of a package that was public before this build,
+            pushed public: the registry refuses a private push of one. There
+            is nothing to make public afterwards, so it goes to record.
+          gates:
+            - type: evidence-recorded
+              config:
+                {
+                  name: release,
+                  requireField: { decision: public, visibility: public },
+                }
+            - type: cel
+              config:
+                expr: >-
+                  evidence["release"].payload.commit ==
+                  artifacts["change-summary"].payload.commit
+                message: the release must ship the reviewed commit
+            - type: cel
+              config:
+                expr: >-
+                  evidence["release"].payload.via != "registry-push" ||
+                  ("manifestVersion" in artifacts["change-summary"].payload &&
+                  evidence["release"].payload.version ==
+                  artifacts["change-summary"].payload.manifestVersion)
+                message: >-
+                  a registry push must publish the manifestVersion recorded in
+                  change-summary
+            - type: cel
+              config:
+                expr: >-
+                  "package-visibility" in evidence &&
+                  evidence["package-visibility"].payload.before == "public" &&
+                  "visibility" in evidence["release"].payload &&
+                  evidence["release"].payload.visibility == "public"
+                message: >-
+                  only a package that was public before this build
+                  (package-visibility) is pushed public: record the release
+                  with visibility public
+            - type: cel
+              config:
+                expr: >-
+                  "publish-request" in artifacts &&
+                  evidence["release"].payload.decision ==
+                  artifacts["publish-request"].payload.visibility
+                message: >-
+                  the release's decision must be the approved one, public
         - name: rework
           to: implement
           manual: true
@@ -1665,8 +1904,12 @@ definition:
                   artifacts["publish-request"].payload.head &&
                   evidence["release"].payload.version ==
                   artifacts["publish-request"].payload.version &&
-                  evidence["release"].payload.visibility == "private" &&
-                  evidence["capture-record"].payload.buildRef ==
+                  (evidence["release"].payload.visibility == "private" ||
+                  ("package-visibility" in evidence &&
+                  evidence["package-visibility"].payload.before == "public" &&
+                  evidence["release"].payload.visibility == "public" &&
+                  artifacts["publish-request"].payload.visibility == "public"))
+                  && evidence["capture-record"].payload.buildRef ==
                   artifacts["publish-request"].payload.head &&
                   evidence["capture-record"].payload.version ==
                   artifacts["publish-request"].payload.version &&
@@ -2345,6 +2588,10 @@ scenarios:
       - {
           "move": "released",
           "expect": { "refused": "field 'decision' is \"public\"" },
+        }
+      - {
+          "move": "released-public",
+          "expect": { "refused": "public before this build" },
         }
       - { "move": "make-public" }
       - { "move": "published", "expect": { "refused": "public-approval" } }
@@ -3645,3 +3892,575 @@ scenarios:
       - move: created
         expect: { refused: not the approved private target }
       - expect: { stage: create-repo }
+  - scenario: extend-built-app
+    description: >-
+      A second request changes an app of ours that is already built. It needs
+      the person's yes, never goes to generate or to a new repo, and reaches
+      plan only once Factory's extend workflow has run for that app. Its
+      review is round 1 of its own, on its own record.
+    steps:
+      - record: { artifact: assessment }
+        payload:
+          verdict: extend-our-extension
+          reason: >-
+            No existing extension method fits this outcome exactly, so add
+            what the request asks to @puddleworks/tides, in its own repo.
+          chosen: { extension: "@puddleworks/tides", type: null, method: null }
+      - move: build
+        expect: { refused: must decline }
+      - move: extend
+        expect: { refused: reuse-choice }
+      - record: { evidence: reuse-choice }
+        payload: { answer: extend }
+      - move: reuse
+        expect: { refused: reuse-choice }
+      - record: { artifact: spec }
+        payload:
+          name: tides
+          source: /exports/tide-alerts.outcome-spec.v1.json
+          digest: "0000000000000000000000000000000000000000000000000000000000000003"
+      - move: extend
+        expect: { refused: extend-approval }
+      - approve: extend-approval
+      - move: extend
+      - expect: { stage: target }
+      - record: { evidence: target }
+        payload:
+          repository: https://github.com/puddle-works/tides
+          checkout: /home/u/dev/tides-tide-alerts
+          branch: extend/tides-tide-alerts
+          route: build
+          exists: true
+      - move: existing
+        expect: { refused: take existing-extend }
+      - record: { evidence: target }
+        payload:
+          repository: https://github.com/puddle-works/tides
+          checkout: /home/u/dev/tides-tide-alerts
+          branch: extend/tides-tide-alerts
+          route: extend
+          exists: false
+      - move: create-repo
+        expect: { refused: "extension's own repo" }
+      - move: existing-extend
+        expect: { refused: target }
+      - record: { evidence: target }
+        payload:
+          repository: https://github.com/puddle-works/tides
+          checkout: /home/u/dev/tides-tide-alerts
+          branch: extend/tides-tide-alerts
+          route: extend
+          exists: true
+      - move: existing
+        expect: { refused: target }
+      - move: existing-reuse
+        expect: { refused: target }
+      - move: existing-extend
+        expect: { refused: extended }
+      - record: { evidence: extended }
+        payload:
+          name: tide-times
+          request: 5c0a9e1e-3d1e-4b8a-9f62-0b7d4e6c2a11
+          specDir: spec/requests/5c0a9e1e-3d1e-4b8a-9f62-0b7d4e6c2a11
+      - move: existing-extend
+        expect: { refused: the app the spec names }
+      - record: { evidence: extended }
+        payload:
+          name: tides
+          request: 5c0a9e1e-3d1e-4b8a-9f62-0b7d4e6c2a11
+          specDir: spec/requests/5c0a9e1e-3d1e-4b8a-9f62-0b7d4e6c2a11
+      - move: existing-extend
+      - expect: { stage: plan }
+      - record: { artifact: plan }
+        payload:
+          summary: Tide alerts
+          steps:
+            - description: Add the alert method
+              files: [extensions/models/tides.ts]
+          testingStrategy: One test per acceptance criterion
+          versionBump: { needed: true, reason: A new method }
+      - move: submit
+      - record: { artifact: plan-review }
+        payload: { findings: [] }
+      - approve: plan-approval
+      - move: approve
+      - record: { artifact: change-summary }
+        payload:
+          summary: Tide alerts
+          commit: "3333333333333333333333333333333333333333"
+          files: [extensions/models/tides.ts]
+          manifestVersion: "2026.12.04.1"
+      - move: submit
+      - record: { evidence: checks }
+        payload:
+          commit: "3333333333333333333333333333333333333333"
+          status: passed
+          results: [{ name: test, status: passed }]
+      - record: { evidence: quality }
+        payload:
+          commit: "3333333333333333333333333333333333333333"
+          status: passed
+          allPassed: true
+      - move: passed
+      - record: { artifact: visibility-recommendation }
+        payload:
+          commit: "3333333333333333333333333333333333333333"
+          recommended: private
+          canBePublic: true
+          reasons: [nothing blocks it]
+      - record: { evidence: visibility-choice }
+        payload: { visibility: private }
+      - record: { evidence: manifest-visibility }
+        payload:
+          commit: "3333333333333333333333333333333333333333"
+          visibility: private
+          matchesChoice: true
+      - move: decided
+      - record: { evidence: round }
+        payload:
+          outcome: review
+          name: tides
+          record: review-rounds-tides.5c0a9e1e-3d1e-4b8a-9f62-0b7d4e6c2a11
+          request: 5c0a9e1e-3d1e-4b8a-9f62-0b7d4e6c2a11
+          specDir: spec/requests/5c0a9e1e-3d1e-4b8a-9f62-0b7d4e6c2a11
+          kind: review
+          round: 1
+          version: "2026.12.04.1"
+          contentHash: hash3
+          commit: "3333333333333333333333333333333333333333"
+          file: swamp-extension-review/_puddleworks_tides-hash3.json
+          base: null
+          changed: []
+          granted: false
+      - move: review
+      - expect: { stage: code-review }
+  - scenario: extend-declined
+    description: >-
+      The assessment says to extend our extension, but the person wants a new
+      app. The extend exit stays shut, and building needs the spec approved.
+    steps:
+      - record: { artifact: assessment }
+        payload:
+          verdict: extend-our-extension
+          reason: Add what the request asks to @puddleworks/tides.
+          chosen: { extension: "@puddleworks/tides", type: null, method: null }
+      - record: { evidence: reuse-choice }
+        payload: { answer: build-new, reason: wants a standalone app }
+      - record: { artifact: spec }
+        payload:
+          name: tide-alerts
+          source: /specs/tide-alerts.json
+          digest: "0000000000000000000000000000000000000000000000000000000000000004"
+      - approve: extend-approval
+      - move: extend
+        expect: { refused: reuse-choice }
+      - move: build
+        expect: { refused: spec-approval }
+      - approve: spec-approval
+      - move: build
+      - record: { evidence: target }
+        payload:
+          repository: https://github.com/puddle-works/tide-alerts
+          checkout: /home/u/dev/tide-alerts
+          branch: draft/tide-alerts
+          route: build
+          exists: true
+      - move: existing-extend
+        expect: { refused: target }
+      - move: existing
+      - expect: { stage: generate }
+  - scenario: public-package-later-version
+    description: >-
+      A later request changes an app whose package is already public. The
+      registry refuses a private push of a public package, so this version
+      is public the moment it is pushed: the person is told before the
+      review, the manifest says public from then on, and the release pushes
+      public and goes straight to record. Nothing is left to make public.
+    steps:
+      - record: { artifact: assessment }
+        payload:
+          verdict: extend-our-extension
+          reason: Add what the request asks to @puddleworks/tides.
+          chosen: { extension: "@puddleworks/tides", type: null, method: null }
+      - record: { evidence: reuse-choice }
+        payload: { answer: extend }
+      - record: { artifact: spec }
+        payload:
+          name: tides
+          source: /exports/tide-alerts.outcome-spec.v1.json
+          digest: "0000000000000000000000000000000000000000000000000000000000000003"
+      - approve: extend-approval
+      - move: extend
+      - record: { evidence: target }
+        payload:
+          repository: https://github.com/puddle-works/tides
+          checkout: /home/u/dev/tides-tide-alerts
+          branch: extend/tides-tide-alerts
+          route: extend
+          exists: true
+      - record: { evidence: extended }
+        payload:
+          name: tides
+          request: 5c0a9e1e-3d1e-4b8a-9f62-0b7d4e6c2a11
+          specDir: spec/requests/5c0a9e1e-3d1e-4b8a-9f62-0b7d4e6c2a11
+      - move: existing-extend
+      - record: { artifact: plan }
+        payload:
+          summary: Tide alerts
+          steps:
+            - description: Add the alert method
+              files: [extensions/models/tides.ts]
+          testingStrategy: One test per acceptance criterion
+          versionBump: { needed: true, reason: A new method }
+      - move: submit
+      - record: { artifact: plan-review }
+        payload: { findings: [] }
+      - approve: plan-approval
+      - move: approve
+      - record: { artifact: change-summary }
+        payload:
+          summary: Tide alerts
+          commit: "3333333333333333333333333333333333333333"
+          files: [extensions/models/tides.ts]
+          manifestVersion: "2026.12.04.1"
+      - move: submit
+      - record: { evidence: checks }
+        payload:
+          commit: "3333333333333333333333333333333333333333"
+          status: passed
+          results: [{ name: test, status: passed }]
+      - record: { evidence: quality }
+        payload:
+          commit: "3333333333333333333333333333333333333333"
+          status: passed
+          allPassed: true
+      - move: passed
+      - expect: { stage: visibility }
+      - record: { artifact: visibility-recommendation }
+        payload:
+          commit: "3333333333333333333333333333333333333333"
+          recommended: public
+          canBePublic: true
+          reasons: [nothing blocks it]
+      - record: { evidence: package-visibility }
+        payload: { extension: "@puddleworks/tides", before: public }
+      - record: { evidence: visibility-choice }
+        payload: { visibility: private }
+      - record: { evidence: manifest-visibility }
+        payload:
+          commit: "3333333333333333333333333333333333333333"
+          visibility: private
+          matchesChoice: true
+      - move: decided
+        expect: { refused: public before this build }
+      - record: { evidence: visibility-choice }
+        payload: { visibility: public }
+      - move: decided
+        expect: { refused: public before this build }
+      - move: change
+        expect: { refused: matchesChoice }
+      - record: { evidence: manifest-visibility }
+        payload:
+          commit: "3333333333333333333333333333333333333333"
+          visibility: private
+          matchesChoice: false
+      - move: change
+      - expect: { stage: implement }
+      - record: { artifact: change-summary }
+        payload:
+          summary: Tide alerts, with the manifest and ci.yml saying public
+          commit: "4444444444444444444444444444444444444444"
+          files: [extensions/models/tides.ts, manifest.yaml]
+          manifestVersion: "2026.12.04.1"
+      - move: submit
+      - record: { evidence: checks }
+        payload:
+          commit: "4444444444444444444444444444444444444444"
+          status: passed
+          results: [{ name: test, status: passed }]
+      - record: { evidence: quality }
+        payload:
+          commit: "4444444444444444444444444444444444444444"
+          status: passed
+          allPassed: true
+      - move: passed
+      - record: { artifact: visibility-recommendation }
+        payload:
+          commit: "4444444444444444444444444444444444444444"
+          recommended: public
+          canBePublic: true
+          reasons: [nothing blocks it]
+      - record: { evidence: manifest-visibility }
+        payload:
+          commit: "4444444444444444444444444444444444444444"
+          visibility: public
+          matchesChoice: true
+      - move: change
+        expect: { refused: matchesChoice }
+      - move: decided
+      - expect: { stage: round }
+      - record: { evidence: round }
+        payload:
+          outcome: review
+          name: tides
+          record: review-rounds-tides.5c0a9e1e-3d1e-4b8a-9f62-0b7d4e6c2a11
+          request: 5c0a9e1e-3d1e-4b8a-9f62-0b7d4e6c2a11
+          specDir: spec/requests/5c0a9e1e-3d1e-4b8a-9f62-0b7d4e6c2a11
+          kind: review
+          round: 1
+          version: "2026.12.04.1"
+          contentHash: hash3
+          commit: "4444444444444444444444444444444444444444"
+          file: swamp-extension-review/_puddleworks_tides-hash3.json
+          base: null
+          changed: []
+          granted: false
+      - move: review
+      - record: { artifact: code-review }
+        payload: { findings: [] }
+      - approve: release-approval
+      - move: accept
+      - record: { evidence: pull-request }
+        payload:
+          url: https://github.com/puddle-works/tides/pull/7
+          commit: "4444444444444444444444444444444444444444"
+          head: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      - record: { evidence: readiness }
+        payload:
+          commit: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          ready: true
+          contentHash: hash3
+      - record: { artifact: publish-request }
+        payload:
+          commit: "4444444444444444444444444444444444444444"
+          head: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          version: "2026.12.04.1"
+          visibility: public
+          pullRequest: https://github.com/puddle-works/tides/pull/7
+          specDigest: "0000000000000000000000000000000000000000000000000000000000000003"
+          ready: true
+          summary: tides 2026.12.04.1, public
+      - approve: publish-approval
+      - move: approved
+      - record: { evidence: publish-check }
+        payload:
+          commit: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          ready: true
+          prHead: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          specCurrent: true
+          passed: true
+      - move: checked
+      - expect: { stage: release }
+      - record: { evidence: release }
+        payload:
+          via: registry-push
+          commit: "4444444444444444444444444444444444444444"
+          url: https://swamp-club.com/extensions/@puddleworks/tides
+          version: "2026.12.04.1"
+          head: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          visibility: private
+          decision: public
+      - move: released-public
+        expect: { refused: visibility public }
+      - record: { evidence: release }
+        payload:
+          via: registry-push
+          commit: "4444444444444444444444444444444444444444"
+          url: https://swamp-club.com/extensions/@puddleworks/tides
+          version: "2026.12.04.1"
+          head: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          visibility: public
+          decision: public
+      - move: released
+        expect: { refused: "field 'decision' is \"public\"" }
+      - move: make-public
+        expect: { refused: always private }
+      - move: released-public
+      - expect: { stage: record }
+      - record: { evidence: capture-record }
+        payload:
+          file: /home/u/.factory-build/r3/tides.build-result.json
+          buildRef: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          version: "2026.12.04.1"
+          visibility: private
+          captured: true
+      - move: recorded
+        expect: { refused: "approved head, version and visibility" }
+      - record: { evidence: capture-record }
+        payload:
+          file: /home/u/.factory-build/r3/tides.build-result.json
+          buildRef: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          version: "2026.12.04.1"
+          visibility: public
+          captured: true
+      - move: recorded
+      - expect: { stage: done }
+  - scenario: public-push-needs-a-public-package
+    description: >-
+      The same change to a package that is private. Public intent is refused
+      at every point: the manifest must say private before the review, and a
+      release recorded as pushed public can leave by no exit. Only a private
+      push goes on, to publication for a public decision.
+    steps:
+      - record: { artifact: assessment }
+        payload:
+          verdict: extend-our-extension
+          reason: Add what the request asks to @puddleworks/tides.
+          chosen: { extension: "@puddleworks/tides", type: null, method: null }
+      - record: { evidence: reuse-choice }
+        payload: { answer: extend }
+      - record: { artifact: spec }
+        payload:
+          name: tides
+          source: /exports/tide-alerts.outcome-spec.v1.json
+          digest: "0000000000000000000000000000000000000000000000000000000000000003"
+      - approve: extend-approval
+      - move: extend
+      - record: { evidence: target }
+        payload:
+          repository: https://github.com/puddle-works/tides
+          checkout: /home/u/dev/tides-tide-alerts
+          branch: extend/tides-tide-alerts
+          route: extend
+          exists: true
+      - record: { evidence: extended }
+        payload:
+          name: tides
+          request: 5c0a9e1e-3d1e-4b8a-9f62-0b7d4e6c2a11
+          specDir: spec/requests/5c0a9e1e-3d1e-4b8a-9f62-0b7d4e6c2a11
+      - move: existing-extend
+      - record: { artifact: plan }
+        payload:
+          summary: Tide alerts
+          steps:
+            - description: Add the alert method
+              files: [extensions/models/tides.ts]
+          testingStrategy: One test per acceptance criterion
+          versionBump: { needed: true, reason: A new method }
+      - move: submit
+      - record: { artifact: plan-review }
+        payload: { findings: [] }
+      - approve: plan-approval
+      - move: approve
+      - record: { artifact: change-summary }
+        payload:
+          summary: Tide alerts
+          commit: "3333333333333333333333333333333333333333"
+          files: [extensions/models/tides.ts]
+          manifestVersion: "2026.12.04.1"
+      - move: submit
+      - record: { evidence: checks }
+        payload:
+          commit: "3333333333333333333333333333333333333333"
+          status: passed
+          results: [{ name: test, status: passed }]
+      - record: { evidence: quality }
+        payload:
+          commit: "3333333333333333333333333333333333333333"
+          status: passed
+          allPassed: true
+      - move: passed
+      - expect: { stage: visibility }
+      - record: { artifact: visibility-recommendation }
+        payload:
+          commit: "3333333333333333333333333333333333333333"
+          recommended: public
+          canBePublic: true
+          reasons: [nothing blocks it]
+      - record: { evidence: package-visibility }
+        payload: { extension: "@puddleworks/tides", before: private }
+      - record: { evidence: visibility-choice }
+        payload: { visibility: public }
+      - record: { evidence: manifest-visibility }
+        payload:
+          commit: "3333333333333333333333333333333333333333"
+          visibility: public
+          matchesChoice: true
+      - move: decided
+        expect: { refused: manifest must say private }
+      - record: { evidence: manifest-visibility }
+        payload:
+          commit: "3333333333333333333333333333333333333333"
+          visibility: private
+          matchesChoice: true
+      - move: decided
+      - record: { evidence: round }
+        payload:
+          outcome: review
+          name: tides
+          record: review-rounds-tides.5c0a9e1e-3d1e-4b8a-9f62-0b7d4e6c2a11
+          request: 5c0a9e1e-3d1e-4b8a-9f62-0b7d4e6c2a11
+          specDir: spec/requests/5c0a9e1e-3d1e-4b8a-9f62-0b7d4e6c2a11
+          kind: review
+          round: 1
+          version: "2026.12.04.1"
+          contentHash: hash3
+          commit: "3333333333333333333333333333333333333333"
+          file: swamp-extension-review/_puddleworks_tides-hash3.json
+          base: null
+          changed: []
+          granted: false
+      - move: review
+      - record: { artifact: code-review }
+        payload: { findings: [] }
+      - approve: release-approval
+      - move: accept
+      - record: { evidence: pull-request }
+        payload:
+          url: https://github.com/puddle-works/tides/pull/7
+          commit: "3333333333333333333333333333333333333333"
+          head: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      - record: { evidence: readiness }
+        payload:
+          commit: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          ready: true
+          contentHash: hash3
+      - record: { artifact: publish-request }
+        payload:
+          commit: "3333333333333333333333333333333333333333"
+          head: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          version: "2026.12.04.1"
+          visibility: public
+          pullRequest: https://github.com/puddle-works/tides/pull/7
+          specDigest: "0000000000000000000000000000000000000000000000000000000000000003"
+          ready: true
+          summary: tides 2026.12.04.1, public
+      - approve: publish-approval
+      - move: approved
+      - record: { evidence: publish-check }
+        payload:
+          commit: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          ready: true
+          prHead: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          specCurrent: true
+          passed: true
+      - move: checked
+      - expect: { stage: release }
+      - record: { evidence: release }
+        payload:
+          via: registry-push
+          commit: "3333333333333333333333333333333333333333"
+          url: https://swamp-club.com/extensions/@puddleworks/tides
+          version: "2026.12.04.1"
+          head: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          visibility: public
+          decision: public
+      - move: released-public
+        expect: { refused: public before this build }
+      - move: make-public
+        expect: { refused: always private }
+      - move: released
+        expect: { refused: "field 'decision' is \"public\"" }
+      - record: { evidence: release }
+        payload:
+          via: registry-push
+          commit: "3333333333333333333333333333333333333333"
+          url: https://swamp-club.com/extensions/@puddleworks/tides
+          version: "2026.12.04.1"
+          head: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          visibility: private
+          decision: public
+      - move: released-public
+        expect: { refused: public before this build }
+      - move: make-public
+      - expect: { stage: publication }

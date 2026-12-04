@@ -161,3 +161,39 @@ Deno.test("app-spec: a recipe's phrase has words and its pieces a known shape", 
     assertEquals(parseAppSpec(spec).ok, false, JSON.stringify(recipe));
   }
 });
+
+// An app built for one request may be changed by later ones (extend). Each
+// is listed with its id; source stays the first request's.
+Deno.test("app-spec: requests lists each later request that changed the app, by id", () => {
+  const later = {
+    id: "e2d6574b-9005-4253-874e-33c44647f0e5",
+    url: "https://capture.example.com/requests/267",
+    version: 1,
+    specHash: "abc123",
+  };
+  const result = parseAppSpec({ ...EXAMPLE, requests: [later] });
+  assertEquals(result.ok, true);
+  if (result.ok) assertEquals(result.spec.requests, [later]);
+  // Optional: a spec without it is as before.
+  const without = parseAppSpec(EXAMPLE);
+  assertEquals(without.ok && without.spec.requests, undefined);
+});
+
+Deno.test("app-spec: a later request needs an id and a link, and is listed once", () => {
+  const url = "https://capture.example.com/requests/267";
+  assertStringIncludes(
+    problemsOf({ ...EXAMPLE, requests: [{ url }] }).join("\n"),
+    "requests.0.id",
+  );
+  assertStringIncludes(
+    problemsOf({ ...EXAMPLE, requests: [{ id: "r1" }] }).join("\n"),
+    "requests.0.url",
+  );
+  assertStringIncludes(
+    problemsOf({
+      ...EXAMPLE,
+      requests: [{ id: "r1", url }, { id: "r1", url }],
+    }).join("\n"),
+    "listed once",
+  );
+});

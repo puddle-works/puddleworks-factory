@@ -39,12 +39,14 @@ Do the steps in this order. The stages are those of
 | 9    | Decide visibility       | Recommend public or private                                                   | Always: public or private              |
 | 10   | Independent review      | A fresh agent reviews it, two rounds at most; readiness checks nothing is left | A third round                         |
 | 11   | PR and publication      | Open the PR to the app repo                                                   |                                        |
-| 12   | PR and publication      | Publish, and write the build result with what was published                   | Confirm the summary; the version changed |
+| 12   | PR and publication      | Publish private, carry out the decision, and write the build result with who can see it | Confirm the summary; the version changed |
 | 13   | Record                  | Record the build result in the tool the spec came from, and report            |                                        |
 
-Two other paths replace part of this run: **Reusing an existing extension**
-(after step 2, when the user acts on a reuse verdict) and **Revising an app that
-is already built** (a newer version of a request that already has an app).
+Three other paths replace part of this run: **Reusing an existing extension**
+(after step 2, when the user acts on a reuse verdict), **Revising an app that
+is already built** (a newer version of a request that already has an app) and
+**Changing an app for another request** (a new request that changes an app
+another request built).
 
 **Finished** means the extension is published at the version the readiness
 summary names, the PR is open for the user to merge, and the build result from
@@ -60,7 +62,8 @@ following these steps, and nothing else enforces it. With `engine` at
 (`docs/stagecraft/factory-build.yaml` in the puddleworks-factory repo, ADR-002)
 holds the stage, refuses a move whose gates fail, and records every product and
 decision. Follow **Driving Stagecraft** below; it does the same steps in its
-stages' order. Revisions stay on `steps`.
+stages' order. Revisions stay on `steps`; a change for another request has
+stages of its own.
 
 Factory reads only the spec. Whoever wrote the spec (a person, another tool)
 has already agreed it; Factory does not check approvals.
@@ -150,11 +153,21 @@ jq -r '.format // .apiVersion' SPEC_FILE   # or: curl -fsSL SPEC_URL | jq -r '.f
   (`docs/contracts/app-spec.md`). Its `name` is the app name. Skip steps 2
   and 3.
 
-An outcome spec at version 2 or more may be for a request that already has an
-app: its Capture page lists a build result with the repo. Check with
-`jq -r .request.id APP/spec/outcome-spec.v1.json`, which must equal the
-export's `request.id` (the `request.url` may differ). If it does, follow
-**Revising an app that is already built** below instead of steps 2 to 5.
+An outcome spec may be for an app that is already built. At version 2 or more
+it may be for a request that already has an app: its Capture page lists a build
+result with the repo. Or it is a new request that changes an app another
+request built, which the request or the user says, or step 2 finds. List the
+requests the app already has:
+
+```bash
+find APP/spec -name 'outcome-spec.v*.json' -exec jq -r .request.id {} + | sort -u
+```
+
+- The export's `request.id` is one of them (the `request.url` may differ):
+  follow **Revising an app that is already built** below instead of steps 2 to 5.
+- It is none of them, and the request is to change this app: do step 2 with
+  `extend`, then follow **Changing an app for another request** below instead
+  of steps 3 to 5.
 
 Below:
 
@@ -171,6 +184,23 @@ Below:
 - `NAME` is the app name, `SPEC` is the app spec to build from, `REPO` is the
   app repo's https URL (`https://github.com/ORG/NAME`), and `W` is the worktree
   step 4 makes for the build, `NAME-draft` beside `APP`.
+- `RQ` is the request's folder in the app's repo, `spec/requests/ID`, with
+  `ID` the outcome spec's `request.id`. It holds that request's outcome spec,
+  its acceptance map and its change plans; the app keeps one
+  `spec/app-spec.json` for every request. A character in the id that isn't a
+  lower-case letter, digit, hyphen or underscore is written in the folder's
+  name as `~` and its bytes in hex (`a/b` is `a~2fb`, `Ab` is `~41b`), so two
+  ids never share a folder, even on a disk that ignores case; Capture's ids
+  need none. The name is 120 characters at most, and a character written as
+  `~` and hex counts three for each of its bytes. A longer id, and one the
+  Factory would hide part of in its records, such as a link with a fragment
+  or text that looks like a secret, is refused by the extend workflow, and by
+  the revise workflow once the app has a later request; an app with no later
+  request is revised whatever its id, and keeps these files in `spec/` when
+  the id is too long to name a folder. An app
+  built before requests had folders keeps these files in `spec/` itself until
+  `revise` or `extend` moves them, and there `RQ` is `spec`. Step 10's round
+  record says which it is, as `specDir`.
 - The contracts are in `docs/contracts/` in the puddleworks-factory repo.
 
 **When the spec came from Capture**, take Capture's own commands from the
@@ -276,7 +306,12 @@ swamp data query 'behavior("puddleworks-factory") && name == "assessment-A"' \
 ```
 
 Leave out `--input matches=…` when the spec has no recipe examples; with
-examples, a phrase with no line in it stops the run. Show the user the verdict,
+examples, a phrase with no line in it stops the run. When the request is to
+change one of our own extensions that is already built, add
+`--input extend=$COLLECTIVE/NAME`, with `NAME` that app's name: if nothing
+existing fits exactly, the verdict is then `extend-our-extension` rather than
+`build-functionality`. An extension outside our collectives (`@puddleworks`,
+`@mesgme` and `$COLLECTIVE`) is refused. Show the user the verdict,
 its reason, the recipe each phrase matched and each candidate with the checks it
 failed, and ask with `AskUserQuestion` whether to act on it; choosing someone
 else's extension over a new build is their call.
@@ -285,6 +320,11 @@ else's extension over a new build is their call.
 - A yes to `done`, `recipe-in-our-extension`, `recipe-in-pack`,
   `workflow-in-our-extension` or `workflow-app`: build no app. Follow
   **Reusing an existing extension** below instead of steps 3 to 12.
+- A yes to `extend-our-extension`: build no new app. `chosen.extension` is the
+  app to change, in its own repo. `chosen.method` is null, since the method
+  doesn't exist yet, and `chosen.type` is that extension's type when one of the
+  candidates was a method of it, and null when none was. Follow **Changing an
+  app for another request** below instead of steps 3 to 5.
 
 ## Step 3: Prefill an app spec from an outcome spec
 
@@ -325,8 +365,8 @@ criteria) and **propose** a value for each `toDecide` field, in one message:
 
 - `name`: short, lowercase, hyphens; the suggested slug is often too long.
   `render` refuses one starting `prefill-`, `build-result-`, `visibility-`,
-  `readiness-`, `plan-review-`, `assessment-` or `review-rounds-` (the
-  Factory's own records),
+  `readiness-`, `plan-review-`, `assessment-`, `review-rounds-` or
+  `requests-` (the Factory's own records),
   and the recipe engine drops `git-status`, `git-log` and `git-branch`, its own
   recipe ids, which the app's recipe would take.
 - `specification.purpose`: one bounded sentence.
@@ -385,15 +425,16 @@ the app spec changes after this, the user agrees it again and you take
 `DIGEST` again.
 
 `NAME` is now the agreed `name`. After step 4, both specs are kept beside the
-skeleton, so the build can always be traced back to what was agreed. The app
+skeleton, so the build can always be traced back to what was agreed: the app
+spec in `W/spec/`, and the outcome spec in its request's folder, `W/RQ`. The app
 repo may be public one day, so the outcome spec is kept with every person's
 email blank; names stay, and `agreement.specHash` covers only `specification`,
 so the copy still matches the agreed version:
 
 ```bash
-mkdir -p W/spec
+mkdir -p W/RQ
 jq '.agreement.agreedBy.email = "" | .participants |= map(.email = "")' OUTCOME \
-  > W/spec/outcome-spec.v$(jq -r .specification.version OUTCOME).json
+  > W/RQ/outcome-spec.v$(jq -r .specification.version OUTCOME).json
 cp SP/app-spec.json W/spec/app-spec.json
 ```
 
@@ -561,7 +602,7 @@ build.
 Read the app section of `W/CLAUDE.md` (purpose, inputs, settings, output, out
 of scope), the spec, the skeleton under `W/extensions/models/` and
 `W/workflows/`, and `W/manifest.yaml`. If it came from an outcome spec, also
-read `W/spec/outcome-spec.v*.json`: its acceptance criteria are what "done"
+read `W/RQ/outcome-spec.v*.json`: its acceptance criteria are what "done"
 means, so each one becomes a test or a verification step, and its constraints
 and assumptions are scope lines. Write a short plan to `SP/plan.md`:
 
@@ -580,11 +621,11 @@ guess.
 
 Then have the plan reviewed by an agent that didn't write it. Start it with the
 `Agent` tool, `subagent_type: "general-purpose"` (never `fork`, which carries
-this conversation), with `SPEC` and `SP` filled in:
+this conversation), with `SPEC`, `RQ` and `SP` filled in:
 
 ```text
 Review a build plan before anything is built. You did not write it; judge it
-only by the spec. Read SP/plan.md, SPEC, and W/spec/outcome-spec.v*.json (the
+only by the spec. Read SP/plan.md, SPEC, and W/RQ/outcome-spec.v*.json (the
 highest version) when there is one. Change no file.
 
 Does the plan meet the spec: every acceptance criterion has a test or a
@@ -711,6 +752,42 @@ as in step 7, with the message `Get NAME ready to publish`.
 
 ## Step 9: Recommend public or private, and ask
 
+**First read who can see the package now**, before anything is asked:
+
+```bash
+PV=$(swamp extension visibility $COLLECTIVE/NAME --json 2>/dev/null | jq -r '.after // "absent"')
+echo ${PV:-absent}
+```
+
+`PV` is `public`, `private` or `absent` (the registry has no such package, as
+for every first build; an empty answer is `absent` too). It decides how this
+version is pushed, and `MV` below is what the manifest says for it:
+
+- **`PV` = `private` or `absent`: `MV` is `private`.** The package is pushed
+  private first, whatever the answer, as the rest of this step says.
+- **`PV` = `public`: `MV` is `public`.** An earlier version is public: this is
+  a revision, or another request, of a public app. The registry refuses a
+  private push of a package that is already public (swamp's publishing
+  reference says it answers a conflict; this was not seen on a real push), and
+  a push never changes a package's visibility. So this version is public the
+  moment step 12 pushes it, with no step after the push to wait for. Tell
+  the user that now, before the review rounds, since it changes what their yes
+  at step 12 means: Private is not on offer for this package, the yes at
+  step 12 makes this version public, and the only other choice is not to
+  publish it. Run the checks below as for any app, then ask whether to go on
+  rather than Public or Private. On yes `D` is `public`; on no, stop. Then
+  set `visibility: public` in `W/manifest.yaml` and `W/.github/workflows/ci.yml`
+  and commit it, before step 10: the manifest's visibility is part of the
+  content hash the review is of, so it can't change at the push. A required
+  check that fails blocks this, as it blocks any public app: fix it first.
+
+`make publish VISIBILITY=MV` runs `scripts/publish.sh` from the shared
+`puddle-tooling` repo, at the URL and tag `W/puddle.mk` names (`TOOLING_URL`,
+`TOOLING_REF`), and `ci.yml`, which the Factory drafted, calls that repo's
+`publish.yml`, which runs the same script. The script takes `public` or
+`private`, refuses one that the manifest doesn't say too, and never passes it
+to swamp as a flag.
+
 ```bash
 QJ=$(cd W && swamp extension quality manifest.yaml --json)
 Q=$(jq .percentage <<<"$QJ"); PQ=$(jq '.ifProvisionalEarned.percentage // 0' <<<"$QJ")
@@ -774,12 +851,12 @@ for secrets.
 Never show a finding's line yourself, by opening the file: it may hold a secret
 that no pattern knows.
 
-**The manifest stays private, whatever the answer** (ADR 0004 in
-puddleworks-distribution, and this repo's ADR 0004). The first push is always
-private: a package that starts public can never go private, and a later push
-doesn't change visibility. A public decision is carried out after the push, in
-step 12, with the `publication` workflow. Leave `visibility: private` in
-`manifest.yaml` and `ci.yml`, and never pass `--visibility` to
+**For `MV` = `private`, the manifest stays private, whatever the answer** (ADR
+0004 in puddleworks-distribution, and this repo's ADR 0004). The first push is
+always private: a package that starts public can never go private, and a later
+push doesn't change visibility. A public decision is carried out after the
+push, in step 12, with the `publication` workflow. Leave `visibility: private`
+in `manifest.yaml` and `ci.yml`. Whatever `MV` is, never pass `--visibility` to
 `swamp extension push`. `D` below is the decision, `public` or `private`.
 
 ## Step 10: Have a fresh agent review it
@@ -797,7 +874,7 @@ settle everything first. Commit, then run the full publish dry run:
 
 ```bash
 git -C W add -A && git -C W commit -q -m "Get NAME ready for review" || true
-(cd W && make publish VISIBILITY=private DRY_RUN=1)
+(cd W && make publish VISIBILITY=MV DRY_RUN=1)
 ```
 
 It must stop on nothing but `adversarial-review-report`. Fix every other
@@ -843,7 +920,8 @@ For a round, remove any report from an earlier round of this build that is not
 committed (`git -C W status --porcelain swamp-extension-review/`), then start the
 reviewer with the `Agent` tool, `subagent_type: "general-purpose"`. Never
 `fork`: a fork carries this conversation, which is exactly what the reviewer
-must not see. Fill in `W`, `SPEC` and `SP`, and send this as the prompt. The
+must not see. Fill in `W`, `SPEC`, `RQ` and `SP`, and send this as the prompt
+(`RQ` is the round record's `specDir`). The
 words "adversarial reviewer" in its first line make the repo's hook ask the
 user before the round starts. That hook, builder-workbench's, only sees the
 `Agent` tool: with `REVIEWERS` at `herdr` it doesn't ask, and the round limit
@@ -855,7 +933,7 @@ You did not build it; judge it only by the spec and the repo.
 
 Repo: W (a git worktree; do not commit, push or change any code or spec).
 Spec: SPEC, and every file in W/spec/. The agreed request is
-W/spec/outcome-spec.v*.json (the highest version) when there is one.
+W/RQ/outcome-spec.v*.json (the highest version) when there is one.
 Read nothing else outside W except SP/review.json.
 
 1. Run `make test` in W, and read the code, tests, workflow, manifest and
@@ -881,7 +959,7 @@ Read nothing else outside W except SP/review.json.
    desk pulling the release, say) is {"check": what to run, "by": who will,
    "after": "publish"}, with no "passed": readiness lists it without blocking,
    and the build result waits for it. Write a path under your home with ~, as
-   the visibility check reads this file. Write W/spec/acceptance.json, one
+   the visibility check reads this file. Write W/RQ/acceptance.json, one
    entry per criterion:
    {"criteria": [{"id": "AC1", "tests": ["exact Deno.test name"]}]}
    Skip this step if there is no outcome spec. In round 2, keep the earlier
@@ -923,7 +1001,7 @@ hc wait --children any
 
 If `hc run` printed `"first_message": {"sent": false`, run `hc read NAME-rN`
 and tell the user what it waits for, as step 6 says. From the reply, write the
-acceptance map to `W/spec/acceptance.json` and the report to `W/` followed by
+acceptance map to `W/RQ/acceptance.json` and the report to `W/` followed by
 its `.file`, exactly as given. Then record the verdict in the exchange
 (`$AGENT_EXCHANGE`, else `~/git/agent-exchange`), as step 6 does, as
 `workspaces/factory/out/NAME/NAME-r$N-verdict.md`: `verdict: PASS` or
@@ -964,7 +1042,7 @@ again:
 - `The review report could not be read`, or it is for another name or version:
   just run it again.
 - `Review issue, <dimension>`, or a dimension with no verdict: fix the issue.
-- `<id> is not in spec/acceptance.json`, or `<id> has no test and no manual
+- `<id> is not in RQ/acceptance.json`, or `<id> has no test and no manual
   check`: write the test the criterion needs.
 - `names a test that is not in any *_test.ts`: the reviewer misnamed it.
 - `is not for the content as it is now`, or `No review round is recorded for
@@ -1012,7 +1090,7 @@ user the blockers; another round needs their yes.
 
 ```bash
 cd W
-make publish VISIBILITY=private DRY_RUN=1
+make publish VISIBILITY=MV DRY_RUN=1
 ```
 
 Expect `dry run only; nothing was pushed`, after the tests, `deno check`,
@@ -1070,20 +1148,21 @@ is merged. Then ask with `AskUserQuestion`; on yes, run this from the swamp repo
 1. `VERSION` is the version in the summary:
 
 ```bash
-(cd W && make publish VISIBILITY=private) &&
-swamp workflow run @puddleworks/puddleworks-factory-result --input name=NAME \
-  --input buildRef=$(git -C W rev-parse HEAD) --input pullRequest=PR_URL \
-  --input publishedVersion=VERSION --input publishedVisibility=private \
-  --input out=SP/NAME.build-result.json --json | jq -r .status
+(cd W && make publish VISIBILITY=MV)
 ```
 
-Expect `published $COLLECTIVE/NAME@VERSION (HASH)`, then `succeeded`. The
-build result is part of the publish command so it is never forgotten, and its
-`buildRef` is the commit that was reviewed and published, not `draft/NAME`,
-which can move or go once the PR is merged. It names the app definition
-(`appDefinition`), and `SP/NAME.app-definition.json` is written beside it.
+Expect `published $COLLECTIVE/NAME@VERSION (HASH)`. For `MV` = `private` the
+push is private whatever was decided. For `MV` = `public` this version is
+public from this moment, as step 9 told the user.
+Do the next two parts straight away, in this order: the build result comes
+last, so that it says who can see the package.
 
-**Then carry out the decision.** For `D` = `private`, just check it:
+**Then carry out the decision.** For `PV` = `public` there is nothing left to
+decide or to make public, so don't ask again and leave the GitHub repo as it
+is: run the public command below without its `gh repo edit` line, with
+`PERSON` the person who said yes to the summary. It sets nothing, and checks
+that the registry shows the package to someone not signed in. Otherwise, for
+`D` = `private`, just check it:
 
 ```bash
 swamp workflow run @puddleworks/puddleworks-factory-publication --input name=NAME \
@@ -1092,7 +1171,9 @@ swamp workflow run @puddleworks/puddleworks-factory-publication --input name=NAM
 
 For `D` = `public`, making it public can't be undone, so ask again with
 `AskUserQuestion`, naming the package, and only on yes run this with the name of
-the person who said yes:
+the person who said yes. On no, run the private check above instead: the
+package stays private, and the check leaves the record the build result is
+written from.
 
 ```bash
 gh repo edit ORG/NAME --visibility public --accept-visibility-change-consequences &&
@@ -1103,15 +1184,45 @@ swamp workflow run @puddleworks/puddleworks-factory-publication --input name=NAM
 Expect `succeeded`. The workflow runs
 `swamp extension visibility $COLLECTIVE/NAME --set public --yes`, then asks
 `https://swamp-club.com/api/v1/extensions/$COLLECTIVE/NAME` with no login,
-expecting 200 for public and 404 for private. On `failed`, read its record
+expecting 200 for public and 404 for private; the registry has 30 seconds to
+answer. On `failed`, read its record
 (`swamp data query 'behavior("puddleworks-factory") && name == "publication-NAME"'
 --select content --json`) and tell the user each problem. A package that is
-public without a public decision is one of them: stop, and tell them.
+public without a public decision is one of them: stop, and tell them. A
+problem that says the registry did not answer or could not be asked, or that
+swamp did not finish, also says whether the package may already be public: run
+the workflow again, which is safe. `is not there any more` means `W` is gone,
+and nothing was set: run it again with `--input targetDir=DIR`, any folder that
+exists, since swamp only asks the registry from there.
+
+**Then write the build result**, with the visibility the package now has,
+which the publication record holds as `after`:
+
+```bash
+V=$(swamp data query 'behavior("puddleworks-factory") && name == "publication-NAME"' \
+  --select content --json | jq -r '.results[0].after')
+swamp workflow run @puddleworks/puddleworks-factory-result --input name=NAME \
+  --input buildRef=$(git -C W rev-parse HEAD) --input pullRequest=PR_URL \
+  --input publishedVersion=VERSION --input publishedVisibility=$V \
+  --input out=SP/NAME.build-result.json --json | jq -r .status
+```
+
+Expect `succeeded`. Write it whether the publication workflow succeeded or
+failed: the version is in the registry either way, and the result's
+`published.visibility` is who can see the package now, not how it was pushed.
+So it is `public` after a public publication, and for a package that was
+already public (a revision, or another request, of a public app): never record
+`private` for a package that is public. If `V` is `null`, swamp gave no answer
+about the package, and the result refuses it: run the publication workflow
+again first. The result's `buildRef` is the commit that was reviewed and
+published, not `draft/NAME`, which can move or go once the PR is merged. It
+names the app definition (`appDefinition`), and `SP/NAME.app-definition.json`
+is written beside it.
 
 When readiness listed criteria under `After publishing:`, the result refuses
 until they have run, naming them: the package is published, and nothing is
 recorded yet. `jq -r .status` shows only `failed`; to see the names, run the
-`swamp workflow run` command again ending
+result's `swamp workflow run` command again ending
 `| jq -r '.status + " " + ([.jobs[].steps[] | select(.status=="failed") | .error] | join(" | "))'`.
 Run each check on the published version as its `check` says. Then have a fresh
 agent that didn't build it (with `REVIEWERS` at `herdr`, a fresh Herdr
@@ -1119,12 +1230,12 @@ reviewer, as in step 10) read what you ran and saw, and give each criterion's
 entry with `"passed": true` or `false`, a `check` saying what was run and seen,
 a `by` and `"version"` the version published, keeping `"after": "publish"`;
 tell it to write a path under your home with ~, as in step 10. Write its
-entries into `W/spec/acceptance.json` exactly as given, and don't commit them
-yet. On all passed, run only the `swamp workflow run` command again, with
+entries into `W/RQ/acceptance.json` exactly as given, and don't commit them
+yet. On all passed, run only the result's two commands again, with
 `buildRef` the published commit: the result checks every criterion readiness
 listed for that version, so an entry that is gone, says `false`, lacks `check`
 or `by`, or names another version still refuses. Once it is written, commit
-spec/acceptance.json on draft/NAME and push it to the PR; `spec/` doesn't ship,
+RQ/acceptance.json on draft/NAME and push it to the PR; `spec/` doesn't ship,
 so the published package is unchanged. A pass counts only for the version it
 names, so the next version's readiness lists the check again. On a fail, record nothing and tell the
 user: what was published doesn't meet that criterion, and fixing it is a new
@@ -1132,13 +1243,17 @@ version.
 
 `make publish` never passes `--yes`; the clean dry run is its gate. If it stops,
 nothing is recorded: read what it lists, fix it, and repeat from step 10 (the
-report must match the new hash). That round counts against the build's two, so
+report must match the new hash). A push that stops on a conflict, or on
+`Registry did not confirm private publication`, was a private push of a
+package that is public: check with step 9's command, and if so, set
+`visibility: public` as step 9 says, tell the user what that means, and repeat
+from step 10. That round counts against the build's two, so
 step 10 refuses a third without the user's yes. A version that is already
 published needs a new `version:` in the manifest; if nothing else that ships
 changed, step 10 carries the review over instead of starting a round. If the publish
 worked but the result did not (`Pass publishedVersion and publishedVisibility
-together` means one was left out), run only the `swamp workflow run` command
-again, before committing anything in `W`.
+together` means one was left out), run only the result's two commands again,
+before committing anything in `W`.
 
 ## Step 13: Report
 
@@ -1190,7 +1305,8 @@ Released.
 
 Follow this instead of the step order above when `ENGINE` is `stagecraft`, for
 an outcome spec or an app spec. Revising an app that is already built stays on
-the steps. Each stage below does the work of the steps it names, with their
+the steps. Changing an app for another request has exits of its own, `extend`
+from `intake` and `existing-extend` from `target`, below. Each stage below does the work of the steps it names, with their
 commands, checks and stops; what changes is who keeps the order. A work item on
 the `factory-build` factory holds the stage, refuses a move whose gates fail,
 and records every product and every person's decision.
@@ -1208,7 +1324,7 @@ so fix it and record it again.
 With `REVIEWERS` at `herdr`, send the dispatched `plan-review` and `code-review`
 prompts to a fresh Herdr reviewer the same way steps 6 and 10 do: it replies
 with what it would write, and you write the files the prompt names (for
-`code-review`, the review report, `spec/acceptance.json` and the findings file)
+`code-review`, the review report, `RQ/acceptance.json` and the findings file)
 and record its verdict in the exchange.
 
 ### Set up, once per swamp repo
@@ -1239,7 +1355,7 @@ F=models/@swamp/stagecraft/factory/factory-build.yaml
 swamp behavior run factory-build validate 2>&1 | grep "factory 'factory-build' is valid"
 ```
 
-Expect `factory 'factory-build' is valid: 21 stages (…), 1 warning(s), 13 saved
+Expect `factory 'factory-build' is valid: 21 stages (…), 1 warning(s), 17 saved
 scenario(s) passed`. The one warning is the plan loop of Stagecraft's own
 example, kept as written. Anything else, or no line: stop and show the user the
 output.
@@ -1270,16 +1386,16 @@ serve`, which prints the page's address.
 
 | Stage                                    | Do                                                                                                                                                   | Record                                                                                                                                                                                                                     | Who decides                                                    |
 | ---------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
-| `intake`                                 | Steps 2 and 3, up to writing `SP/app-spec.json`. For an app spec, no assessment is run                                                                 | `assessment` (the assessment record's `verdict`, `reason`, `chosen`; `build-functionality` for an app spec), the user's `reuse-choice`, `spec` (`name`, the absolute path of `SP/app-spec.json`, its `sha256sum`)    | `reuse-approval`, `spec-approval`                              |
+| `intake`                                 | Steps 2 and 3, up to writing `SP/app-spec.json`. For an app spec, no assessment is run. On a yes to `extend-our-extension`, no app spec is prefilled: the spec is the outcome spec                                                                 | `assessment` (the assessment record's `verdict`, `reason`, `chosen`; `build-functionality` for an app spec), the user's `reuse-choice` (`extend` for a yes to `extend-our-extension`), `spec` (`name`, the absolute path of `SP/app-spec.json`, its `sha256sum`; for `extend`, the app's `NAME`, the absolute path of `OUTCOME` and its `sha256sum`)    | `reuse-approval`, `extend-approval`, `spec-approval`                              |
 | `record-existing`                        | The `done` path of **Reusing an existing extension**                                                                                                   | `build-result`                                                                                                                                                                                                             |                                                                |
-| `target`, `create-repo`                  | Step 4. For a repo that exists, make the worktree before recording `target`; otherwise record its path and make it in `create-repo`                   | `target` (`repository` as `REPO`, `checkout` as `W`, `branch`, `exists`, `route`), `repo-created`                                                                                                                          | `repo-creation`                                                |
+| `target`, `create-repo`                  | Step 4. For a repo that exists, make the worktree before recording `target`; otherwise record its path and make it in `create-repo`. For `extend`, the repo must exist: make the `extend/NAME-SHORT` worktree and run the extend workflow, as **Changing an app for another request** says, then take `existing-extend`, which goes to `plan`                   | `target` (`repository` as `REPO`, `checkout` as `W`, `branch`, `exists`, `route`: `build`, `reuse` or `extend`), `repo-created`, and for `extend`, `extended` (`name`, `request` as `ID`, `specDir` as `RQ`)                                                                                                                          | `repo-creation`                                                |
 | `generate`                               | Step 5: run `@puddleworks/puddleworks-factory-build` with exactly the inputs `dispatch` printed, then the rest of step 5                             | `draft` (`status` and `runId`, the run's `.id` from `swamp workflow run --json`)                                                                                                                                           |                                                                |
 | `plan`, `plan-review`                    | Step 6's plan, as the `plan` artifact. Its plan review is the `plan-review` stage, a dispatch: send its prompt as printed, not step 6's               | `plan`, then the reviewer's `plan-review` file                                                                                                                                                                              | `plan-approval`, or `revise` with the user's `plan-feedback`   |
 | `implement`                              | Step 7, and any fix a later stage sends back                                                                                                          | `change-summary` with the full SHA you committed and `manifestVersion`                                                                                                                                                     |                                                                |
 | `check`                                  | Step 8                                                                                                                                                | `checks`, and `quality`: the output of `swamp extension quality manifest.yaml --json` plus `commit`                                                                                                                       |                                                                |
-| `visibility`                             | Step 9. Ask again only if the recommendation changed since the recorded `visibility-choice`                                                           | `visibility-recommendation` (with `commit` and `canBePublic`), the user's `visibility-choice`, `manifest-visibility`                                                                                                     | `visibility-choice`                                            |
-| `round`                                  | Step 10 up to the round workflow                                                                                                                      | `round`: the round record's `.latest` round plus `name` and `outcome` (`review`, `skip` for `carried` or `committed`, `refused` with the workflow's `message`)                                                              | A third round (below)                                          |
-| `code-review`                            | Step 10's review. Send the dispatched prompt as printed, not step 10's; the reviewer writes the review report, `spec/acceptance.json` and the findings file | The reviewer's `code-review` file, and its usage with `record_usage`                                                                                                                                                       | `release-approval`: show the findings and the round            |
+| `visibility`                             | Step 9. Ask again only if the recommendation changed since the recorded `visibility-choice`                                                           | `package-visibility` (`extension`, and `before`: `PV`), `visibility-recommendation` (with `commit` and `canBePublic`), the user's `visibility-choice`, `manifest-visibility`                                                                                                     | `visibility-choice`                                            |
+| `round`                                  | Step 10 up to the round workflow                                                                                                                      | `round`: the round record's `.latest` round plus `name`, `record` (the record's own name), its `specDir` and `request` when it has them, and `outcome` (`review`, `skip` for `carried` or `committed`, `refused` with the workflow's `message`)                                                              | A third round (below)                                          |
+| `code-review`                            | Step 10's review. Send the dispatched prompt as printed, not step 10's; the reviewer writes the review report, `RQ/acceptance.json` and the findings file | The reviewer's `code-review` file, and its usage with `record_usage`                                                                                                                                                       | `release-approval`: show the findings and the round            |
 | `pr`                                     | Step 10's readiness, then step 11, then step 12's first readiness check                                                                               | `pull-request` (`commit` is `change-summary`'s, `head` the commit you pushed), `readiness` (for `head`), and, only if it is ready, `publish-request` with readiness's `summary`                                          | `publish-approval`: show `publish-request` and the summary     |
 | `pre-publish`                            | Step 12's readiness on `head`, the PR's head and the spec version check. Publish nothing                                                              | `publish-check`, with `passed` true only if all three hold                                                                                                                                                                 |                                                                |
 | `release`                                | Below                                                                                                                                                 | `release`                                                                                                                                                                                                                  |                                                                |
@@ -1299,22 +1415,36 @@ then the round workflow again with `grant=true`. Factory's count is the one that
 holds; if the two disagree (after a `reset`, say), follow Factory's.
 
 **Release.** `release` is Stagecraft's example stage, so its printed prompt is
-generic: publish exactly the approved request instead, always private, as step
-12 does. With `publish-request`'s `head` and `version`, from `W` checked out at
-`head`, run `(cd W && make publish VISIBILITY=private)`, whatever the user
+generic: publish exactly the approved request instead, as step 12 does, private
+unless `package-visibility` says the package was public before this build. With
+`publish-request`'s `head` and `version`, from `W` checked out at
+`head`, run `(cd W && make publish VISIBILITY=MV)`, whatever the user
 decided. Don't touch the GitHub repo's visibility here. Never pass
 `--visibility` or `--yes`, and never merge the PR. Record `release`, with `D`
 `publish-request`'s `visibility`, the user's decision:
 
 ```json
 {"via": "registry-push", "commit": "<change-summary's commit>", "head": "<publish-request's head>",
- "version": "VERSION", "visibility": "private", "decision": "D",
+ "version": "VERSION", "visibility": "MV", "decision": "D",
  "url": "https://swamp-club.com/extensions/COLLECTIVE/NAME"}
 ```
 
 `commit` is the reviewed commit, which the example's gate checks; `head` is
-what `record` checks against the approval, and `visibility` must be `private`.
-For `D` = `private`, take `released`. For `D` = `public`, take `make-public`.
+what `record` checks against the approval, and `visibility` is `MV`: how it
+was pushed. For `D` = `private`, take `released`. For `D` = `public`, take
+`make-public`. For a package that was public before this build (`visibility`
+`public`, `D` `public`), take `released-public`, which goes straight to
+`record`: the gates take it only when `package-visibility` says `public`, and
+then take neither of the other two.
+
+**Record.** Write step 12's build result with `publishedVisibility`
+`publish-request`'s `visibility`, which the `recorded` gate checks; after a
+public publication that is the record's `after`. For `D` = `private` there was
+no `publication` stage, so run step 12's private check first: if it fails
+because the package is public, stop and tell the user (`rework`, manual),
+rather than record `private` for a package that is public. After
+`released-public` there was none either: run step 12's check for `PV` =
+`public` first, with the name of the person who gave `publish-approval`.
 
 **Publication.** Only for a public decision. Making it public can't be undone,
 so ask the user again with `AskUserQuestion`, naming the package. Only on yes,
@@ -1413,13 +1543,23 @@ swamp workflow run @puddleworks/puddleworks-factory-revise --input name=NAME \
   | jq -r '.status + " " + ([.jobs[].steps[] | select(.status=="failed") | .error] | join(" | "))'
 ```
 
-`succeeded` means it wrote `W/spec/outcome-spec.vN.json` and
-`W/spec/change-plan.vN.md`, and brought `W/spec/app-spec.json`'s `source`,
-out-of-scope list and recipe phrases up to version `N`. It changes no code,
+`succeeded` means it wrote `W/RQ/outcome-spec.vN.json` and
+`W/RQ/change-plan.vN.md`, and brought `W/spec/app-spec.json`'s `source`,
+out-of-scope list and recipe phrases up to version `N`. In an app built before
+requests had folders, it first moved the request's files from `W/spec/` into
+`W/RQ`, as plain renames. It changes no code,
 tests, manifest or docs. On `failed`: `is for request` means the export is for
-another request; `already meets version` means the app is at that version or
+a request the app doesn't have, so follow **Changing an app for another
+request** below; `already meets version` means the app is at that version or
 newer; `No draft` means this swamp repo's model didn't build the app, so run it
-from the one that did.
+from the one that did. `is not finished`, `already has version`, `request.id`
+… `can't be used as it is`, `request.id` … `is too long` and `Rename it (git
+mv` mean what they do in that section's table.
+
+A newer version of a later request, one that **Changing an app for another
+request** added, is revised the same way. Its entry in
+`W/spec/app-spec.json`'s `requests` is brought up to version `N` instead of
+`source`, and it is again the request being built, with its own records.
 
 Commit what it wrote untouched, so the diff shows it:
 
@@ -1436,11 +1576,170 @@ of `W/CLAUDE.md` and `W/README.md`, and give the manifest a new `version:`.
 Wherever a step says `draft/NAME`, use the revision branch. The build result
 names version `N` and its hash, which is what Capture checks.
 
+Two things from step 5's draft are the app's, and the revise workflow doesn't
+write them:
+
+- **The app definition.** Keep `W/NAME.app-definition.json` in step with the
+  app's settings, as the plan says. An app built before the Factory wrote one
+  has none, and readiness blocks until it is there: write it as the Factory's
+  `docs/contracts/app-definition.md` says, from `W/spec/app-spec.json`'s
+  `settings`, and add it to `additionalFiles` in `W/manifest.yaml`.
+- **The package's visibility.** The package keeps the visibility it has, since
+  a push doesn't change it. Step 9 reads it, as `PV`, before it asks. For a
+  public package the user is told there that this version will be public the
+  moment it is pushed, the manifest and `ci.yml` say `visibility: public`
+  from before the review rounds, step 12 pushes it public, and
+  the build result records `public`.
+
 ### Proposing a revision from the build side
 
 If building shows the agreed spec has to change, propose the change in Capture
-rather than building past it: edit `W/spec/outcome-spec.vN.json` (the highest
+rather than building past it: edit `W/RQ/outcome-spec.vN.json` (the highest
 version) and propose it with the quick start's `### Propose a revision`, giving
 that file's **absolute** path and a one-sentence reason. Capture proposes it to
 the outcome owner as version `N+1`; once they agree and it is exported, revise
 the app from that export as above.
+
+## Changing an app for another request
+
+For a new request that changes an app another request built (see Input, and
+step 2's `extend-our-extension`), don't draft a skeleton, which would replace
+the finished code, and don't revise, which is for a request the app already
+has: change the app on a branch, from a change plan. `NAME` is the app's name,
+`ID` this request's `request.id`, and `RQ` its folder, `spec/requests/ID`.
+
+Make the branch from the app's `main`, as step 4 does, but name it
+`extend/NAME-SHORT` (`SHORT` is a few words for the request, lowercase with
+hyphens), and use its worktree as `W`. Skip the template clean-up. Then, from
+the swamp repo of step 1:
+
+```bash
+swamp workflow run @puddleworks/puddleworks-factory-extend --input name=NAME \
+  --input outcomeSpec=OUTCOME --input targetDir=W --json \
+  | jq -r '.status + " " + ([.jobs[].steps[] | select(.status=="failed") | .error] | join(" | "))'
+```
+
+`succeeded` means it wrote `W/RQ/outcome-spec.vN.json`, with every email
+removed, and `W/RQ/change-plan.vN.md`, which sets what the request asks beside
+what the app is today; listed the request in `W/spec/app-spec.json`'s
+`requests`; and recorded it as the request being built. In an app built before
+requests had folders, it also moved the first request's files from `W/spec/`
+into that request's folder, as plain renames. It changes no code, tests,
+manifest or docs. On `failed`:
+
+| Message contains                              | Meaning                                                | What unblocks it                                                |
+| --------------------------------------------- | ------------------------------------------------------ | --------------------------------------------------------------- |
+| `which NAME was built for`                    | The export is for the request the app was built for    | Follow **Revising an app that is already built**                |
+| `already has version`                         | The records or `W` hold another version or spec of it  | A revision: run the revise workflow, as the message says        |
+| `is already being changed for request`        | An earlier run did this; nothing is left to do         | Carry on from the change plan                                   |
+| `is not finished`                             | The build in hand is open, and the message says why    | Record its publish (step 12's result), or leave it: see below   |
+| `is for request` … `can't be moved`           | A file left in `W/spec/` is another request's          | Move it to that request's folder, or remove it                  |
+| `can't be built in this checkout`             | `W` holds another request's unpublished work           | Start on a branch from the app's `main`, without that work      |
+| `request.id` … `can't be used as it is`       | The Factory would hide part of the id in its records   | A new export, or an app of its own: the message says which      |
+| `request.id` … `is too long`                  | The id is past 120 characters as a folder's name       | A new export, or an app of its own: the message says which      |
+| `Rename it (git mv`                           | The first request's folder isn't named from its id     | Rename it as the message says, commit, run it again             |
+| `No draft`                                    | This swamp repo's model didn't build the app           | Run it from the one that did                                    |
+| `spec/app-spec.json` (missing, or not valid)  | The app's own spec can't be read or brought up to date | Fix it in `W`, then run it again                                |
+
+Commit what it wrote untouched, so the diff shows it:
+
+```bash
+git -C W add spec/
+git -C W commit -q -m "Take NAME to request ID"
+```
+
+Show the user the plan. If the request changes the app's purpose, inputs,
+settings, output, out-of-scope list or delivery, agree each change with the
+user and write it into `W/spec/app-spec.json`, as step 3 does; something the
+request puts in scope may be on the app's out-of-scope list today. The request's
+phrases stay in its outcome spec: `specification.recipe` in the app spec is the
+first request's. Then do step 6 with the plan as its starting point, and steps
+7 to 13, changing the finished code only where the plan says. Each phrase the
+request agreed needs a recipe that answers it: a recipe workflow of its own for
+a new method, listed in the manifest, or a wider pattern on one that is there.
+Update the app's section of `W/CLAUDE.md` and `W/README.md`, and give the
+manifest a new `version:`. Wherever a step says `draft/NAME`, use the extend
+branch.
+
+From here the request has records of its own, so wherever a step reads a record
+named for the app, read this request's: `plan-review-NAME.ID`,
+`visibility-NAME.ID`, `review-rounds-NAME.ID`, `readiness-NAME.ID`,
+`build-result-NAME.ID` and `publication-NAME.ID` (an id that needs it is
+written as in `RQ`). The app definition and the package's visibility are the
+app's, as **Revising an app that is already built** says. The
+workflows take `name=NAME` as before and find the request themselves:
+
+```bash
+swamp data query 'behavior("puddleworks-factory") && name == "requests-NAME"' \
+  --select content --json | jq -r '.results[0].building'
+```
+
+It prints `ID`. So the request gets its own two review rounds in step 10, the
+reviewer maps its acceptance criteria in `W/RQ/acceptance.json`, readiness
+checks its criteria and its phrases, and the build result names it as `source`
+and carries the recipes that answer its phrases, which is what Capture checks.
+The records of the request the app was built for are not changed. In step 12's
+version check, compare with this request's entry rather than `source`: write
+`($a[0].requests[] | select(.id == "ID")) as $s` in place of `$a[0].source as
+$s`.
+
+To go back to a request the app already has, run
+`@puddleworks/puddleworks-factory-revise` with its export: at a newer version
+it revises, and at the version the app already meets it only makes that request
+the one being built again.
+
+**One request is built at a time.** The request being built is one pointer for
+the app, not something the checkout says, and round, readiness and result file
+what they find under it. So give each request a branch of its own from the
+app's `main`, in a worktree that holds no other request's unfinished work, and
+finish or set aside one build before turning to another. The Factory refuses
+what it can tell is wrong:
+
+- `extend` refuses while the build in hand is open, `is not finished`: it has
+  a review round since its last publish, or, for the request the app was built
+  for, no published build result is recorded or the app was drafted or revised
+  after the last one, or, for a later request, it `has not been published` at
+  the version recorded. Its message gives the two ways out. If that build is
+  published, record it with step 12's result workflow, `publishedVersion` and
+  `publishedVisibility` included, and run extend again. If it will not be
+  published, ask the user with `AskUserQuestion` whether to leave it, saying
+  what is left; only on yes, run extend again with `--input leave=true`, the
+  user's yes to leaving that one build. What was left, and that it was not
+  published, is kept under `left` in `requests-NAME`. This works too when the
+  left build's branch is gone and when the app was built from an app spec
+  alone, where there is no request to turn back to.
+- The revise workflow refuses the same way, with the same two ways out and the
+  same `--input leave=true` on the user's yes, when it would turn to another
+  request than the one being built while that build is open. Revising the
+  request being built is never refused for this.
+- `extend` and the revise workflow refuse, with `leave=true` too, a `W` that
+  holds another later request that `has not been published`: the request
+  `can't be built in this checkout`, where round, readiness and result would
+  refuse. Use a branch from the app's `main` without that request's work.
+- Round and result refuse, and readiness blocks, when the request being built
+  is a later one and `W` doesn't hold its outcome spec at the version and hash
+  recorded (`has no outcome spec of it`, `holds version`, `is not the one
+  recorded`): `W` is another request's checkout, or the wrong branch.
+- They do the same when `W` holds a later request that `has not been
+  published` and isn't the one being built: `W` is that request's work, and the
+  pointer was turned away from it.
+
+The last two messages say how to turn to the right request with the revise
+workflow; the others say their own way out.
+
+The Factory can't tell the rest, so check it yourself. Before step 10's round,
+and again before step 12, the `requests-NAME` query above must print this
+branch's request (`null` for the request the app was built for). It can be
+wrong with nothing refused in two cases:
+
+- `extend` ran in a checkout where a patch had started: a build with no request
+  and no revision of its own, on an app already published, with no review round
+  and no build result yet. Nothing recorded says it is open. Its work is then in
+  this request's branch: start again on a branch from `main`.
+- `W` is another build's checkout and also holds the request being built,
+  because that request was published and merged. A build with no request of its
+  own, such as a patch, is filed under the request last built; to file it under
+  another, turn to that one with the revise workflow first.
+
+With `ENGINE` at `stagecraft`, this is the `extend` exit from `intake` and the
+`existing-extend` exit from `target` in **Driving Stagecraft**.

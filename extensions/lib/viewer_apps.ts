@@ -8,6 +8,11 @@
  * a draft named `readiness-foo` is the app `readiness-foo`, never foo's
  * readiness.
  *
+ * A later request that changes an app keeps a visibility, readiness and build
+ * result of its own, named with the request's key after the app's name and a
+ * dot (extensions/lib/requests.ts). The app's `requests` record says which
+ * request is being built, and the app shows that request's records.
+ *
  * @module
  */
 import type { BuildResult } from "../contracts/build_result_v1.ts";
@@ -15,6 +20,7 @@ import {
   AnyBuildResultSchema,
   type BuildResultV2,
 } from "../contracts/build_result_v2.ts";
+import type { SpecSource } from "../contracts/app_spec_v1.ts";
 import { RESOURCE_PREFIX } from "./names.ts";
 import {
   type DraftRecord,
@@ -23,21 +29,36 @@ import {
   PrefillSchema,
   type ReadinessRecord,
   ReadinessSchema,
+  type RequestsRecord,
+  RequestsSchema,
   type VisibilityRecord,
   VisibilitySchema,
 } from "./records.ts";
+import { requestKey, splitRecordName } from "./requests.ts";
 
 /** One app and its latest record of each kind, where there is one. */
 export interface App {
   name: string;
   prefill?: PrefillRecord;
   draft?: DraftRecord;
+  /**
+   * The later request the app is being changed for, when there is one: the
+   * visibility, readiness and build result are then that request's.
+   */
+  request?: { id: string; source: SpecSource; recordedAt: string };
   visibility?: VisibilityRecord;
   readiness?: ReadinessRecord;
   buildResult?: BuildResult | BuildResultV2;
 }
 
-type RecordKey = Exclude<keyof App, "name">;
+type RecordKey = Exclude<keyof App, "name" | "request">;
+
+/** The records a later request keeps for itself. */
+const PER_REQUEST: ReadonlySet<RecordKey> = new Set<RecordKey>([
+  "visibility",
+  "readiness",
+  "buildResult",
+]);
 
 /** Each spec the draft model writes: which field it fills, its prefix and schema. */
 const SPECS: Readonly<
@@ -83,31 +104,76 @@ function attributesOf(record: Record<string, unknown>): unknown {
 
 /**
  * The apps in swamp's records. A record of another spec, one whose name lacks
- * its spec's prefix, and one that fails its schema are left out.
+ * its spec's prefix, and one that fails its schema are left out. So is a
+ * later request's record, unless that request is the one being built.
  */
 export function appsFromRecords(records: unknown[]): App[] {
   const apps = new Map<string, App>();
   const versions = new Map<string, number>();
+  // Each later request's own records, by app name and then the request's key.
+  const later = new Map<string, Map<string, Record<string, unknown>>>();
+  const requests = new Map<string, RequestsRecord>();
   for (const record of records) {
     if (record === null || typeof record !== "object") continue;
     const r = record as Record<string, unknown>;
+    if (typeof r.name !== "string") continue;
+    const version = typeof r.version === "number" ? r.version : 0;
+    const newest = (seen: string) => {
+      if ((versions.get(seen) ?? -1) > version) return false;
+      versions.set(seen, version);
+      return true;
+    };
+    if (r.specName === "requests") {
+      const parsed = RequestsSchema.safeParse(attributesOf(r));
+      if (
+        parsed.success &&
+        r.name === `${RESOURCE_PREFIX.requests}${parsed.data.name}` &&
+        newest(`requests/${r.name}`)
+      ) requests.set(parsed.data.name, parsed.data);
+      continue;
+    }
     const spec =
       typeof r.specName === "string" && Object.hasOwn(SPECS, r.specName)
         ? SPECS[r.specName]
         : undefined;
-    if (!spec || typeof r.name !== "string") continue;
+    if (!spec) continue;
     if (!r.name.startsWith(spec.prefix)) continue;
-    const name = r.name.slice(spec.prefix.length);
+    const rest = r.name.slice(spec.prefix.length);
+    const { name, key } = PER_REQUEST.has(spec.key)
+      ? splitRecordName(rest)
+      : { name: rest, key: null };
     if (name === "") continue;
     const parsed = spec.schema.safeParse(attributesOf(r));
     if (!parsed.success) continue;
-    const version = typeof r.version === "number" ? r.version : 0;
-    const seen = `${spec.key}/${name}`;
-    if ((versions.get(seen) ?? -1) > version) continue;
-    versions.set(seen, version);
+    if (!newest(`${spec.key}/${rest}`)) continue;
+    if (key !== null) {
+      const ofApp = later.get(name) ?? new Map();
+      ofApp.set(key, { ...ofApp.get(key), [spec.key]: parsed.data });
+      later.set(name, ofApp);
+      continue;
+    }
     const app = apps.get(name) ?? { name };
     (app as unknown as Record<string, unknown>)[spec.key] = parsed.data;
     apps.set(name, app);
+  }
+  for (const [name, recorded] of requests) {
+    const app = apps.get(name);
+    const entry = recorded.requests.find((q) => q.id === recorded.building);
+    if (!app || !entry) continue;
+    let own: Record<string, unknown> = {};
+    try {
+      own = later.get(name)?.get(requestKey(entry.id)) ?? {};
+    } catch {
+      // An id that makes no key has no records.
+    }
+    app.request = {
+      id: entry.id,
+      source: entry.source,
+      recordedAt: entry.recordedAt,
+    };
+    for (const key of PER_REQUEST) {
+      (app as unknown as Record<string, unknown>)[key] = own[key];
+    }
   }
   return [...apps.values()];
 }
@@ -171,7 +237,8 @@ export const STAGES: ReadonlyArray<
 
 /**
  * The stage an app's records put it at, in Factory order. A record older than
- * the newest draft is about code since replaced, so it doesn't count, and a
+ * the newest draft, or than the later request the app is being changed for,
+ * is about code since replaced, so it doesn't count, and a
  * readiness check older than the visibility check is out of date too. A later
  * check doesn't undo a release: what was published stays published until a new
  * draft starts again. Record means the build result records what was
@@ -179,7 +246,7 @@ export const STAGES: ReadonlyArray<
  * published.
  */
 export function stageOf(app: App): Stage {
-  const drafted = app.draft?.renderedAt ?? "";
+  const drafted = app.request?.recordedAt ?? app.draft?.renderedAt ?? "";
   const { buildResult, readiness } = app;
   if (buildResult?.published && buildResult.builtAt >= drafted) {
     return "record";
@@ -212,6 +279,7 @@ function times(app: App): string[] {
   return [
     app.prefill?.prefilledAt,
     app.draft?.renderedAt,
+    app.request?.recordedAt,
     app.visibility?.assessedAt,
     app.readiness?.assessedAt,
     app.buildResult?.builtAt,

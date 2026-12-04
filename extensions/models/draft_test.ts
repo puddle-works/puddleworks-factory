@@ -740,6 +740,8 @@ const RESERVED = [
   "plan-review-",
   "assessment-",
   "review-rounds-",
+  "requests-",
+  "publication-",
 ];
 
 Deno.test("render: refuses an app name that starts with a reserved prefix", () => {
@@ -1306,7 +1308,11 @@ Deno.test("method: overwrite=true replaces existing files", async () => {
 });
 
 Deno.test("method: refuses a target that is not a swamp repo checkout", async () => {
-  const dir = await Deno.makeTempDir({ prefix: "not-apps-" });
+  // The real path: macOS's default temp folder is behind a symlink, which
+  // render refuses before it looks for .swamp.yaml.
+  const dir = await Deno.realPath(
+    await Deno.makeTempDir({ prefix: "not-apps-" }),
+  );
   try {
     await Deno.mkdir(`${dir}/extensions/models`, { recursive: true });
     await assertRejects(
@@ -1526,6 +1532,7 @@ Deno.test("check draft-rendered: a policy check before result, visibility, round
   assertEquals(check.appliesTo, [
     "result",
     "revise",
+    "extend",
     "planReview",
     "visibility",
     "round",

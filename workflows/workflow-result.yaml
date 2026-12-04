@@ -54,8 +54,10 @@ inputs:
     publishedVisibility:
       type: string
       description: >-
-        public or private: the visibility it was pushed with. Leave blank
-        until it is published; give it with publishedVersion.
+        public or private: who can see the package once the build is done,
+        which is not how it was sent to the registry. It is the after of the
+        publication record, and one that differs from it is refused. Leave
+        blank until it is published; give it with publishedVersion.
       default: ""
     examples:
       type: array

@@ -43,7 +43,29 @@ Deno.test("publication workflow: runs the publication method with every input", 
     "approvedBy",
     "decision",
     "name",
+    "targetDir",
   ]);
+  // Every argument of the method is an input of the workflow, passed on.
+  assertEquals(
+    Object.keys(workflow.inputs.properties).sort(),
+    Object.keys(model.methods.publication.arguments.shape).sort(),
+  );
+  for (const [name, value] of Object.entries(steps[0].task.inputs)) {
+    assertEquals(value, `\${{ inputs.${name} }}`);
+  }
+});
+
+Deno.test("publication workflow: targetDir left blank is the build's checkout", () => {
+  const blank = workflow.inputs.properties.targetDir.default;
+  assertEquals(blank, "");
+  assertEquals(
+    model.methods.publication.arguments.parse({
+      name: "my-app",
+      decision: "private",
+      targetDir: blank,
+    }).targetDir,
+    undefined,
+  );
 });
 
 Deno.test("publication workflow: a public decision passed with approvedBy left blank is refused", () => {

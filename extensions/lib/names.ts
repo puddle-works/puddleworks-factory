@@ -6,6 +6,10 @@
  * these prefixes would share an instance name with another app's resource,
  * and each would overwrite the other.
  *
+ * A later request that changes the app keeps records of its own, named as
+ * the first request's are with a dot and the request's key after the app
+ * name (lib/requests.ts `recordName`). No app name holds a dot.
+ *
  * @module
  */
 
@@ -20,6 +24,7 @@ export const RESOURCE_PREFIX = {
   assessment: "assessment-",
   planReview: "plan-review-",
   reviewRounds: "review-rounds-",
+  requests: "requests-",
   publication: "publication-",
 } as const;
 

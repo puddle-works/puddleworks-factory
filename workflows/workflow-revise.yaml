@@ -1,11 +1,17 @@
 id: 140a1578-5edf-484d-947e-fdd5380e1234
 name: "@puddleworks/puddleworks-factory-revise"
 description: >-
-  Take an app that is already built to a newly agreed version of its outcome
-  spec, for the same request. It writes the new outcome spec and a change plan
-  into the app's spec/ folder, brings spec/app-spec.json up to the new version,
-  and records the new version and hash on the puddleworks-factory model. It
+  Take an app that is already built to a newly agreed version of an outcome
+  spec it was built or changed for, for the same request. It writes the new
+  outcome spec and a change plan into that request's folder in the app's repo,
+  spec/requests/<request id>/ (moving the request's files there from spec/ in
+  an app built before requests had folders), brings spec/app-spec.json up to
+  the new version, and records the new version and hash on the
+  puddleworks-factory model. That request is then the one being built. It
   changes no code, tests, manifest or docs: the builder works from the plan.
+  When that turns away from another request's build that the records say is
+  open, it refuses: record that build's publish first, or set leave to leave
+  it. For a request the app does not have yet, run the extend workflow.
 version: 1
 
 inputs:
@@ -27,6 +33,15 @@ inputs:
         The app repo checkout to revise, on its revision branch. Leave blank
         to use the one the draft was written to.
       default: ""
+    leave:
+      type: boolean
+      description: >-
+        Set to true only on the user's yes: leave the build in hand, which is
+        not published and will not be, when this turns to another request than
+        the one being built. Without it the workflow refuses that turn while
+        the build in hand is open. What was left is kept in the requests
+        record.
+      default: false
   required:
     - name
     - outcomeSpec
@@ -53,3 +68,4 @@ jobs:
             name: ${{ inputs.name }}
             outcomeSpec: ${{ inputs.outcomeSpec }}
             targetDir: ${{ inputs.targetDir }}
+            leave: ${{ inputs.leave }}

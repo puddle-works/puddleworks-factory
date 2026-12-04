@@ -471,7 +471,7 @@ Deno.test("package: with herdr, step 10's reviewer replies with the files and th
   const flat = (await section("Step 10:")).replace(/\s+/g, " ");
   for (
     const want of [
-      "spec/acceptance.json",
+      "W/RQ/acceptance.json",
       "in your reply",
       "only sees the `Agent` tool",
       "round limit",
@@ -842,7 +842,7 @@ Deno.test("package: the docs say how a check after publishing is mapped and run"
   assertEquals(publish.includes('select(.status=="failed")'), true, "step 12");
   assertEquals(publish.includes("under your home with ~"), true, "step 12");
   assertEquals(
-    publish.includes("commit spec/acceptance.json on draft/NAME"),
+    publish.includes("commit RQ/acceptance.json on draft/NAME"),
     true,
     "step 12",
   );
@@ -859,4 +859,279 @@ Deno.test("package: the docs say how a check after publishing is mapped and run"
     true,
     "README",
   );
+});
+
+// Each request's spec files are in a folder of the app's repo (RQ in the
+// skill), and a request that changes an app another request built has a path
+// of its own, beside revising.
+Deno.test("package: the skill keeps each request's files in its folder, and never in spec/ itself", async () => {
+  const skill = await Deno.readTextFile(SKILL);
+  assertStringIncludes(skill, "`RQ` is the request's folder");
+  assertStringIncludes(skill, "spec/requests/ID");
+  // Only the old layout, named as such, keeps them in spec/ itself.
+  for (const flat of ["W/spec/outcome-spec", "W/spec/acceptance.json"]) {
+    assertEquals(skill.includes(flat), false, flat);
+  }
+  const step3 = await section("Step 3:");
+  assertStringIncludes(step3, "mkdir -p W/RQ");
+  assertStringIncludes(step3, "`requests-`");
+});
+
+Deno.test("package: the skill has a path for a request that changes an app another request built", async () => {
+  const skill = await Deno.readTextFile(SKILL);
+  const step2 = (await section("Step 2:")).replace(/\s+/g, " ");
+  assertStringIncludes(step2, "--input extend=");
+  assertStringIncludes(step2, "`extend-our-extension`");
+  assertStringIncludes(step2, "**Changing an app for another request**");
+  // Beside revising, and after it.
+  const revising = skill.indexOf("\n## Revising an app that is already built");
+  const changing = skill.indexOf("\n## Changing an app for another request");
+  assertEquals(revising > 0 && changing > revising, true, "the section");
+  const flat = (await section("Changing an app for another request"))
+    .replace(/\s+/g, " ");
+  for (
+    const want of [
+      "@puddleworks/puddleworks-factory-extend",
+      "W/RQ/change-plan.vN.md",
+      "review-rounds-NAME.ID",
+      "readiness-NAME.ID",
+      "build-result-NAME.ID",
+      "puddleworks-factory-revise",
+      "no code, tests, manifest or docs",
+    ]
+  ) assertStringIncludes(flat, want);
+  assertStringIncludes(
+    skill.slice(0, skill.indexOf("\n## Settings")),
+    "**Changing an app for another request**",
+    "the run at a glance",
+  );
+});
+
+// Which request is being built is a pointer on the model. The skill says
+// what the Factory refuses on its own and what the builder has to check.
+Deno.test("package: the skill says what guards the request being built, and what the builder checks", async () => {
+  const flat = (await section("Changing an app for another request"))
+    .replace(/\s+/g, " ");
+  for (
+    const want of [
+      "One request is built at a time",
+      "review round",
+      "has no outcome spec of it",
+      "has not been published",
+      "The Factory can't tell",
+      "must print this branch's request",
+      "is filed under the request last built",
+      // An open build is refused with or without a review round, and the
+      // builder may leave one that will not be published.
+      "no published build result",
+      "drafted or revised",
+      "`--input leave=true`",
+      "the user's yes",
+      "`left`",
+      // Turning with revise is held to the same rule.
+      "The revise workflow refuses the same way",
+      "can't be built in this checkout",
+    ]
+  ) assertStringIncludes(flat, want);
+  // Only the checkout refusals point at revise; extend's says its own two.
+  assertEquals(
+    flat.includes("Each message says how to turn to the right request"),
+    false,
+  );
+  assertEquals(flat.includes("had no review round yet"), false);
+  // What assess records for the verdict, as lib/assess.ts sets it.
+  const step2 = (await section("Step 2:")).replace(/\s+/g, " ");
+  assertStringIncludes(step2, "`chosen.method` is null");
+  assertStringIncludes(
+    step2,
+    "`chosen.type` is that extension's type when one of the candidates",
+  );
+  // A key is safe on a disk that ignores case.
+  const input = (await section("Input")).replace(/\s+/g, " ");
+  assertStringIncludes(input, "lower-case letter, digit, hyphen or underscore");
+  for (const doc of ["README.md", "docs/contracts/app-spec.md"]) {
+    assertStringIncludes(
+      (await Deno.readTextFile(new URL(doc, ROOT))).replace(/\s+/g, " "),
+      "lower-case letter",
+      doc,
+    );
+  }
+});
+
+Deno.test("package: Driving Stagecraft covers the extend route, and counts the definition's scenarios", async () => {
+  const flat = (await section("Driving Stagecraft")).replace(/\s+/g, " ");
+  for (const want of ["`extend-approval`", "`existing-extend`", "`extended`"]) {
+    assertStringIncludes(flat, want);
+  }
+  const definition = parse(
+    await Deno.readTextFile(
+      new URL("docs/stagecraft/factory-build.yaml", ROOT),
+    ),
+  ) as { definition: { stages: unknown[] }; scenarios: unknown[] };
+  assertStringIncludes(
+    flat,
+    `${definition.definition.stages.length} stages (…), 1 warning(s), ` +
+      `${definition.scenarios.length} saved scenario(s) passed`,
+  );
+});
+
+// Every first push is private, so how it was pushed says nothing. The build
+// result's published.visibility is who can see the package once the build is
+// done, which Capture reads: written after the publication step, by both
+// engines.
+Deno.test("package: the build result is written after publication, with the visibility the package then has", async () => {
+  const skill = await Deno.readTextFile(
+    new URL(".claude/skills/factory-build/SKILL.md", ROOT),
+  );
+  // No step records private for a package whatever it then is.
+  assertEquals(skill.includes("publishedVisibility=private"), false);
+  const publish = skill.slice(
+    skill.indexOf("## Step 12"),
+    skill.indexOf("## Step 13"),
+  );
+  const order = [
+    "make publish VISIBILITY=MV",
+    "puddleworks-factory-publication --input name=NAME",
+    "jq -r '.results[0].after'",
+    "puddleworks-factory-result --input name=NAME",
+    "--input publishedVisibility=$V",
+  ].map((text) => publish.indexOf(text));
+  assertEquals(order.includes(-1), false, String(order));
+  assertEquals(order, [...order].sort((a, b) => a - b));
+  const flat = publish.replace(/\s+/g, " ");
+  for (
+    const want of [
+      "who can see the package now, not how it was pushed",
+      "never record `private` for a package that is public",
+      // What a failed publication leaves, and the folder it runs in.
+      "run the workflow again, which is safe",
+      "--input targetDir=",
+    ]
+  ) assertStringIncludes(flat, want);
+  // The table of steps, the Stagecraft record stage and a revision agree.
+  assertStringIncludes(
+    (await section("The run at a glance")).replace(/\s+/g, " "),
+    "carry out the decision, and write the build result with who can see it",
+  );
+  const stagecraft = (await section("Driving Stagecraft")).replace(/\s+/g, " ");
+  assertStringIncludes(stagecraft, "**Record.**");
+  assertStringIncludes(
+    stagecraft,
+    "rather than record `private` for a package that is public",
+  );
+  assertStringIncludes(
+    (await section("Revising an app that is already built")).replace(
+      /\s+/g,
+      " ",
+    ),
+    "the build result records `public`",
+  );
+  for (
+    const [doc, want] of [
+      ["README.md", "who can see the package once the publication step"],
+      [
+        "docs/contracts/build-result.md",
+        "who can see the package once the publication step",
+      ],
+    ]
+  ) {
+    assertStringIncludes(
+      (await Deno.readTextFile(new URL(doc, ROOT))).replace(/\s+/g, " "),
+      want,
+      doc,
+    );
+  }
+});
+
+Deno.test("package: the docs say which collectives are ours, and what publication and revise refuse", async () => {
+  const skill = (await Deno.readTextFile(
+    new URL(".claude/skills/factory-build/SKILL.md", ROOT),
+  )).replace(/\s+/g, " ");
+  const readme = (await Deno.readTextFile(new URL("README.md", ROOT)))
+    .replace(/\s+/g, " ");
+  assertStringIncludes(skill, "`@puddleworks`, `@mesgme` and `$COLLECTIVE`");
+  assertStringIncludes(readme, "`@puddleworks`, `@mesgme` and the model's");
+  assertStringIncludes(readme, "a version below the one on record");
+  assertStringIncludes(readme, "`targetDir`, any folder that exists");
+  assertStringIncludes(readme, "30 seconds");
+});
+
+// The registry refuses a private push of a package that is already public
+// (swamp's publishing reference), so a later version of one is pushed public.
+// The manifest's visibility is part of the content hash the review is bound
+// to, so it is settled, and the user told, before the review rounds.
+Deno.test("package: a later version of a public package is pushed public, settled before the review", async () => {
+  const skill = await Deno.readTextFile(
+    new URL(".claude/skills/factory-build/SKILL.md", ROOT),
+  );
+  // The push follows the manifest, never a fixed private.
+  assertEquals(skill.includes("VISIBILITY=private"), false);
+  const decide = (await section("Step 9:")).replace(/\s+/g, " ");
+  for (
+    const want of [
+      "swamp extension visibility $COLLECTIVE/NAME --json",
+      "`PV`",
+      "public the moment step 12 pushes it",
+      "Private is not on offer",
+      "`visibility: public` in `W/manifest.yaml` and `W/.github/workflows/ci.yml`",
+      "before step 10",
+      "part of the content hash",
+      "`MV`",
+      // Where the publish script comes from, and that it takes public.
+      "puddle-tooling",
+    ]
+  ) assertStringIncludes(decide, want);
+  for (const heading of ["Step 10:", "Step 11:", "Step 12:"]) {
+    assertStringIncludes(
+      await section(heading),
+      "make publish VISIBILITY=MV",
+      heading,
+    );
+  }
+  const publish = (await section("Step 12:")).replace(/\s+/g, " ");
+  for (
+    const want of [
+      // A package that was already public: no second question.
+      "For `PV` = `public`",
+      // A no at the second question still leaves a record to write from.
+      "On no, run the private check above instead",
+      // A private push of a public package, if it was tried.
+      "set `visibility: public` as step 9 says",
+    ]
+  ) assertStringIncludes(publish, want);
+  const stagecraft = (await section("Driving Stagecraft")).replace(
+    /\s+/g,
+    " ",
+  );
+  for (const want of ["`package-visibility`", "`released-public`"]) {
+    assertStringIncludes(stagecraft, want);
+  }
+  assertStringIncludes(
+    (await section("Revising an app that is already built")).replace(
+      /\s+/g,
+      " ",
+    ),
+    "Step 9 reads it",
+  );
+  for (
+    const [doc, wants] of [
+      ["README.md", [
+        "A later version of a package that is already public",
+        "pushed public",
+        "before the review",
+      ]],
+      ["docs/adr/0004-private-first-publish-and-app-definition.md", [
+        "## Amendment",
+        "already public",
+        "released-public",
+        "not seen on a real push",
+      ]],
+    ] as const
+  ) {
+    const text = (await Deno.readTextFile(new URL(doc, ROOT))).replace(
+      /\s+/g,
+      " ",
+    );
+    for (const want of wants) assertStringIncludes(text, want, doc);
+  }
 });

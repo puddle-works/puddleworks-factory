@@ -1,0 +1,82 @@
+{
+  "extension": "@puddleworks/puddleworks-factory",
+  "version": "2026.12.04.2",
+  "reviewedAt": "2026-12-04T20:40:00Z",
+  "dimensions": [
+    {
+      "id": "credentials-secrets",
+      "verdict": "pass",
+      "note": "Read at af406e4. No credential is taken, stored or logged: the only global argument is typeScope; publication asks the registry with no login and leaves signing in to swamp; every log line, record and thrown error goes through guarded() and safeError() (draft.ts:1856-1904), and approvedBy is a name, recorded as given after the redactor. Drafted apps mark sensitive settings and pass CI secrets by reference."
+    },
+    {
+      "id": "logging-quality",
+      "verdict": "pass",
+      "note": "Each of the eleven methods logs what it starts on before any I/O and what it did, with placeholders, never interpolation. extend and revise log a build that was left. publication logs its success after the record; a failure is the thrown error, which names each problem."
+    },
+    {
+      "id": "error-handling",
+      "verdict": "pass",
+      "note": "Refusals come before anything is written: revise and extend build and check both records first, and writeSpec checks every path before the first rename. result's new refusal of a publishedVisibility that differs from the publication record's after (draft.ts:3609-3632) is before any write, and the suite's tests of it, for the first request and for a later one, pass in my run. publication is the one method that writes and then throws, on purpose: by then the package may be public, and the record with its problems is the only account; swamp's reference says data written before a failure is kept. Nit, not an issue: workflows/workflow-publication.yaml:4 and the method's description (draft.ts:4817) still say the first push is always private, which 2b3a0b9 made untrue for a later version of a public package."
+    },
+    {
+      "id": "testing-completeness",
+      "verdict": "pass",
+      "note": "My run at af406e4, macOS's default TMPDIR: deno fmt --check, Checked 135 files; deno test -A --permit-no-files, ok | 850 passed | 0 failed. Each of the fifth report's four findings is pinned: revise at the version on record (draft_revise_test.ts:1063), result against the publication record (draft_publication_test.ts:402 and :429, the test at draft_extend_test.ts:912), the result workflow's words (workflow_result_test.ts), and the skill's order, the README and the ADR (package_test.ts); the definition has two new saved scenarios and the drive script one new check. Not run by me: the Stagecraft validation and the drive script pull @swamp/stagecraft, and my task allows no network but the dry run; I read the gates and scenarios, and the lead says CI passed on this commit. Gaps, not issues: no model test of a public decision on a package that is already public (my scratch run: before public, after public, no problem, as the skill's step 12 needs), and none of the idempotency issue below."
+    },
+    {
+      "id": "idempotency-resilience",
+      "verdict": "issue",
+      "note": "The fifth report's finding here is fixed, run: another spec at the version on record, in a checkout that holds an older version, is refused for a later request and for the first, with record and files unchanged (draft.ts:3941-3951). Two lows remain; neither is a reason to hold the release. (1) Low, reproduced with scratch tests. revise takes the spec on record in a checkout that holds an older version, which 2b3a0b9's test makes explicit, but writes the request's entry again without its published (draft.ts:4028-4038), and for the first request moves the draft's renderedAt (draft.ts:4019). So a request that was published at that version reads as an open build: after B v3 was published and recorded, revise with B v3 in a checkout holding v1 left the entry with no published, and extend for another request was refused with 'is not finished: it has not been published at version 3 of its spec'; for the first request, 'it was drafted or revised (...) after its last published build result'. Ways out: run result again with publishedVersion, or leave=true, which records as left a build that was in fact published. extend keeps published in the same case (draft.ts:4245). It needs a published version revised again in a stale checkout, so it is unlikely. Fix (S): when the version and hash given are the record's, keep the entry's published and the draft's renderedAt. (2) Low, read in the definition and the skill, not run. With engine stagecraft, a person who decided public and then says no at the publication stage's second question has no exit that records the build: publication's exits are published (needs public-approval and the registry's 200) and manual rework to implement (docs/stagecraft/factory-build.yaml:1819-1854), and recorded needs capture-record's visibility to equal publish-request's, which says public (1916-1917). The package is already published, private, as the person wants, but the work item can end only by abandon, or by rework and a new version. 2b3a0b9 closed this for the steps engine (SKILL.md:1172-1176); the skill's Stagecraft section (1449-1461) has no words for a no. Nothing is exposed. Fix (S to M): an exit from publication to record for a declined public-approval, with the private check's record, and recorded taking private then."
+    },
+    {
+      "id": "api-contracts",
+      "verdict": "pass",
+      "note": "The fifth report's three findings here are fixed. (1) Its medium, a private push of a package that is already public: the skill reads swamp extension visibility before it asks (SKILL.md:755-782), a public package's manifest and ci.yml say public before the review rounds, steps 10 to 12 run make publish VISIBILITY=MV, and VISIBILITY=private appears nowhere; the README and ADR 0004's amendment say the same. In the definition, package-visibility is the only thing that opens a public manifest (decided, change), a public push (released-public) and its record (recorded): I read each CEL gate and both new scenarios, and found no path by which a package recorded private or absent, or with no package-visibility, is pushed public; make-public's added visibility: private keeps the two public exits apart. af406e4 binds the round and pr prompts' dry run to manifest-visibility, which decided has already tied to the reviewed commit. This agrees with swamp's publishing reference (a public push leaves an existing extension's visibility as it is; an already-public extension answers a private push with a conflict). No real push was made: that still rests on the reference. (2) result refuses a visibility the publication record contradicts, and both descriptions say who can see the package. (3) Step 12 says what a no means. Checked for me by the lead, not signed in, since I may not use the network: GET https://swamp-club.com/api/v1/extensions/@puddleworks/puddleworks-factory, the plain path publication asks (draft.ts:1488, 4922), answers 200, as does the percent-encoded form swamp's client uses. Not checked by anyone: that a private package answers 404 there; anything else would fail a private decision's check loudly, not pass it. Observations, not issues: package-visibility is recorded by the driver, is optional and is not tied to the build's package name, so a driver that skips it gets the old gates and a private push that the registry refuses; and step 9's reading takes any failed or empty answer as absent, which for a public package ends the same way, at step 12, exposing nothing."
+    },
+    {
+      "id": "resource-management",
+      "verdict": "pass",
+      "note": "Temp folders are removed on every path (copyCheckout, the app definition's throwaway repo, the recipe check's), the registry response body is cancelled, git and swamp have time limits and swamp is stopped by process group, and render stages each file beside its target and moves them only once all are written. publication's swamp and registry steps each have a limit and say what may have been left."
+    },
+    {
+      "id": "published-surface-hygiene",
+      "verdict": "pass",
+      "note": "README.md, LICENSE, docs/stagecraft/factory-build.yaml and the skill hold placeholders only: example.com hosts, /home/u paths in the definition's saved scenarios, 192.0.2.1 in the skill, and 127.0.0.1 for the viewer's own loopback. I searched them for addresses, home paths, internal hosts and token shapes and found none. The dry run's only warning family is review; the four inline deno-command acceptances are the documented git and swamp subprocesses."
+    },
+    {
+      "id": "schema-strictness",
+      "verdict": "pass",
+      "note": "Every argument and resource schema is a plain z.object, with no passthrough, catchall or any. The new PublicationSchema and RequestsSchema are strict, and each writeResource call's fields match its schema (I listed them for publication, requests, reviewRounds, readiness, visibility, planReview and buildResult); checkedResource refuses a mismatch before a write. latest.skeleton and latest.previous (lib/records.ts:141-143) are z.unknown because they hold swamp's own report, and the result schema render writes into a drafted app has items: z.array(z.unknown()) for the builder to replace."
+    },
+    {
+      "id": "lifetime-gc",
+      "verdict": "pass",
+      "note": "All ten resources, publication and requests included, set lifetime infinite and garbageCollection 20. The web model has no resources."
+    },
+    {
+      "id": "crud-completeness",
+      "verdict": "na",
+      "note": "Not a CRUD lifecycle model: the methods are the steps of one build, and each record is the latest account of its step for an app or a request."
+    },
+    {
+      "id": "preflight-checks",
+      "verdict": "pass",
+      "note": "draft-rendered (label policy) applies to result, revise, extend, planReview, visibility, round, readiness and publication, the two new methods included. assess, prefill and render are the ones that run before a draft exists."
+    },
+    {
+      "id": "instance-names",
+      "verdict": "pass",
+      "note": "A record is its prefix and the app's name; a later request's adds a dot and the request's key, which no app name can hold. render refuses a name starting with any prefix, requests- and publication- included, and no prefix starts another. A key is lower-case letters, digits, hyphen, underscore and ~hex, 120 characters at most, so it is one folder name, safe on a disk that ignores case and on Windows. result writes up to three records in one run, each under a different name."
+    },
+    {
+      "id": "data-access",
+      "verdict": "pass",
+      "note": "Methods read stored state with context.readResource only. The pre-flight check lists names with dataRepository.findAllForModel, which is what a check's context offers, and passes when that read fails so the method can say what went wrong."
+    },
+    {
+      "id": "version-upgrades",
+      "verdict": "pass",
+      "note": "manifest.yaml, the draft model and the web model are all at 2026.12.04.2, each model with an upgrade entry for it; draft's names 2b3a0b9's changes (result's refusal, revise at the version on record, the public package case). No migration is needed: every new field is optional and records written before are read as before. The dry run shows no versionDrift or versionBumpUpgrade warning, and the registry check says 2026.12.04.2 is not published."
+    }
+  ]
+}

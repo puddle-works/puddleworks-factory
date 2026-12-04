@@ -1,11 +1,13 @@
 /**
  * What changed between two agreed versions of one request's outcome spec, and
  * the change plan the builder works from to take an existing app to the new
- * version. Nothing here does I/O.
+ * version; and the plan for a later request that changes an app another
+ * request built. Nothing here does I/O.
  *
  * @module
  */
 import type { OutcomeSpec } from "../contracts/outcome_spec_v1.ts";
+import { requestDir } from "./requests.ts";
 
 /** One change between the versions, in the section it is in. */
 export interface SpecChange {
@@ -102,17 +104,34 @@ const WHAT_TO_DO: Record<string, string> = {
     "Check the code meets each constraint, and add tests where one can be tested.",
   assumptions: "Check the code doesn't rely on an assumption that was removed.",
   acceptanceCriteria:
-    "Write a test (or a manual check) for each added or changed criterion first, and drop the tests of a removed one. spec/acceptance.json is rewritten in review.",
+    "Write a test (or a manual check) for each added or changed criterion first, and drop the tests of a removed one. The acceptance map beside this request's outcome spec (acceptance.json) is rewritten in review.",
   "recipe.examples":
     "spec/app-spec.json's recipe now follows it. Widen or narrow the recipe workflow's pattern; readiness checks each phrase again.",
 };
 
-/** The change plan, as Markdown, that the builder works from. */
+/**
+ * What a change asks of the builder when the request is a later one. revise
+ * brings spec/app-spec.json's out-of-scope list and phrases up to the request
+ * the app was built for only: a later request's stay in its own outcome spec.
+ */
+const WHAT_TO_DO_LATER: Record<string, string> = {
+  "scope.out":
+    "spec/app-spec.json's outOfScope is the whole app's and was not changed. If the app's own list should change with it, agree that with the user and write it there. Anything this request lists must not be built for it; anything it no longer lists may now be built.",
+  "recipe.examples":
+    "spec/app-spec.json's recipe holds the phrases of the request the app was built for and was not changed. This request's phrases are in its outcome spec: add a recipe workflow for a new one, or widen or narrow the pattern of the one that answers them; readiness checks each phrase again.",
+};
+
+/**
+ * The change plan, as Markdown, that the builder works from. `later` says the
+ * request is not the one the app was built for, so only its entry in the app
+ * spec's `requests` was brought up to the new version.
+ */
 export function changePlan(
   name: string,
   old: OutcomeSpec,
   now: OutcomeSpec,
   changes: SpecChange[],
+  options: { later?: boolean } = {},
 ): string {
   const from = old.specification.version;
   const to = now.specification.version;
@@ -140,16 +159,114 @@ export function changePlan(
   }
   lines.push("", "## What it affects", "");
   for (const section of [...new Set(changes.map((c) => c.section))]) {
-    lines.push(`- ${section}: ${WHAT_TO_DO[section]}`);
+    lines.push(
+      `- ${section}: ${
+        (options.later && WHAT_TO_DO_LATER[section]) || WHAT_TO_DO[section]
+      }`,
+    );
   }
   lines.push(
     "",
     "## Every revision",
     "",
+    ...(options.later
+      ? [
+        "- This request changes an app another request built: only its entry in spec/app-spec.json's requests was brought up to this version. Everything the app does for its other requests must keep working.",
+      ]
+      : []),
     "- Agree with the user any change to inputs, settings, output or delivery in spec/app-spec.json; do not guess.",
     "- Update the app's section of CLAUDE.md (purpose, inputs, settings, out of scope) and the README to match.",
+    `- Keep ${name}.app-definition.json, at the repo's root, in step with the app's settings: it lists each one and whether it is secret, ships in the package (the manifest's additionalFiles), and readiness checks it against the type. An app built before app definitions has none: write it as docs/contracts/app-definition.md in the Factory says, and list it in additionalFiles.`,
     "- Bump the manifest's version.",
     "- Change the finished code only where this plan says; keep everything else as it is.",
   );
+  return lines.join("\n") + "\n";
+}
+
+const bullets = (items: string[], none: string): string[] =>
+  items.length ? items.map((i) => `- ${i}`) : [none];
+
+/**
+ * The plan, as Markdown, for a later request that changes an app another
+ * request built: what the request asks for, what the app is today, and what
+ * that means for the builder. `app` is the app's own spec as it stands.
+ */
+export function extensionPlan(
+  name: string,
+  app: { purpose: string; outOfScope: string[] },
+  now: OutcomeSpec,
+): string {
+  const s = now.specification;
+  const dir = requestDir(now.request.id);
+  const examples = s.recipe?.examples ?? [];
+  const whenEmpty = s.recipe?.whenEmpty?.trim();
+  const lines = [
+    `# Change plan: ${name}, for another request`,
+    "",
+    `Request: ${now.request.title} (version ${s.version})`,
+    "",
+    now.request.url,
+    "",
+    `${name} is already built. This request changes it; it does not replace ` +
+    "it, and everything the app does for the requests before this one must " +
+    "keep working.",
+    "",
+    "## What the request asks for",
+    "",
+    `Problem: ${s.problemStatement}`,
+    "",
+    `Desired outcome: ${s.desiredOutcome}`,
+    "",
+    "In scope:",
+    "",
+    ...bullets(s.scope.in, "Nothing is listed."),
+    "",
+    "Out of scope:",
+    "",
+    ...bullets(s.scope.out, "Nothing is listed."),
+    "",
+    "Constraints:",
+    "",
+    ...bullets(s.constraints, "None."),
+    "",
+    "Assumptions:",
+    "",
+    ...bullets(s.assumptions, "None."),
+    "",
+    "## Acceptance criteria",
+    "",
+    ...bullets(
+      s.acceptanceCriteria.map((c) => `${c.id}: ${c.text}`),
+      "No acceptance criteria were agreed.",
+    ),
+    "",
+    "## Phrases to answer",
+    "",
+    ...bullets(
+      examples.map((e) => `${JSON.stringify(e.phrase)}: ${e.answer}`),
+      "No phrases were agreed.",
+    ),
+    ...(examples.length && whenEmpty
+      ? ["", `With nothing to show, the answer is: ${whenEmpty}`]
+      : []),
+    "",
+    "## The app as it is",
+    "",
+    `Purpose: ${app.purpose}`,
+    "",
+    "Out of scope today:",
+    "",
+    ...bullets(app.outOfScope, "Nothing is listed."),
+    "",
+    "## What it affects",
+    "",
+    "- Agree with the user any change to the purpose, inputs, settings, output, out of scope or delivery in spec/app-spec.json; do not guess. Something this request puts in scope may be on the app's out-of-scope list today: agree taking it off.",
+    `- Write a test (or a manual check) for each acceptance criterion first. The reviewer maps them in ${dir}/acceptance.json; the requests before this one keep their own maps.`,
+    "- A phrase needs a recipe that answers it: a recipe workflow of its own for a new method, listed in the manifest, or a wider pattern on one that is there. Readiness checks this request's phrases, and its build result reports the recipes that answer them.",
+    "- Update the app's section of CLAUDE.md (purpose, inputs, settings, out of scope) and the README to match.",
+    `- Keep ${name}.app-definition.json, at the repo's root, in step with the app's settings: it lists each one and whether it is secret, ships in the package (the manifest's additionalFiles), and readiness checks it against the type. An app built before app definitions has none: write it as docs/contracts/app-definition.md in the Factory says, and list it in additionalFiles.`,
+    "- Bump the manifest's version.",
+    "- Change the finished code only where this request needs it; keep everything else as it is.",
+  ];
   return lines.join("\n") + "\n";
 }

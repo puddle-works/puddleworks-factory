@@ -33,6 +33,13 @@
  * `readiness` checks the independent review and summarises what would be
  * published (extensions/lib/readiness.ts).
  *
+ * An app that is built is never drafted again. `revise` takes it to a newer
+ * version of a request it already has, and `extend` changes it for another
+ * request; each writes that request's outcome spec and a change plan into
+ * `spec/requests/<request id>/` and makes it the request being built. A later
+ * request's records carry its id after the app's name
+ * (extensions/lib/requests.ts), so the first request's are never rewritten.
+ *
  * @module
  */
 import { z } from "npm:zod@4";
@@ -52,8 +59,24 @@ import {
   type SpecIo,
 } from "../lib/spec_source.ts";
 import { prefillAppSpec, slugFrom } from "../lib/prefill.ts";
-import { assess, CandidateSchema, MatchSchema } from "../lib/assess.ts";
-import { changePlan, specChanges } from "../lib/revision.ts";
+import {
+  assess,
+  CandidateSchema,
+  MatchSchema,
+  OUR_COLLECTIVES,
+} from "../lib/assess.ts";
+import { changePlan, extensionPlan, specChanges } from "../lib/revision.ts";
+import {
+  firstDirOf,
+  FLAT_DIR,
+  flatFiles,
+  MAX_KEY,
+  overLong,
+  recordName,
+  requestDir,
+  REQUESTS_DIR,
+  specDirOf,
+} from "../lib/requests.ts";
 import {
   type OutcomeSpec,
   parseOutcomeSpec,
@@ -69,7 +92,7 @@ import {
 import { assessVisibility, type CommitPeople } from "../lib/visibility.ts";
 import { linkProblem, safeData, safeText } from "../lib/redact.ts";
 import {
-  ACCEPTANCE_PATH,
+  acceptancePath,
   afterPublishPending,
   assessReadiness,
   REVIEW_DIMENSIONS,
@@ -116,9 +139,12 @@ import {
   AssessmentSchema,
   type DraftRecord,
   DraftSchema,
+  type LaterRequest,
   PlanReviewSchema,
   PrefillSchema,
   ReadinessSchema,
+  type RequestsRecord,
+  RequestsSchema,
   type ReviewRoundsRecord,
   ReviewRoundsSchema,
   VisibilitySchema,
@@ -1292,7 +1318,10 @@ const ResultArgsSchema = z.object({
   out: optional(z.string()),
   /** The version pushed to the registry, once it is published. Give it with publishedVisibility. */
   publishedVersion: optional(z.string().min(1)),
-  /** The visibility it was pushed with. Give it with publishedVersion. */
+  /**
+   * Who can see the package once the build is done, which is not how it was
+   * pushed: the publication record's `after`. Give it with publishedVersion.
+   */
   publishedVisibility: optional(z.enum(["public", "private"])),
   /** How each of the spec's recipe examples went, once they have been checked. */
   examples: optional(BuildExamplesV2Schema),
@@ -1321,6 +1350,14 @@ const AssessArgsSchema = z.object({
   delivery: z.enum(["packaged_script", "scheduled_workflow"]),
   /** The name to file it under. Defaults to the request's title as a slug. */
   name: optional(z.string().regex(/^[a-z0-9][a-z0-9-]*$/)),
+  /**
+   * One of our own extensions the request asks to change, e.g.
+   * `@puddleworks/stock-count`, when the builder knows it is for an app that
+   * is already built. With no exact fit the verdict is then
+   * extend-our-extension, not build-functionality. Ours are those of
+   * `@puddleworks`, `@mesgme` and the model's own `typeScope`.
+   */
+  extend: optional(z.string().regex(/^@[\w.-]+\/[\w.-]+$/)),
 });
 
 type AssessArgs = z.infer<typeof AssessArgsSchema>;
@@ -1357,9 +1394,37 @@ const ReviseArgsSchema = z.object({
   outcomeSpec: z.string().min(1),
   /** The app repo checkout to revise. Defaults to where the draft was written. */
   targetDir: optional(z.string().min(1)),
+  /**
+   * The user's yes to leaving the build in hand, which is not published and
+   * will not be, when this turns to another request than the one being built.
+   * Without it revise refuses that turn while the build in hand is open. What
+   * was left is kept in the requests record.
+   */
+  leave: z.boolean().default(false),
 });
 
 type ReviseArgs = z.infer<typeof ReviseArgsSchema>;
+
+const ExtendArgsSchema = z.object({
+  /** The name of the app to change, as drafted by `render` on this instance. */
+  name: z.string().regex(/^[a-z0-9][a-z0-9-]*$/),
+  /**
+   * The agreed puddleworks.dev/outcome-spec/v1 of another request than the
+   * one the app was built for: a file path, an https URL, or the spec itself
+   * as inline JSON.
+   */
+  outcomeSpec: z.string().min(1),
+  /** The app repo checkout to change. Defaults to where the draft was written. */
+  targetDir: optional(z.string().min(1)),
+  /**
+   * The user's yes to leaving the build in hand, which is not published and
+   * will not be. Without it extend refuses while that build is open. What was
+   * left is kept in the requests record.
+   */
+  leave: z.boolean().default(false),
+});
+
+type ExtendArgs = z.infer<typeof ExtendArgsSchema>;
 
 const PlanReviewArgsSchema = z.object({
   /** The app spec's name, as drafted by `render` on this instance. */
@@ -1403,6 +1468,13 @@ const PublicationArgsSchema = z.object({
    * decision: it changes the package's visibility, which can't be undone.
    */
   approvedBy: optional(z.string().trim().min(1)),
+  /**
+   * The folder to run swamp in. Defaults to the checkout of the build, which
+   * may be gone once its pull request is merged. swamp only asks the
+   * registry from there, so any folder that exists will do: nothing in it is
+   * read or changed.
+   */
+  targetDir: optional(z.string().min(1)),
 }).refine((a) => a.decision === "private" || a.approvedBy !== undefined, {
   path: ["approvedBy"],
   message:
@@ -1414,12 +1486,16 @@ type PublicationArgs = z.infer<typeof PublicationArgsSchema>;
 
 /** Where the registry says, to anyone not signed in, whether a package is there. */
 const REGISTRY_API = "https://swamp-club.com/api/v1/extensions/";
+/** How long the registry API has to answer. */
+const REGISTRY_SECONDS = 30;
 
 const PublicationSchema = z.object({
   name: z.string(),
   extension: z.string(),
   decision: z.enum(["public", "private"]),
   approvedBy: z.string().optional(),
+  /** The later request whose build this step was of, when it was one. */
+  request: z.string().optional(),
   /** The visibility swamp reported before and after. */
   before: z.string().nullable(),
   after: z.string().nullable(),
@@ -1444,7 +1520,8 @@ const RoundArgsSchema = z.object({
 type RoundArgs = z.infer<typeof RoundArgsSchema>;
 
 /** What a reviewer writes, which may be left uncommitted when a round starts. */
-const REVIEW_OUTPUT = /^(swamp-extension-review\/|spec\/acceptance\.json$)/;
+const REVIEW_OUTPUT =
+  /^(swamp-extension-review\/|spec\/(requests\/[^/]+\/)?acceptance\.json$)/;
 
 /** The part of a visibility resource that readiness needs. */
 const VisibilityAnswerSchema = VisibilitySchema.pick({
@@ -1584,9 +1661,6 @@ async function newCommits(
   }
 }
 
-/** Name of the build result resource for an app spec. */
-const resultName = (name: string) => `${RESOURCE_PREFIX.buildResult}${name}`;
-
 /** Where specs are read from. Tests swap these to avoid the network. */
 export const io: SpecIo = {
   readTextFile: (path) => Deno.readTextFile(path),
@@ -1658,6 +1732,7 @@ const SCHEMAS: Record<string, z.ZodType> = {
   readiness: ReadinessSchema,
   planReview: PlanReviewSchema,
   reviewRounds: ReviewRoundsSchema,
+  requests: RequestsSchema,
   publication: PublicationSchema,
 };
 
@@ -1888,17 +1963,61 @@ async function sha256(text: string): Promise<string> {
     .map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-/** The highest-version outcome spec in a spec/ folder, or null when none parses. */
-async function latestOutcomeIn(
+/** A text file of a checkout, by its path relative to the checkout. */
+interface RepoFile {
+  path: string;
+  text: string;
+}
+
+/**
+ * The files of a checkout's spec/ folder and of each request's folder under
+ * spec/requests/, with paths relative to the checkout. A folder that isn't
+ * there has none.
+ */
+async function specFiles(root: string): Promise<RepoFile[]> {
+  const files: RepoFile[] = [];
+  const entries = async (dir: string): Promise<Deno.DirEntry[]> => {
+    try {
+      return await Array.fromAsync(Deno.readDir(`${root}/${dir}`));
+    } catch (e) {
+      if (
+        e instanceof Deno.errors.NotFound ||
+        e instanceof Deno.errors.NotADirectory
+      ) return [];
+      throw e;
+    }
+  };
+  const filesIn = async (dir: string) => {
+    for (const e of await entries(dir)) {
+      if (!e.isFile) continue;
+      const path = `${dir}/${e.name}`;
+      files.push({ path, text: await Deno.readTextFile(`${root}/${path}`) });
+    }
+  };
+  await filesIn(FLAT_DIR);
+  for (const e of await entries(REQUESTS_DIR)) {
+    if (e.isDirectory) await filesIn(`${REQUESTS_DIR}/${e.name}`);
+  }
+  return files.sort((a, b) => a.path.localeCompare(b.path));
+}
+
+/**
+ * The highest agreed version of the outcome spec in one request's folder, or
+ * null when it holds none that parses.
+ */
+function latestAgreed(
+  files: RepoFile[],
   dir: string,
-): Promise<{ path: string; spec: OutcomeSpec } | null> {
+): { path: string; spec: OutcomeSpec } | null {
   let best: { path: string; spec: OutcomeSpec } | null = null;
-  if (!(await exists(dir))) return null;
-  for await (const e of Deno.readDir(dir)) {
-    if (!e.isFile || !/^outcome-spec\..*\.json$/.test(e.name)) continue;
+  for (const f of files) {
+    if (!f.path.startsWith(`${dir}/`)) continue;
+    if (!/^outcome-spec\.[^/]*\.json$/.test(f.path.slice(dir.length + 1))) {
+      continue;
+    }
     let value: unknown;
     try {
-      value = JSON.parse(await Deno.readTextFile(`${dir}/${e.name}`));
+      value = JSON.parse(f.text);
     } catch {
       continue;
     }
@@ -1908,10 +2027,613 @@ async function latestOutcomeIn(
       !best ||
       parsed.spec.specification.version > best.spec.specification.version
     ) {
-      best = { path: `${dir}/${e.name}`, spec: parsed.spec };
+      best = { path: f.path, spec: parsed.spec };
     }
   }
   return best;
+}
+
+/** An app's requests record, or null when no later request has changed it. */
+async function requestsOf(
+  context: MethodContext,
+  name: string,
+): Promise<RequestsRecord | null> {
+  const parsed = RequestsSchema.safeParse(
+    await context.readResource?.(`${RESOURCE_PREFIX.requests}${name}`),
+  );
+  return parsed.success ? parsed.data : null;
+}
+
+/**
+ * The build a method works on: the app's draft as the request being built
+ * sees it, and where that request's records are.
+ */
+interface Build {
+  /**
+   * The draft. For a later request its source, phrases, checkout and time
+   * are that request's, as extend or revise recorded them.
+   */
+  draft: DraftRecord;
+  /** The later request being built, or null for the request the app was built for. */
+  later: LaterRequest | null;
+  /** The app's requests record, when a later request has changed it. */
+  recorded: RequestsRecord | null;
+  /** The instance name of one of this request's records. */
+  record: (prefix: string) => string;
+}
+
+/**
+ * The build in hand for an app. With no requests record, or one that says
+ * the first request is being built, it is the draft itself and the records
+ * keep the app's own names, as they did before an app could have a later
+ * request.
+ */
+async function buildOf(
+  context: MethodContext,
+  draft: DraftRecord,
+): Promise<Build> {
+  const recorded = await requestsOf(context, draft.name);
+  const id = recorded?.building ?? null;
+  const later = recorded?.requests.find((r) => r.id === id) ?? null;
+  if (id !== null && later === null) {
+    throw new Error(
+      `The requests record of "${draft.name}" says request ${id} is being ` +
+        "built but does not hold it. Run " +
+        "@puddleworks/puddleworks-factory-extend with that request's outcome " +
+        "spec again.",
+    );
+  }
+  const record = (prefix: string) => recordName(prefix, draft.name, id);
+  if (later === null) return { draft, later, recorded, record };
+  const { recipe: _first, source: _source, ...app } = draft;
+  return {
+    draft: {
+      ...app,
+      source: later.source,
+      targetDir: later.targetDir,
+      renderedAt: later.recordedAt,
+      // The draft's recipe answers the first request's phrases. This
+      // request's are answered by whatever the builder adds for them.
+      ...(later.examples.length
+        ? {
+          recipe: {
+            examples: later.examples,
+            pieces: later.pieces,
+            reason:
+              "This request changes an app that is already built, so no recipe was drafted for its phrases.",
+          },
+        }
+        : {}),
+    },
+    later,
+    recorded,
+    record,
+  };
+}
+
+/**
+ * The folder, in a checkout, of the outcome spec and acceptance map of the
+ * request being built, given the checkout's spec files (lib/requests.ts).
+ */
+function specDirFor(
+  files: RepoFile[],
+  build: { later: LaterRequest | null; recorded: RequestsRecord | null },
+): string {
+  const found = specDirOf(
+    files,
+    build.later?.id ?? null,
+    build.recorded ? build.recorded.first : undefined,
+  );
+  if ("problem" in found) throw new Error(found.problem);
+  return found.dir;
+}
+
+/**
+ * Why a checkout is not the one to build the request in hand in, or null when
+ * nothing says so. Which request is being built is a pointer on the model,
+ * and round, readiness and result take only the app's name, so each asks this
+ * before it files anything under that request.
+ *
+ * A later request's checkout holds its outcome spec, at the version and hash
+ * recorded: extend and revise always write it. And a checkout that holds
+ * another later request never published is that request's work, since a
+ * request's files reach other branches only once it is published and merged.
+ */
+function checkoutProblem(
+  name: string,
+  files: RepoFile[],
+  build: { later: LaterRequest | null; recorded: RequestsRecord | null },
+): string | null {
+  const turn = `If this checkout is for another request of ${name}, run ` +
+    "@puddleworks/puddleworks-factory-revise with that request's outcome " +
+    "spec first, which makes it the one being built.";
+  const later = build.later;
+  if (later) {
+    const dir = requestDir(later.id);
+    const held = latestAgreed(files, dir);
+    const what = `${name} is being changed for request ${later.id}, at ` +
+      `version ${later.source.version} of its spec, and what is found here ` +
+      "would be filed under that request";
+    if (!held || held.spec.request.id !== later.id) {
+      return `${what}, but ${dir} has no outcome spec of it in this ` +
+        "checkout, so this is not that request's work. Check out the " +
+        `branch it is being changed on. ${turn}`;
+    }
+    if (held.spec.specification.version !== later.source.version) {
+      return `${what}, but ${dir} holds version ` +
+        `${held.spec.specification.version} of its outcome spec in this ` +
+        "checkout. Check out the branch with the version recorded; a newer " +
+        "agreed version is taken up with " +
+        `@puddleworks/puddleworks-factory-revise. ${turn}`;
+    }
+    if (held.spec.agreement.specHash !== later.source.specHash) {
+      return `${what}, but ${held.path} is not the one recorded for that ` +
+        "version: its specHash differs. Put back the agreed outcome spec, " +
+        "or take up the changed one with " +
+        `@puddleworks/puddleworks-factory-revise. ${turn}`;
+    }
+  }
+  const other = heldUnpublished(files, build.recorded, later?.id ?? null);
+  if (other) {
+    return `This checkout holds request ${other.id} ` +
+      `(${requestDir(other.id)}), which ${name} ` +
+      "was being changed for and which has not been published, but the " +
+      `request being built is ${
+        later ? later.id : "the one the app was built for"
+      }: what is found here would be filed under the wrong request. To ` +
+      `build request ${other.id} here, run ` +
+      "@puddleworks/puddleworks-factory-revise with its outcome spec, which " +
+      "makes it the one being built again. Otherwise use a checkout " +
+      "without that request's work.";
+  }
+  return null;
+}
+
+/**
+ * A later request, other than `except`, that was never published and whose
+ * outcome spec this checkout holds at the version and hash recorded: the
+ * checkout is that request's work.
+ */
+function heldUnpublished(
+  files: RepoFile[],
+  recorded: RequestsRecord | null,
+  except: string | null,
+): LaterRequest | null {
+  for (const other of recorded?.requests ?? []) {
+    if (other.id === except || other.published !== undefined) continue;
+    const held = latestAgreed(files, requestDir(other.id));
+    if (
+      held?.spec.request.id === other.id &&
+      held.spec.specification.version === other.source.version &&
+      held.spec.agreement.specHash === other.source.specHash
+    ) return other;
+  }
+  return null;
+}
+
+/**
+ * Refuse a request id the records would not hold as it is given. A request's
+ * folder is named from its id as given, and every record holds the id as the
+ * redactor leaves it, so an id the redactor changes would have a folder no
+ * record names, and two such ids could share one record.
+ */
+function keptId(id: string, where: string, advice = NEW_ID): void {
+  const long = overLong(id);
+  if (long !== null) {
+    throw new Error(
+      `${where} is too long to name a folder and records: ${long} ` +
+        `characters as a name, ${MAX_KEY} at most, where a character other ` +
+        "than a lower-case letter, digit, hyphen or underscore counts three " +
+        `for each of its bytes. Nothing was written. ${advice}`,
+    );
+  }
+  const kept = safeText(id);
+  if (kept === id) return;
+  throw new Error(
+    `${where} can't be used as it is. The Factory hides part of it wherever ` +
+      "it records it (what looks like a secret, or the part of a link a " +
+      `secret may be pasted into), so its records would hold "${kept}" ` +
+      "while the request's folder is named from the id as given, and the " +
+      `two would not match. Nothing was written. ${advice}`,
+  );
+}
+
+/** What to do about a request whose id `keptId` refuses, before it is built. */
+const NEW_ID = "Ask for the request to be exported again under an id of " +
+  "lower-case letters, digits, hyphens and underscores, which the records " +
+  `always keep whole, ${MAX_KEY} characters at most, then run this again ` +
+  "with that export.";
+
+/**
+ * Refuse the id of the request an app was built for, found at `at`, when a
+ * record is about to hold it. That request is built and its id can't change,
+ * so the advice is what can still be done with the app.
+ */
+function keptFirstId(
+  name: string,
+  first: { spec: OutcomeSpec } | null,
+  at: string | null,
+  id: string,
+): void {
+  if (!first) return;
+  keptId(
+    first.spec.request.id,
+    `${at ?? "The outcome spec"}'s request.id, the id of the request ` +
+      `${name} was built for,`,
+    `${name} can still be revised for the request it was built for while ` +
+      "it has no other request, since nothing is then named or recorded " +
+      `by that id, but it can't be changed for another one. Build request ` +
+      `${id} as an app of its own.`,
+  );
+}
+
+/**
+ * Refuse a checkout that holds a later request never published, other than
+ * the one `to` (null for the request the app was built for) that is about to
+ * be the one being built: round, readiness and result refuse it there.
+ */
+function refuseHeld(
+  name: string,
+  files: RepoFile[],
+  recorded: RequestsRecord | null,
+  to: string | null,
+): void {
+  const other = heldUnpublished(files, recorded, to);
+  if (!other) return;
+  throw new Error(
+    `This checkout holds request ${other.id} ` +
+      `(${requestDir(other.id)}), which ${name} was being changed for and ` +
+      `which has not been published, so ${
+        to === null ? "the request the app was built for" : `request ${to}`
+      } can't be built in this checkout: round, readiness and result would ` +
+      "refuse what they find here. Nothing was written or recorded. Use a " +
+      "branch from main, in a checkout without that request's work, and " +
+      "run this again there.",
+  );
+}
+
+/**
+ * Refuse a request given at another version or hash than the records hold
+ * for it. What is on record changes only by a revision, which writes what
+ * changed; extend and a revise that only turns to a request would otherwise
+ * set the record to, or build at, whatever a checkout holds.
+ */
+function asRecorded(
+  name: string,
+  id: string,
+  held: { version?: number; specHash?: string } | undefined,
+  given: { version: number; specHash: string },
+  checkout: { dir: string; version: number } | null,
+  /** Where the record of it is, for the message. */
+  where?: string,
+): void {
+  if (held?.version === undefined) return;
+  const version = held.version !== given.version;
+  if (!version && (held.specHash ?? given.specHash) === given.specHash) return;
+  throw new Error(
+    `${name} already has version ${held.version} of request ${id}'s spec, ` +
+      `on record${where ? ` (${where})` : ""}${
+        checkout
+          ? `, though ${checkout.dir} in this checkout holds version ` +
+            `${checkout.version}`
+          : ""
+      }; this is ${
+        version ? `version ${given.version}` : "another spec at that version"
+      }. A request's spec changes only by a revision, to a newer version ` +
+      `than the one on record: on the branch that holds version ` +
+      `${held.version} as recorded, run ` +
+      "@puddleworks/puddleworks-factory-revise with the version to build.",
+  );
+}
+
+/**
+ * The builds left so far, once `method` has made `to` the request being built
+ * (null for the request the app was built for). Turning away from an open
+ * build would have the rest of it filed under `to`, so that is refused, or,
+ * on the user's explicit yes (`leave`), recorded as left.
+ */
+async function leftOnTurning(
+  context: MethodContext,
+  method: "extend" | "revise",
+  draft: DraftRecord,
+  recorded: RequestsRecord | null,
+  first: { spec: OutcomeSpec } | null,
+  to: string | null,
+  leave: boolean,
+): Promise<RequestsRecord["left"]> {
+  const inHand = recorded?.building ?? null;
+  const open = inHand === to ? null : await openBuild(context, draft, recorded);
+  if (!open) return recorded?.left;
+  const of = inHand ?? first?.spec.request.id ?? recorded?.first ?? null;
+  if (!leave) {
+    throw new Error(
+      `${draft.name}'s build${of === null ? "" : ` for request ${of}`} ` +
+        `is not finished: ${open.why}. ${method} makes ${
+          to === null ? "the request the app was built for" : `request ${to}`
+        } the one being built, and the rest of that build would be filed ` +
+        "under it. If it is published, record that first " +
+        "(@puddleworks/puddleworks-factory-result with " +
+        "publishedVersion and publishedVisibility), then run this " +
+        "again. If it will not be published, run this again with " +
+        "leave=true, the user's yes to leaving it: what was left is " +
+        "kept in the requests record.",
+    );
+  }
+  const version = inHand === null
+    ? first?.spec.specification.version ?? draft.source?.version
+    : recorded?.requests.find((r) => r.id === inHand)?.source.version;
+  return [...(recorded?.left ?? []), {
+    request: inHand,
+    ...(version === undefined ? {} : { version }),
+    rounds: open.rounds,
+    why: open.why,
+    for: to,
+    leftAt: new Date().toISOString(),
+  }];
+}
+
+/** Say that a build was left, once the record that says so is written. */
+function logLeft(
+  context: MethodContext,
+  name: string,
+  before: RequestsRecord["left"],
+  after: RequestsRecord["left"],
+): void {
+  const entry = after?.at(-1);
+  if (!entry || (after?.length ?? 0) <= (before?.length ?? 0)) return;
+  context.logger.info(
+    "Left {name}'s build for {request}, on leave=true: {why}",
+    {
+      name,
+      request: entry.request === null
+        ? "the request it was built for"
+        : `request ${entry.request}`,
+      why: entry.why,
+    },
+  );
+}
+
+/**
+ * Why the records say the build in hand is open, with its review rounds
+ * since its last publish, or null when they say it is finished. extend would
+ * take an open build over: round, readiness and result would file the rest
+ * of it under the new request.
+ *
+ * The first request's build is open when no published build result is
+ * recorded, or the draft was rendered or revised after it (the viewer's own
+ * test of a release). A later request's is open until `result` records its
+ * publish on its entry. Either is open while it has review rounds since its
+ * last publish.
+ */
+async function openBuild(
+  context: MethodContext,
+  draft: DraftRecord,
+  recorded: RequestsRecord | null,
+): Promise<{ rounds: number; why: string } | null> {
+  const inHand = recorded?.building ?? null;
+  const reviewed = await reviewRounds(
+    context,
+    recordName(RESOURCE_PREFIX.reviewRounds, draft.name, inHand),
+  );
+  const rounds = reviewed
+    ? buildRounds(reviewed.rounds, reviewed.published ?? null).length
+    : 0;
+  const why: string[] = [];
+  if (rounds) {
+    why.push(
+      `it has ${rounds} review round${
+        rounds === 1 ? "" : "s"
+      } and is not published yet`,
+    );
+  }
+  if (inHand === null) {
+    const result = AnyBuildResultSchema.safeParse(
+      await context.readResource?.(
+        `${RESOURCE_PREFIX.buildResult}${draft.name}`,
+      ),
+    );
+    const published = result.success && result.data.published
+      ? result.data
+      : null;
+    if (!published) {
+      why.push("no published build result is recorded for it");
+    } else if (draft.renderedAt > published.builtAt) {
+      why.push(
+        `it was drafted or revised (${draft.renderedAt}) after its last ` +
+          `published build result (${published.builtAt})`,
+      );
+    }
+  } else {
+    const entry = recorded?.requests.find((r) => r.id === inHand);
+    if (entry && entry.published === undefined) {
+      why.push(
+        `it has not been published at version ${entry.source.version} of ` +
+          "its spec",
+      );
+    }
+  }
+  return why.length ? { rounds, why: why.join(", and ") } : null;
+}
+
+/**
+ * The request an app was built for, as extend and revise find it: its folder,
+ * its newest agreed outcome spec, and the moves that put every file of it
+ * still in spec/ into that folder. `files` is the checkout's spec files as
+ * they will be once moved.
+ *
+ * An app built before requests had folders has all of them in spec/. A move
+ * that stopped part way has left some there, beside the folder; they are the
+ * first request's too, and an outcome spec among them may be its newest.
+ */
+function firstRequest(
+  name: string,
+  files: RepoFile[],
+  recorded: RequestsRecord | null,
+): {
+  first: { path: string; spec: OutcomeSpec } | null;
+  /** Where the first request's outcome spec is now, before any move. */
+  at: string | null;
+  moves: Array<[string, string]>;
+  files: RepoFile[];
+} {
+  const found = firstDirOf(files, recorded ? recorded.first : undefined);
+  if ("problem" in found) throw new Error(found.problem);
+  const held = latestAgreed(files, found.dir);
+  if (held) {
+    // An id too long to name a folder: its files stay in spec/, as before
+    // requests had folders. Whether that will do is the caller's to say.
+    const long = overLong(held.spec.request.id);
+    if (long !== null && found.dir === FLAT_DIR) {
+      return { first: held, at: held.path, moves: [], files };
+    }
+    if (long !== null) {
+      throw new Error(
+        `${found.dir} holds the outcome spec of the request ${name} was ` +
+          `built for, whose id is too long to name a folder (${long} ` +
+          `characters as a name, ${MAX_KEY} at most). Such a request keeps ` +
+          `its files in ${FLAT_DIR}/ itself: move them there (git mv), then ` +
+          "run this again.",
+      );
+    }
+    // A folder made by hand under the plain id, where the id is written
+    // another way, is not the one this request's files are written to.
+    const named = requestDir(held.spec.request.id);
+    if (found.dir !== FLAT_DIR && found.dir !== named) {
+      throw new Error(
+        `${found.dir} holds the outcome spec of request ` +
+          `${held.spec.request.id}, which ${name} was built for, but that ` +
+          `request's folder is ${named}: a folder is named from the request ` +
+          "id, with every character other than a lower-case letter, digit, " +
+          "hyphen or underscore written as ~ and its bytes in hex, and that " +
+          "is where the request's files are read and written. Nothing was " +
+          `written. Rename it (git mv ${found.dir} ${named}), then run this ` +
+          "again.",
+      );
+    }
+  }
+  const left = flatFiles(files);
+  const id = held?.spec.request.id ??
+    (found.dir === FLAT_DIR ? null : recorded?.first ?? null);
+  const at = held?.path ?? null;
+  if (id === null || !left.length) {
+    return { first: held, at, moves: [], files };
+  }
+  const dir = requestDir(id);
+  for (const path of left) {
+    let other: unknown;
+    try {
+      other = JSON.parse(files.find((f) => f.path === path)!.text);
+    } catch {
+      continue;
+    }
+    const parsed = path.endsWith(".json") ? parseOutcomeSpec(other) : null;
+    if (parsed?.ok && parsed.spec.request.id !== id) {
+      throw new Error(
+        `${path} is for request ${parsed.spec.request.id}, not request ` +
+          `${id}, which ${name} was built for, so it can't be moved into ` +
+          `${dir} with that request's files. Move it to its own request's ` +
+          `folder under ${REQUESTS_DIR}/, or remove it, then run this again.`,
+      );
+    }
+  }
+  const moves = left.map((path): [string, string] => [
+    path,
+    `${dir}/${path.slice(FLAT_DIR.length + 1)}`,
+  ]);
+  const to = new Map(moves);
+  const moved = files.map((f) => ({ ...f, path: to.get(f.path) ?? f.path }));
+  return { first: latestAgreed(moved, dir), at, moves, files: moved };
+}
+
+/**
+ * An app spec's `requests` with one request's entry brought up to its
+ * source: in its place when it is listed, at the end when it is not.
+ */
+function listedWith(
+  listed: unknown,
+  id: string,
+  source: { url: string; version: number; specHash: string },
+): unknown[] {
+  const list = Array.isArray(listed) ? listed : [];
+  const entry = { id, ...source };
+  return list.some((r) => r?.id === id)
+    ? list.map((r) => r?.id === id ? entry : r)
+    : [...list, entry];
+}
+
+/** A requests record's list with one request recorded: in its place, or last. */
+function withRequest(
+  requests: LaterRequest[],
+  entry: LaterRequest,
+): LaterRequest[] {
+  return requests.some((r) => r.id === entry.id)
+    ? requests.map((r) => r.id === entry.id ? entry : r)
+    : [...requests, entry];
+}
+
+/**
+ * spec/app-spec.json of a checkout as a JSON object, or an error saying what
+ * is wrong with it and which method to run again.
+ */
+async function appSpecObject(
+  root: string,
+  method: string,
+  // deno-lint-ignore no-explicit-any
+): Promise<{ path: string; value: Record<string, any> }> {
+  const path = `${root}/spec/app-spec.json`;
+  if (!(await exists(path))) {
+    throw new Error(`Could not read ${path}: it does not exist.`);
+  }
+  let value;
+  try {
+    value = JSON.parse(await Deno.readTextFile(path));
+  } catch (e) {
+    throw new Error(
+      `${path} is not valid JSON (${
+        e instanceof Error ? e.message : String(e)
+      }). Fix it, then run ${method} again.`,
+    );
+  }
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    throw new Error(
+      `${path} is not a JSON object, so it is not an app spec. ` +
+        `Fix it, then run ${method} again.`,
+    );
+  }
+  return { path, value };
+}
+
+/**
+ * Move, then write, files of a checkout's spec/ folder, by paths relative to
+ * the checkout. Every path is checked first, so one that would land outside
+ * the checkout, or a move onto a file that is there, changes nothing. A move
+ * is a plain rename, so git shows it as one.
+ */
+async function writeSpec(
+  root: string,
+  moves: Array<[string, string]>,
+  writes: Array<[string, string]>,
+): Promise<void> {
+  for (const [from, to] of moves) {
+    await checkOutputPath(root, from);
+    await checkOutputPath(root, to);
+    if (await exists(`${root}/${to}`)) {
+      throw new Error(
+        `${to} is already there, so ${from} can't be moved to it. Remove ` +
+          "whichever is not the agreed one, then run this again.",
+      );
+    }
+  }
+  for (const [path] of writes) await checkOutputPath(root, path);
+  for (const [from, to] of moves) {
+    await Deno.mkdir(`${root}/${to.slice(0, to.lastIndexOf("/"))}`, {
+      recursive: true,
+    });
+    await Deno.rename(`${root}/${from}`, `${root}/${to}`);
+  }
+  for (const [path, text] of writes) {
+    await writeFileIn(`${root}/${path}`, text);
+  }
 }
 
 async function exists(path: string): Promise<boolean> {
@@ -1925,16 +2647,14 @@ async function exists(path: string): Promise<boolean> {
 }
 
 /**
- * The review rounds recorded for an app, oldest first, with the version last
- * published. Null when none is recorded yet.
+ * The review rounds in the record of that instance name, oldest first, with
+ * the version last published. Null when none is recorded yet.
  */
 async function reviewRounds(
   context: MethodContext,
-  name: string,
+  record: string,
 ): Promise<ReviewRoundsRecord | null> {
-  const raw = await context.readResource?.(
-    `${RESOURCE_PREFIX.reviewRounds}${name}`,
-  );
+  const raw = await context.readResource?.(record);
   const parsed = ReviewRoundsSchema.safeParse(raw);
   return parsed.success ? parsed.data : null;
 }
@@ -1950,8 +2670,11 @@ async function textAt(
   return out.code === 0 ? out.stdout : null;
 }
 
-/** Copy dir to a new temp directory, leaving out git, swamp data and dependencies. */
-async function copyCheckout(root: string): Promise<string> {
+/**
+ * Copy dir to a new temp directory, leaving out git, swamp data and
+ * dependencies. Null, with nothing left behind, when a file can't be copied.
+ */
+async function copyCheckout(root: string): Promise<string | null> {
   const to = await Deno.makeTempDir({ prefix: "factory-carry-" });
   const walk = async (rel: string) => {
     for await (const e of Deno.readDir(rel ? `${root}/${rel}` : root)) {
@@ -1965,7 +2688,12 @@ async function copyCheckout(root: string): Promise<string> {
       }
     }
   };
-  await walk("");
+  try {
+    await walk("");
+  } catch {
+    await Deno.remove(to, { recursive: true });
+    return null;
+  }
   return to;
 }
 
@@ -2003,7 +2731,10 @@ async function carriedReview(
     const changed =
       (await git(run, ["diff", "--name-only", since, "HEAD"], root))
         .split("\n").filter(Boolean);
+    // Without a copy nothing can show the content is the reviewed one, so
+    // there is no review to carry.
     const copy = await copyCheckout(root);
+    if (copy === null) return null;
     try {
       for (const path of changed) {
         const before = await textAt(run, root, since, path);
@@ -2041,7 +2772,7 @@ async function carriedReview(
  */
 export const model = {
   type: "@puddleworks/puddleworks-factory/draft",
-  version: "2026.12.04.1",
+  version: "2026.12.04.2",
   upgrades: [
     {
       toVersion: "2026.10.16.2",
@@ -2345,6 +3076,88 @@ export const model = {
         "required.",
       upgradeAttributes: (old: Record<string, unknown>) => old,
     },
+    {
+      toVersion: "2026.12.04.2",
+      description:
+        "assess counts this model's typeScope among our collectives, with " +
+        "@puddleworks and @mesgme. " +
+        "Every build ships an app definition, and the first push is always " +
+        "private (ADR 0004). render writes <name>.app-definition.json, a " +
+        "puddleworks.dev/app-definition/v1 of the spec's settings, and lists " +
+        "it in the manifest's additionalFiles; readiness blocks when it is " +
+        "missing, not shipped, for another package or disagrees with the " +
+        "type's global arguments, and now starts swamp to load the type for " +
+        "every app; build results gain optional appDefinition, and result " +
+        "writes a copy beside out. Adds the publication method, workflow and " +
+        "resource (publication-<name>): after the private push it makes the " +
+        "package public only with approvedBy, then asks the registry with no " +
+        "login, which has 30 seconds to answer; a step that gave no answer " +
+        "is a recorded problem that says whether the package may already be " +
+        "public. Its optional targetDir is the folder swamp runs in, the " +
+        "build's checkout when left out, and a folder that is gone is " +
+        "refused before anything is set. A build result's " +
+        "published.visibility is who can see the package after that step: " +
+        "result refuses a publishedVisibility that differs from the after " +
+        "of the build's publication record, when there is one. A later " +
+        "version of a package that is already public is the one case not " +
+        "pushed private first, since the registry refuses that: the " +
+        "factory-build skill and the Stagecraft definition push it public. " +
+        "An app built before this release has no app definition: " +
+        "readiness blocks its next build until one is written and listed in " +
+        "additionalFiles, as revise's and extend's change plans say. " +
+        "A new request can change an app another request built. Adds the " +
+        "extend method and workflow: it writes the request's outcome spec " +
+        "and a change plan, lists it in the app spec's new optional " +
+        "requests, and records it as the request being built in the new " +
+        "requests resource (requests-<name>), touching no code. assess " +
+        "takes an optional extend naming one of our extensions and may " +
+        "give the verdict extend-our-extension, whose chosen.method is " +
+        "null and chosen.type may be. Each request's outcome spec, " +
+        "acceptance map and change plans are read from " +
+        "spec/requests/<request id>/ in the app's repo; an app with them in " +
+        "spec/ itself is read as before, and extend and revise move them " +
+        "with plain renames. A later request has records of its own, named " +
+        "<record>-<name>.<request id>, for round, readiness, result, " +
+        "visibility and planReview, with its own two review rounds, and " +
+        "its build result names it as source; the first request's records " +
+        "keep their names and are not rewritten. Review rounds records gain " +
+        "optional request and specDir, readiness records optional request, " +
+        "and a later request's entry in the requests record optional " +
+        "published, which result sets. A later request's build result names " +
+        "the app definition in its own checkout, and its publication is a " +
+        "record of its own, with the request in its new optional request. " +
+        "revise also takes a later request to " +
+        "a newer version, and makes the request it is given the one being " +
+        "built. round and result refuse, and readiness blocks, a checkout " +
+        "that is not the request's being built, and extend refuses while " +
+        "the records say the build in hand is open: review rounds since " +
+        "its last publish, no published build result, drafted or revised " +
+        "since, or a later request not published. revise refuses the same " +
+        "way when it would turn to another request than the one being " +
+        "built. extend's and revise's optional leave, the user's yes, " +
+        "leaves such a build, and the requests record keeps what was left " +
+        "in its optional left. extend and revise also refuse a checkout " +
+        "that holds another later request never published, and a request " +
+        "given at another version or spec hash than the records hold: " +
+        "extend always, revise when it only turns to that request; revise " +
+        "also refuses a version below the one on record, and another spec " +
+        "at that version. A " +
+        "request's folder and records are named from its id, 120 characters " +
+        "at most as a name, where a character other than a lower-case " +
+        "letter, digit, hyphen or underscore counts three for each byte. " +
+        "extend, and revise once the app has a later request, refuse a " +
+        "request id that is longer, and one the records would not keep as " +
+        "it is given, one the redactor changes; an app with no later " +
+        "request is revised whatever its request's id, in spec/ when the id " +
+        "is too long to name a folder. Both " +
+        "refuse a first request whose folder is not named as its id is " +
+        "written; the requests record lists a request once. round carries " +
+        "no review, and leaves no copy in the temp folder, when the " +
+        "checkout can't be copied. render " +
+        "refuses an app name starting requests- or publication-. No data migration " +
+        "required: records written before are read as before.",
+      upgradeAttributes: (old: Record<string, unknown>) => old,
+    },
   ],
   globalArguments: GlobalArgsSchema,
   resources: {
@@ -2399,14 +3212,21 @@ export const model = {
     },
     reviewRounds: {
       description:
-        "Every adversarial review round of an app, by version and content hash, and what the latest one's reviewer needs: the report skeleton, the round before and the files changed since.",
+        "Every adversarial review round of an app, by version and content hash, and what the latest one's reviewer needs: the report skeleton, the round before, the files changed since and the folder of the request's spec. A later request that changes the app has a record of its own.",
       schema: ReviewRoundsSchema,
+      lifetime: "infinite" as const,
+      garbageCollection: 20,
+    },
+    requests: {
+      description:
+        "The requests that changed an app after it was built, as extend and revise recorded them, and which one is being built: its plan review, visibility, review rounds, readiness and build result are records of their own, named <record>-<app>.<request>.",
+      schema: RequestsSchema,
       lifetime: "infinite" as const,
       garbageCollection: 20,
     },
     publication: {
       description:
-        "The last publication step of an app: the decision, who said yes to it, the visibility swamp reported before and after, and what the registry answered someone not signed in.",
+        "The last publication step of an app: the decision, who said yes to it, the visibility swamp reported before and after, and what the registry answered someone not signed in. A later request that changes the app has a record of its own.",
       schema: PublicationSchema,
       lifetime: "infinite" as const,
       garbageCollection: 20,
@@ -2415,12 +3235,13 @@ export const model = {
   checks: {
     "draft-rendered": {
       description:
-        "Before result, revise, planReview, visibility, round, readiness and publication: this instance has rendered a draft. " +
+        "Before result, revise, extend, planReview, visibility, round, readiness and publication: this instance has rendered a draft. " +
         "Which app's draft is the method's own check, since checks get no arguments.",
       labels: ["policy"],
       appliesTo: [
         "result",
         "revise",
+        "extend",
         "planReview",
         "visibility",
         "round",
@@ -2457,8 +3278,11 @@ export const model = {
       description:
         "Before anything is built, decide from the candidate methods the builder found " +
         "whether one fits an agreed outcome spec exactly: a recipe (or, for a schedule, a " +
-        "workflow) in our own extension's repo or in an external pack or app repo, or " +
-        "build-functionality when none fits. Changes nothing; records the assessment resource.",
+        "workflow) in our own extension's repo or in an external pack or app repo. When " +
+        "none fits, the verdict is extend-our-extension if extend names one of our own " +
+        "extensions that the request changes, and build-functionality if not. Our own " +
+        "are those of @puddleworks, @mesgme and this model's typeScope. Changes " +
+        "nothing; records the assessment resource.",
       arguments: AssessArgsSchema,
       execute: method(async (args: AssessArgs, context: MethodContext) => {
         const from = sourceLabel(args.outcomeSpec);
@@ -2488,7 +3312,15 @@ export const model = {
           );
         }
         const name = args.name ?? slugFrom(outcome.request.title);
-        const assessment = assess(candidates, args.delivery, matches);
+        // The collective this model publishes under is ours too: the README
+        // has each user set it to their own.
+        const assessment = assess(
+          candidates,
+          args.delivery,
+          matches,
+          [...new Set([...OUR_COLLECTIVES, context.globalArgs.typeScope])],
+          args.extend,
+        );
         const record = checkedResource("assessment", {
           name,
           specSource: from,
@@ -2739,7 +3571,13 @@ export const model = {
         "(recipes, each with the phrases it answers, when there are several). " +
         "Records it as a resource and, with out, as a JSON file. With publishedVersion " +
         "it also records that version on the app's review rounds, if it has any: the " +
-        "next build's two rounds count from there.",
+        "next build's two rounds count from there. When the app is being changed for " +
+        "a later request (extend), the result is that request's: its source, the " +
+        "recipes that answer its phrases, and a record of its own, and its " +
+        "publishedVersion is kept on the requests record. publishedVisibility is who " +
+        "can see the package once the build is done, not how it was pushed: one that " +
+        "differs from what the build's publication record holds as after is refused. " +
+        "Refuses a checkout that is not the request's being built, as round does.",
       arguments: ResultArgsSchema,
       execute: method(async (args: ResultArgs, context: MethodContext) => {
         context.logger.info("Recording the build result for {name}", {
@@ -2760,6 +3598,38 @@ export const model = {
             "Pass publishedVersion and publishedVisibility together, or neither.",
           );
         }
+        // The request being built: the one the app was built for, or the
+        // later one extend recorded, with records of its own.
+        const build = await buildOf(context, draft.data);
+        const built = build.draft;
+        // published.visibility is who can see the package once the build is
+        // done. The publication step asked swamp that: what it was told is
+        // not contradicted here. A record where swamp gave no answer, or no
+        // record at all, decides nothing.
+        if (args.publishedVisibility) {
+          const publication = PublicationSchema.safeParse(
+            await context.readResource?.(
+              build.record(RESOURCE_PREFIX.publication),
+            ),
+          );
+          const seen = publication.success ? publication.data.after : null;
+          if (
+            (seen === "public" || seen === "private") &&
+            seen !== args.publishedVisibility
+          ) {
+            throw new Error(
+              `publishedVisibility is ${args.publishedVisibility}, but ` +
+                `${build.record(RESOURCE_PREFIX.publication)} says ` +
+                `${draft.data.modelType} is ${seen}, as swamp answered at ` +
+                `${publication.data!.checkedAt}. A build result's ` +
+                "published.visibility is who can see the package once the " +
+                "build is done, not how it was pushed: pass " +
+                `publishedVisibility=${seen}. If the package has changed ` +
+                "since, run @puddleworks/puddleworks-factory-publication " +
+                "again first. Nothing was recorded.",
+            );
+          }
+        }
         const repository = args.repository ?? draft.data.repository;
         if (!repository) {
           throw new Error(
@@ -2773,12 +3643,12 @@ export const model = {
         // What readiness found, unless the builder says otherwise.
         const readiness = ReadinessSchema.safeParse(
           await context.readResource?.(
-            `${RESOURCE_PREFIX.readiness}${args.name}`,
+            build.record(RESOURCE_PREFIX.readiness),
           ),
         );
         // A check from before the latest render was of other phrases.
         const checkedNow = readiness.data &&
-          readiness.data.assessedAt > draft.data.renderedAt;
+          readiness.data.assessedAt > built.renderedAt;
         const examples = args.examples?.length
           ? args.examples
           : checkedNow
@@ -2786,13 +3656,25 @@ export const model = {
           : undefined;
         const checkout = checkedNow
           ? readiness.data!.targetDir
-          : draft.data.targetDir;
+          : built.targetDir;
+        // A result is filed under the request being built, so the checkout
+        // it is of must be that request's.
+        const specs = build.recorded ? await specFiles(checkout) : [];
+        const wrong = checkoutProblem(args.name, specs, build);
+        if (wrong) throw new Error(wrong);
         // A published version is recorded only once each check that could
         // only run on it has passed: each one readiness listed, and each one
         // the map still marks for after publishing.
         if (args.publishedVersion) {
-          const map = await Deno.readTextFile(`${checkout}/${ACCEPTANCE_PATH}`)
-            .catch(() => null);
+          const mapPath = `${checkout}/${
+            acceptancePath(
+              specDirFor(
+                build.recorded ? specs : await specFiles(checkout),
+                build,
+              ),
+            )
+          }`;
+          const map = await Deno.readTextFile(mapPath).catch(() => null);
           // What readiness listed for this version, from before a render too.
           const pending = afterPublishPending(
             map,
@@ -2805,7 +3687,7 @@ export const model = {
             throw new Error(
               `${pending.join(", ")} ${
                 pending.length === 1 ? "is" : "are"
-              } checked by hand after publishing, and ${checkout}/${ACCEPTANCE_PATH} ` +
+              } checked by hand after publishing, and ${mapPath} ` +
                 `${
                   map === null ? "can't be read" : "doesn't say it passed yet"
                 } for this version. Run the check on the published version, ` +
@@ -2821,15 +3703,16 @@ export const model = {
         // checked.
         const published = args.publishedVersion
           ? await publishedRecipe(
-            draft.data,
+            built,
             checkout,
             examples,
             context,
           )
           : undefined;
+        // The app definition is the app's, in the checkout this build is of.
         const definition = await shippedDefinition(
           draft.data,
-          checkedNow ? readiness.data!.targetDir : draft.data.targetDir,
+          checkout,
           context,
         );
         const candidate: BuildResultV2 = {
@@ -2841,7 +3724,7 @@ export const model = {
           repository,
           buildRef: args.buildRef,
           ...(args.pullRequest ? { pullRequest: args.pullRequest } : {}),
-          ...(draft.data.source ? { source: draft.data.source } : {}),
+          ...(built.source ? { source: built.source } : {}),
           ...(args.publishedVersion && args.publishedVisibility
             ? {
               published: {
@@ -2894,7 +3777,7 @@ export const model = {
         const handles = [
           await context.writeResource(
             "buildResult",
-            resultName(args.name),
+            build.record(RESOURCE_PREFIX.buildResult),
             result,
           ),
         ];
@@ -2902,14 +3785,34 @@ export const model = {
         // the next build's first result has nothing published, and its
         // rounds must still count from here.
         const recorded = args.publishedVersion
-          ? await reviewRounds(context, args.name)
+          ? await reviewRounds(
+            context,
+            build.record(RESOURCE_PREFIX.reviewRounds),
+          )
           : null;
         if (recorded) {
           handles.push(
             await context.writeResource(
               "reviewRounds",
-              `${RESOURCE_PREFIX.reviewRounds}${args.name}`,
+              build.record(RESOURCE_PREFIX.reviewRounds),
               { ...recorded, published: args.publishedVersion },
+            ),
+          );
+        }
+        // A later request is published at this version of its spec: a
+        // checkout that holds it may from now on be another request's.
+        if (args.publishedVersion && build.later && build.recorded) {
+          handles.push(
+            await context.writeResource(
+              "requests",
+              `${RESOURCE_PREFIX.requests}${args.name}`,
+              checkedResource("requests", {
+                ...build.recorded,
+                requests: withRequest(build.recorded.requests, {
+                  ...build.later,
+                  published: args.publishedVersion,
+                }),
+              }),
             ),
           );
         }
@@ -2918,14 +3821,300 @@ export const model = {
     },
     revise: {
       description:
-        "Take an app already built to a newly agreed version of its outcome spec, for the " +
-        "same request: write the new outcome spec into spec/, bring spec/app-spec.json's " +
-        "source, out of scope and recipe phrases up to it, write spec/change-plan.vN.md " +
-        "(what changed and what it affects), and record the new source on the draft. It " +
+        "Take an app already built to a newly agreed version of an outcome spec it was " +
+        "built or changed for, for the same request: write the new outcome spec and " +
+        "change-plan.vN.md (what changed and what it affects) into that request's folder, " +
+        "spec/requests/<request id>/, moving the request's files there from spec/ in an app " +
+        "built before requests had folders. For the request the app was built for, bring " +
+        "spec/app-spec.json's source, out of scope and recipe phrases up to it and record " +
+        "the new source on the draft; for a later request, its entry in the app spec's " +
+        "requests and in the requests record. That request is then the one being built: " +
+        "when that turns away from another request's build that the records say is open, " +
+        "it refuses as extend does, and leave=true, the user's yes, leaves that build and " +
+        "records it. Refuses a checkout that holds another later request never published, " +
+        "a turn to a request at another version or spec hash than the records hold, " +
+        "a version below the one on record and another spec at that version, " +
+        "a first request whose folder is not named as its id is written and, once the app " +
+        "has a later request, a request id too long to name a folder (120 characters as a " +
+        "name) or that the records would not keep as it is given. It " +
         "never touches the app's code, tests, manifest or docs: the builder works from the plan.",
       arguments: ReviseArgsSchema,
       execute: method(async (args: ReviseArgs, context: MethodContext) => {
         context.logger.info("Revising {name} from {source}", {
+          name: args.name,
+          source: sourceLabel(args.outcomeSpec),
+        });
+        const raw = context.readResource
+          ? await context.readResource(args.name)
+          : null;
+        const draft = raw ? DraftSchema.safeParse(raw) : null;
+        if (!draft?.success) {
+          throw new Error(
+            `No draft of "${args.name}" has been rendered by this model instance. ` +
+              "Run @puddleworks/puddleworks-factory-build for the spec first.",
+          );
+        }
+        const recorded = await requestsOf(context, args.name);
+        // A later request may have been recorded in a checkout of its own,
+        // which only the outcome spec's request id can tell. Otherwise the
+        // checkout is checked before anything is read.
+        const known = args.targetDir ??
+          (recorded?.requests.length ? undefined : draft.data.targetDir);
+        if (known !== undefined) {
+          await checkDraftTarget(known.replace(/\/+$/, ""), draft.data);
+        }
+        const { spec: now, raw: agreed } = await loadOutcomeSpec(
+          args.outcomeSpec,
+          io,
+        );
+        const id = now.request.id;
+        const entry = recorded?.requests.find((r) => r.id === id) ?? null;
+        const root = (known ?? entry?.targetDir ?? draft.data.targetDir)
+          .replace(/\/+$/, "");
+        if (known === undefined) await checkDraftTarget(root, draft.data);
+        const { first, at, moves, files } = firstRequest(
+          args.name,
+          await specFiles(root),
+          recorded,
+        );
+        const firstId = first?.spec.request.id ?? recorded?.first ?? null;
+        // The request the app was built for, or a later one extend recorded.
+        const later = firstId !== id;
+        // An app with no later request has no record that holds a request
+        // id, so there any id will do, as it did before requests had folders.
+        if (later || recorded) {
+          keptId(id, "The outcome spec's request.id");
+          keptFirstId(args.name, first, at, id);
+        }
+        // The first request's files are in its folder by now, or still in
+        // spec/ when its id is too long to name one.
+        const dir = !later && first
+          ? first.path.slice(0, first.path.lastIndexOf("/"))
+          : requestDir(id);
+        const old = later ? latestAgreed(files, dir) : first;
+        if (!old) {
+          if (first) {
+            throw new Error(
+              `The outcome spec is for request ${id}, but ${args.name} was built ` +
+                `for request ${first.spec.request.id}. To change ${args.name} for ` +
+                "another request, run @puddleworks/puddleworks-factory-extend.",
+            );
+          }
+          throw new Error(
+            `${root}/spec has no outcome-spec.v*.json, so there is no agreed version to ` +
+              "revise from. Build it from the outcome spec instead.",
+          );
+        }
+        const from = old.spec.specification.version;
+        const to = now.specification.version;
+        const same = to === from &&
+          old.spec.agreement.specHash === now.agreement.specHash;
+        const metVersion = later
+          ? entry?.source.version ?? 0
+          : draft.data.source?.version ?? 0;
+        // Only revise and extend write the change plan, before the outcome
+        // spec, so an outcome spec at this version with its plan beside it
+        // and no record of it means the last run stopped before its record.
+        // A draft rendered without a source has none to compare, so the plan
+        // alone decides.
+        const planPath = old.path.replace(
+          /outcome-spec\.[^/]*\.json$/,
+          `change-plan.v${to}.md`,
+        );
+        const finishing = same && metVersion < to &&
+          files.some((f) => f.path === planPath);
+        // The version is met and recorded, but another request is the one
+        // being built: only say this one is again.
+        const turning = same && !finishing && recorded !== null &&
+          recorded.building !== (later ? id : null) &&
+          (!later || entry !== null);
+        if (to <= from && !finishing && !turning) {
+          throw new Error(
+            `${args.name} already meets version ${from} of the spec; this is version ${to}.`,
+          );
+        }
+        // Turning says this request is being built again, as the records
+        // hold it: not at whatever version this checkout happens to hold.
+        // And a revision is to a newer version than the records hold, which
+        // a checkout that holds an older one can't tell: at the version on
+        // record only the spec on record is taken, and below it none.
+        const held = later ? entry?.source : draft.data.source;
+        if (turning || (held?.version ?? 0) >= to) {
+          asRecorded(
+            args.name,
+            id,
+            held,
+            { version: to, specHash: now.agreement.specHash },
+            { dir, version: from },
+            later ? `recorded in ${entry?.targetDir}` : "the draft's record",
+          );
+        }
+        // Turning to another request than the one in hand leaves that
+        // build, as extend does: refused while it is open, or left on the
+        // user's explicit yes.
+        const left = await leftOnTurning(
+          context,
+          "revise",
+          draft.data,
+          recorded,
+          first,
+          later ? id : null,
+          args.leave,
+        );
+        refuseHeld(args.name, files, recorded, later ? id : null);
+        const { path: appSpecPath, value: appSpec } = await appSpecObject(
+          root,
+          "revise",
+        );
+        const changes = specChanges(old.spec, now);
+        const source = {
+          url: now.request.url,
+          version: to,
+          specHash: now.agreement.specHash,
+        };
+        const examples = now.specification.recipe?.examples ?? [];
+        const s = appSpec.specification ?? {};
+        // deno-lint-ignore no-explicit-any
+        const revised: Record<string, any> = later
+          ? { ...appSpec, requests: listedWith(appSpec.requests, id, source) }
+          : {
+            ...appSpec,
+            specification: {
+              ...s,
+              outOfScope: now.specification.scope.out,
+              ...(examples.length
+                ? {
+                  recipe: {
+                    ...(s.recipe ?? {}),
+                    examples,
+                    whenEmpty: now.specification.recipe?.whenEmpty ??
+                      s.recipe?.whenEmpty ?? "",
+                  },
+                }
+                : {}),
+            },
+            source,
+          };
+        if (!later && !examples.length) delete revised.specification.recipe;
+        const checked = parseAppSpec(revised);
+        if (!checked.ok) {
+          throw new Error(
+            `${appSpecPath} brought up to version ${to} is not a valid app spec, ` +
+              `so nothing was written:\n- ${checked.problems.join("\n- ")}`,
+          );
+        }
+        const recordedAt = new Date().toISOString();
+        const draftRecord = later || turning ? null : checkedResource("draft", {
+          ...draft.data,
+          source,
+          ...(draft.data.recipe
+            ? {
+              recipe: {
+                ...draft.data.recipe,
+                examples: examples.map((e) => e.phrase),
+              },
+            }
+            : {}),
+          // A readiness check from before now was of the old phrases.
+          renderedAt: recordedAt,
+        });
+        // The requests record says which request is being built. An app no
+        // later request has changed has none, and needs none.
+        const requestsRecord = later || recorded
+          ? checkedResource("requests", {
+            name: args.name,
+            first: firstId,
+            building: later ? id : null,
+            requests: later && !turning
+              ? withRequest(recorded?.requests ?? [], {
+                id,
+                source,
+                examples: examples.map((e) => e.phrase),
+                pieces: (now.specification.recipe?.pieces ?? []).map((p) =>
+                  p.name
+                ),
+                targetDir: root,
+                recordedAt,
+              })
+              : recorded?.requests ?? [],
+            ...(left ? { left } : {}),
+          })
+          : null;
+        // The app spec is written again when finishing too, since a restore
+        // or stash may have put the old one back. The outcome spec goes
+        // last: until it is written, a rerun starts over.
+        const appSpecFile: [string, string] = [
+          "spec/app-spec.json",
+          JSON.stringify(revised, null, 2) + "\n",
+        ];
+        const writes: Array<[string, string]> = turning
+          ? []
+          : finishing
+          ? [appSpecFile]
+          : [
+            appSpecFile,
+            [
+              `${dir}/change-plan.v${to}.md`,
+              changePlan(args.name, old.spec, now, changes, { later }),
+            ],
+            [
+              `${dir}/outcome-spec.v${to}.json`,
+              JSON.stringify(withoutEmails(agreed), null, 2) + "\n",
+            ],
+          ];
+        await writeSpec(root, moves, writes);
+        const handles = [];
+        if (draftRecord) {
+          handles.push(
+            await context.writeResource("draft", args.name, draftRecord),
+          );
+        }
+        if (requestsRecord) {
+          handles.push(
+            await context.writeResource(
+              "requests",
+              `${RESOURCE_PREFIX.requests}${args.name}`,
+              requestsRecord,
+            ),
+          );
+        }
+        logLeft(context, args.name, recorded?.left, left);
+        context.logger.info(
+          turning
+            ? "{name} is being built for request {id} again, at version {to}"
+            : finishing
+            ? "Recorded {name} at version {to}, whose files the last run wrote"
+            : "Revised {name} from version {from} to {to}",
+          { name: args.name, from, to, id },
+        );
+        return { dataHandles: handles };
+      }),
+    },
+    extend: {
+      description:
+        "Change an app already built for another request than the one it was built " +
+        "for, without drafting it again: write the request's agreed outcome spec, with " +
+        "email addresses removed, and change-plan.vN.md (what the request asks and what " +
+        "that means for the app as it is) into spec/requests/<request id>/, list the " +
+        "request in spec/app-spec.json's requests, and record it as the request being " +
+        "built, so round, readiness, result, visibility and planReview keep records of " +
+        "its own for it. An app built before requests had folders has its first " +
+        "request's files moved from spec/ into that request's folder. Refuses the " +
+        "request the app was built for, and a newer version of a request it already " +
+        "has: that is revise. Refuses while the records say the build in hand is " +
+        "open (review rounds since its last publish, no published build result, " +
+        "drafted or revised since, or a later request not published), since round, " +
+        "readiness and result file what they find under the request being built; " +
+        "leave=true, the user's yes, leaves that build and records it. Refuses a " +
+        "checkout that holds a later request never published, a request the records " +
+        "hold at another version or spec hash, a request id too long to name a folder " +
+        "(120 characters as a name) or that the records would not keep as it is " +
+        "given, and a first request whose folder is not named as its id is written. " +
+        "It never touches the app's code, " +
+        "tests, manifest or docs: the builder works from the plan.",
+      arguments: ExtendArgsSchema,
+      execute: method(async (args: ExtendArgs, context: MethodContext) => {
+        context.logger.info("Changing {name} for the request in {source}", {
           name: args.name,
           source: sourceLabel(args.outcomeSpec),
         });
@@ -2948,133 +4137,152 @@ export const model = {
           args.outcomeSpec,
           io,
         );
-        const old = await latestOutcomeIn(`${root}/spec`);
-        if (!old) {
-          throw new Error(
-            `${root}/spec has no outcome-spec.v*.json, so there is no agreed version to ` +
-              "revise from. Build it from the outcome spec instead.",
-          );
-        }
-        if (old.spec.request.id !== now.request.id) {
-          throw new Error(
-            `The outcome spec is for request ${now.request.id}, but ${args.name} was built ` +
-              `for request ${old.spec.request.id}.`,
-          );
-        }
-        const from = old.spec.specification.version;
+        const id = now.request.id;
+        keptId(id, "The outcome spec's request.id");
+        const dir = requestDir(id);
         const to = now.specification.version;
-        // Only revise writes the change plan, before the outcome spec, so an
-        // outcome spec at this version with its plan beside it and no record
-        // of it means the last run stopped before its record. A draft rendered
-        // without a source has none to compare, so the plan alone decides.
-        const finishing = to === from &&
-          old.spec.agreement.specHash === now.agreement.specHash &&
-          (draft.data.source?.version ?? 0) < to &&
-          await exists(`${root}/spec/change-plan.v${to}.md`);
-        if (to <= from && !finishing) {
+        const recorded = await requestsOf(context, args.name);
+        const { first, at, moves, files } = firstRequest(
+          args.name,
+          await specFiles(root),
+          recorded,
+        );
+        keptFirstId(args.name, first, at, id);
+        const firstId = first?.spec.request.id ?? recorded?.first ?? null;
+        if (firstId === id) {
           throw new Error(
-            `${args.name} already meets version ${from} of the spec; this is version ${to}.`,
+            `The outcome spec is for request ${id}, which ${args.name} was built ` +
+              "for. A new version of the same request is a revision: run " +
+              "@puddleworks/puddleworks-factory-revise.",
           );
         }
-        const appSpecPath = `${root}/spec/app-spec.json`;
-        if (!(await exists(appSpecPath))) {
-          throw new Error(`Could not read ${appSpecPath}: it does not exist.`);
-        }
-        let appSpec;
-        try {
-          appSpec = JSON.parse(await Deno.readTextFile(appSpecPath));
-        } catch (e) {
-          throw new Error(
-            `${appSpecPath} is not valid JSON (${
-              e instanceof Error ? e.message : String(e)
-            }). Fix it, then run revise again.`,
-          );
-        }
+        const entry = recorded?.requests.find((r) => r.id === id) ?? null;
+        const old = latestAgreed(files, dir);
+        const from = old?.spec.specification.version ?? 0;
         if (
-          typeof appSpec !== "object" || appSpec === null ||
-          Array.isArray(appSpec)
+          old &&
+          (to !== from ||
+            old.spec.agreement.specHash !== now.agreement.specHash)
         ) {
           throw new Error(
-            `${appSpecPath} is not a JSON object, so it is not an app spec. ` +
-              "Fix it, then run revise again.",
+            `${args.name} already has version ${from} of request ${id}'s spec, in ` +
+              `${dir}; this is ${
+                to === from ? "another spec at that version" : `version ${to}`
+              }. A new version of a request is a revision: run ` +
+              "@puddleworks/puddleworks-factory-revise.",
           );
         }
-        const changes = specChanges(old.spec, now);
+        // The version on record changes only by a revision, which writes
+        // what changed: this would set the record to another, older or newer.
+        asRecorded(
+          args.name,
+          id,
+          entry?.source,
+          { version: to, specHash: now.agreement.specHash },
+          old ? { dir, version: from } : null,
+        );
+        const met = entry?.source.version === to;
+        if (old && met && recorded?.building === id) {
+          throw new Error(
+            `${args.name} is already being changed for request ${id}, at version ` +
+              `${to} of its spec. Carry on from ${dir}/change-plan.v${to}.md.`,
+          );
+        }
+        // One request is built at a time, and round, readiness and result
+        // file what they find under it. An open build that this turned away
+        // from would have the rest of it filed under this request, so it is
+        // published first, or left on the user's explicit yes.
+        const left = await leftOnTurning(
+          context,
+          "extend",
+          draft.data,
+          recorded,
+          first,
+          id,
+          args.leave,
+        );
+        refuseHeld(args.name, files, recorded, id);
+        const { path: appSpecPath, value: appSpec } = await appSpecObject(
+          root,
+          "extend",
+        );
         const source = {
           url: now.request.url,
           version: to,
           specHash: now.agreement.specHash,
         };
-        const examples = now.specification.recipe?.examples ?? [];
-        const s = appSpec.specification ?? {};
-        const revised = {
+        const extended = {
           ...appSpec,
-          specification: {
-            ...s,
-            outOfScope: now.specification.scope.out,
-            ...(examples.length
-              ? {
-                recipe: {
-                  ...(s.recipe ?? {}),
-                  examples,
-                  whenEmpty: now.specification.recipe?.whenEmpty ??
-                    s.recipe?.whenEmpty ?? "",
-                },
-              }
-              : {}),
-          },
-          source,
+          requests: listedWith(appSpec.requests, id, source),
         };
-        if (!examples.length) delete revised.specification.recipe;
-        const checked = parseAppSpec(revised);
+        const checked = parseAppSpec(extended);
         if (!checked.ok) {
           throw new Error(
-            `${appSpecPath} brought up to version ${to} is not a valid app spec, ` +
+            `${appSpecPath} with request ${id} listed is not a valid app spec, ` +
               `so nothing was written:\n- ${checked.problems.join("\n- ")}`,
           );
         }
-        const record = checkedResource("draft", {
-          ...draft.data,
-          source,
-          ...(draft.data.recipe
-            ? {
-              recipe: {
-                ...draft.data.recipe,
-                examples: examples.map((e) => e.phrase),
-              },
-            }
-            : {}),
-          // A readiness check from before now was of the old phrases.
-          renderedAt: new Date().toISOString(),
+        const examples = now.specification.recipe?.examples ?? [];
+        const record = checkedResource("requests", {
+          name: args.name,
+          first: firstId,
+          building: id,
+          // Met already, and another request was being built since: the
+          // record of this one stands, with the time it was made.
+          requests: old && met && entry
+            ? recorded?.requests ?? []
+            : withRequest(recorded?.requests ?? [], {
+              id,
+              source,
+              examples: examples.map((e) => e.phrase),
+              pieces: (now.specification.recipe?.pieces ?? []).map((p) =>
+                p.name
+              ),
+              targetDir: root,
+              recordedAt: new Date().toISOString(),
+              // Started again where its folder is missing: what was
+              // published at this version and hash still is.
+              ...(met && entry?.published !== undefined
+                ? { published: entry.published }
+                : {}),
+            }),
+          ...(left ? { left } : {}),
         });
-        // The app spec is written again when finishing too, since a restore
-        // or stash may have put the old one back. The outcome spec goes
-        // last: until it is written, a rerun starts over.
-        const appSpecFile: [string, string] = [
-          "spec/app-spec.json",
-          JSON.stringify(revised, null, 2) + "\n",
+        // The outcome spec goes last: one that is there with no record of it
+        // means the last run stopped before its record, and this run finishes
+        // it. The app spec is written again then too, since a restore or
+        // stash may have put the old one back.
+        const planPath = `${dir}/change-plan.v${to}.md`;
+        const writes: Array<[string, string]> = [
+          ["spec/app-spec.json", JSON.stringify(extended, null, 2) + "\n"],
         ];
-        const files: Array<[string, string]> = finishing ? [appSpecFile] : [
-          appSpecFile,
-          [
-            `spec/change-plan.v${to}.md`,
-            changePlan(args.name, old.spec, now, changes),
-          ],
-          [
-            `spec/outcome-spec.v${to}.json`,
-            JSON.stringify(withoutEmails(agreed), null, 2) + "\n",
-          ],
-        ];
-        for (const [path] of files) await checkOutputPath(root, path);
-        for (const [path, text] of files) {
-          await writeFileIn(`${root}/${path}`, text);
+        if (!old || !files.some((f) => f.path === planPath)) {
+          writes.push([
+            planPath,
+            extensionPlan(args.name, {
+              purpose: checked.spec.specification.purpose,
+              outOfScope: checked.spec.specification.outOfScope,
+            }, now),
+          ]);
         }
-        const handle = await context.writeResource("draft", args.name, record);
+        if (!old) {
+          writes.push([
+            `${dir}/outcome-spec.v${to}.json`,
+            JSON.stringify(withoutEmails(agreed), null, 2) + "\n",
+          ]);
+        }
+        await writeSpec(root, moves, writes);
+        const handle = await context.writeResource(
+          "requests",
+          `${RESOURCE_PREFIX.requests}${args.name}`,
+          record,
+        );
+        logLeft(context, args.name, recorded?.left, left);
         context.logger.info(
-          finishing
-            ? "Recorded {name} at version {to}, whose files the last run wrote"
-            : "Revised {name} from version {from} to {to}",
-          { name: args.name, from, to },
+          old
+            ? "Recorded {name} as being changed for request {id}, whose files are in {dir}"
+            : "Wrote request {id}'s spec and plan for {name} to {dir}",
+          { name: args.name, id, dir },
         );
         return { dataHandles: [handle] };
       }),
@@ -3084,7 +4292,8 @@ export const model = {
         "Record a review of an app's build plan against its agreed spec, by a reviewer " +
         "that did not write the plan: the verdict (pass, concerns, pending or failed), " +
         "the reply, and the plan's hash, so a review stays with the version it was of. " +
-        "Advisory: it blocks nothing. Records the planReview resource.",
+        "Advisory: it blocks nothing. Records the planReview resource, one for each " +
+        "request the app is built or changed for.",
       arguments: PlanReviewArgsSchema,
       execute: method(async (args: PlanReviewArgs, context: MethodContext) => {
         context.logger.info("Recording the plan review for {name}: {verdict}", {
@@ -3094,12 +4303,14 @@ export const model = {
         const raw = context.readResource
           ? await context.readResource(args.name)
           : null;
-        if (!raw || !DraftSchema.safeParse(raw).success) {
+        const draft = raw ? DraftSchema.safeParse(raw) : null;
+        if (!draft?.success) {
           throw new Error(
             `No draft of "${args.name}" has been rendered by this model instance. ` +
               "Run @puddleworks/puddleworks-factory-build for the spec first.",
           );
         }
+        const build = await buildOf(context, draft.data);
         if (!(await exists(args.plan))) {
           throw new Error(
             `Could not read the plan: ${args.plan} does not exist.`,
@@ -3131,7 +4342,7 @@ export const model = {
         });
         const handle = await context.writeResource(
           "planReview",
-          `${RESOURCE_PREFIX.planReview}${args.name}`,
+          build.record(RESOURCE_PREFIX.planReview),
           record,
         );
         context.logger.info("Recorded the plan review for {name}: {verdict}", {
@@ -3150,7 +4361,8 @@ export const model = {
         "paths, internal hosts or private IPs must pass, and readiness holds a private app " +
         "to them too. Spec wording about who the app is for, or a secret in test code, " +
         "recommends private. Secrets are never repeated; emails are kept as their domain. " +
-        "Records the visibility resource.",
+        "Records the visibility resource, one for each request the app is built or " +
+        "changed for.",
       arguments: VisibilityArgsSchema,
       execute: method(async (args: VisibilityArgs, context: MethodContext) => {
         context.logger.info(
@@ -3167,7 +4379,8 @@ export const model = {
               "Run @puddleworks/puddleworks-factory-build for the spec first.",
           );
         }
-        const root = (args.targetDir ?? draft.data.targetDir).replace(
+        const build = await buildOf(context, draft.data);
+        const root = (args.targetDir ?? build.draft.targetDir).replace(
           /\/+$/,
           "",
         );
@@ -3189,7 +4402,7 @@ export const model = {
         });
         const handle = await context.writeResource(
           "visibility",
-          `${RESOURCE_PREFIX.visibility}${args.name}`,
+          build.record(RESOURCE_PREFIX.visibility),
           {
             name: args.name,
             targetDir: root,
@@ -3218,7 +4431,11 @@ export const model = {
         "to the new report path once the content hash, with the bump undone in a " +
         "copy, is the one that review was for. Round 2 and later name the round " +
         "before, its report and the files changed since. Starts swamp and git. " +
-        "Records the reviewRounds resource.",
+        "Records the reviewRounds resource: one for the request the app was built " +
+        "for, and one of its own for each later request, with its own two rounds. " +
+        "Refuses a checkout that is not the request's being built: one without a " +
+        "later request's outcome spec as recorded, or one that holds another later " +
+        "request never published.",
       arguments: RoundArgsSchema,
       execute: method(async (args: RoundArgs, context: MethodContext) => {
         context.logger.info(
@@ -3238,13 +4455,21 @@ export const model = {
               "Run @puddleworks/puddleworks-factory-build for the spec first.",
           );
         }
-        const root = (args.targetDir ?? draft.data.targetDir).replace(
+        const build = await buildOf(context, draft.data);
+        const root = (args.targetDir ?? build.draft.targetDir).replace(
           /\/+$/,
           "",
         );
         await checkDraftTarget(root, draft.data);
         const run = context.runGit ?? realGit;
         const swamp = context.runSwamp ?? realSwamp;
+        // A round is filed under the request being built, so the checkout
+        // must be that request's. Its reviewer writes its acceptance map in
+        // the request's folder.
+        const specs = await specFiles(root);
+        const wrong = checkoutProblem(args.name, specs, build);
+        if (wrong) throw new Error(wrong);
+        const specDir = specDirFor(specs, build);
 
         // A round is of one commit, so what it reviews can be shown later.
         const dirty = (await git(
@@ -3305,7 +4530,10 @@ export const model = {
         }
         const contentHash = dry.contentHash;
         const file = reportFile(pkg, contentHash);
-        const recorded = await reviewRounds(context, args.name);
+        const recorded = await reviewRounds(
+          context,
+          build.record(RESOURCE_PREFIX.reviewRounds),
+        );
         const rounds = recorded?.rounds ?? [];
         const published = recorded?.published ?? null;
         const decision = decideRound({
@@ -3417,10 +4645,12 @@ export const model = {
         );
         const handle = await context.writeResource(
           "reviewRounds",
-          `${RESOURCE_PREFIX.reviewRounds}${args.name}`,
+          build.record(RESOURCE_PREFIX.reviewRounds),
           {
             name: args.name,
             targetDir: root,
+            ...(build.later ? { request: build.later.id } : {}),
+            specDir,
             rounds: fresh ? [...rounds, round] : rounds,
             ...(published === null ? {} : { published }),
             latest: { ...round, skeleton: dry.skeleton, previous },
@@ -3433,12 +4663,14 @@ export const model = {
       description:
         "After the independent review, check the app is ready to publish: the review report " +
         "matches the manifest's name and version with no issue or pending verdict, every " +
-        "acceptance criterion in spec/ maps to tests that exist or a manual check " +
-        "(spec/acceptance.json), and the visibility checks, run again on the files as they " +
+        "acceptance criterion of the request being built maps to tests that exist or a " +
+        "manual check (acceptance.json beside its outcome spec, in spec/requests/<request " +
+        "id>/, or in spec/ in an app built before requests had folders), and the visibility checks, run again on the files as they " +
         "are now with the quality and repo visibility last given, pass, whatever the " +
         "manifest's visibility. If the spec has a recipe, each agreed phrase goes through the recipe " +
         "engine in a throwaway swamp repo, which needs swamp and network access, and " +
         "an app whose manifest says effects-read is run there to time it. " +
+        "A checkout that is not the request's being built blocks, as round refuses it. " +
         "Records the readiness resource with a one-screen summary.",
       arguments: ReadinessArgsSchema,
       execute: method(async (args: ReadinessArgs, context: MethodContext) => {
@@ -3459,7 +4691,8 @@ export const model = {
               "Run @puddleworks/puddleworks-factory-build for the spec first.",
           );
         }
-        const root = (args.targetDir ?? draft.data.targetDir).replace(
+        const build = await buildOf(context, draft.data);
+        const root = (args.targetDir ?? build.draft.targetDir).replace(
           /\/+$/,
           "",
         );
@@ -3472,7 +4705,7 @@ export const model = {
           : null;
         const answer = VisibilityAnswerSchema.safeParse(
           await context.readResource?.(
-            `${RESOURCE_PREFIX.visibility}${args.name}`,
+            build.record(RESOURCE_PREFIX.visibility),
           ),
         );
         context.logger.debug("Scanning {targetDir}", { targetDir: root });
@@ -3502,25 +4735,42 @@ export const model = {
         });
         const quality = await qualityOf(root, swamp);
         const tests = await (context.runTests ?? realTests(swamp))(root);
+        // The criteria, map and phrases are the request's being built, from
+        // its own folder.
+        const where = specDirOf(
+          files,
+          build.later?.id ?? null,
+          build.recorded ? build.recorded.first : undefined,
+        );
+        const specDir = "dir" in where ? where.dir : undefined;
+        // And the checkout must be that request's, or nothing found here
+        // says anything about it.
+        const specProblem = checkoutProblem(args.name, files, build) ??
+          ("problem" in where ? where.problem : undefined);
         const recipe = await recipeReadiness(
           files,
-          draft.data,
+          { ...build.draft, specDir },
           swamp,
           { dir: root },
         );
         const appDefinition = await appDefinitionBlockers(root, files, swamp);
         const earlier = ReadinessSchema.safeParse(
           await context.readResource?.(
-            `${RESOURCE_PREFIX.readiness}${args.name}`,
+            build.record(RESOURCE_PREFIX.readiness),
           ),
         );
-        const recorded = await reviewRounds(context, args.name);
+        const recorded = await reviewRounds(
+          context,
+          build.record(RESOURCE_PREFIX.reviewRounds),
+        );
         const rounds = buildRounds(
           recorded?.rounds ?? [],
           recorded?.published ?? null,
         );
         const readiness = assessReadiness({
           files,
+          specDir,
+          ...(specProblem ? { specProblem } : {}),
           rounds,
           recipe,
           review: reviewText === null
@@ -3547,10 +4797,11 @@ export const model = {
         });
         const handle = await context.writeResource(
           "readiness",
-          `${RESOURCE_PREFIX.readiness}${args.name}`,
+          build.record(RESOURCE_PREFIX.readiness),
           {
             name: args.name,
             targetDir: root,
+            ...(build.later ? { request: build.later.id } : {}),
             ...readiness,
             reviewFile,
             pullRequest: args.pullRequest ?? null,
@@ -3568,8 +4819,14 @@ export const model = {
         "make the package public with swamp extension visibility --set public --yes; " +
         "for private, change nothing. Then check from outside: the registry API, " +
         "asked with no login, must answer 200 for public and 404 for private, so a " +
-        "package that is public without a public decision is flagged. Records the " +
-        "publication resource, and fails on any problem.",
+        "package that is public without a public decision is flagged. The registry " +
+        "has 30 seconds to answer. Records the " +
+        "publication resource, one for each request the app is built or changed " +
+        "for, and fails on any problem; one from a step that gave no answer says " +
+        "whether the package may already be public, and running this again is " +
+        "safe. swamp runs in targetDir, or in the build's checkout when that is " +
+        "left out: any folder that exists will do, and one that is gone is refused " +
+        "before anything is set.",
       arguments: PublicationArgsSchema,
       execute: method(async (args: PublicationArgs, context: MethodContext) => {
         context.logger.info("Checking the publication of {name}: {decision}", {
@@ -3586,17 +4843,61 @@ export const model = {
               "Run @puddleworks/puddleworks-factory-build for the spec first.",
           );
         }
+        // The decision is one build's: the request's being built, with a
+        // record of its own, in that build's checkout.
+        const build = await buildOf(context, draft.data);
         const pkg = draft.data.modelType;
+        // swamp needs a folder to start in, and the build's checkout may be
+        // gone: say so before anything is asked or set.
+        const cwd = (args.targetDir ?? build.draft.targetDir).replace(
+          /\/+$/,
+          "",
+        );
+        const there = await Deno.stat(cwd).then(
+          (s) => s.isDirectory,
+          () => false,
+        );
+        if (!there) {
+          throw new Error(
+            (args.targetDir !== undefined
+              ? `targetDir ${cwd} is not a folder that exists. `
+              : `${cwd}, the checkout ${args.name} was last built in${
+                build.later ? ` for request ${build.later.id}` : ""
+              }, is not there any more, and swamp needs a folder to run ` +
+                "in. ") +
+              "Nothing was changed or recorded. Run this again with " +
+              "targetDir, any folder that exists: swamp only asks the " +
+              "registry from there, and reads and changes nothing in it.",
+          );
+        }
         const problems: string[] = [];
         const swamp = context.runSwamp ?? realSwamp;
         const set = args.decision === "public"
           ? ["--set", "public", "--yes"]
           : [];
+        // What a step that gave no answer may have left, and what to do.
+        const again = (set.length
+          ? `${pkg} may already be public, since swamp was asked to make it ` +
+            "so first. "
+          : "Nothing was set. ") +
+          "Running publication again is safe: it sets nothing that is " +
+          "already set, and asks again.";
         const cmd = ["extension", "visibility", pkg, ...set, "--json"];
-        const out = await swamp(cmd, draft.data.targetDir);
+        // A swamp that gives no answer in its time limit throws: the record
+        // is still written, with what the registry says.
+        const out = await swamp(cmd, cwd).catch((e: unknown) => {
+          problems.push(
+            `swamp ${cmd.join(" ")} did not finish: ${
+              safeText(e instanceof Error ? e.message : String(e))
+            }. ${again}`,
+          );
+          return null;
+        });
         let before: string | null = null;
         let after: string | null = null;
-        if (out.code !== 0) {
+        if (out === null) {
+          // Said above.
+        } else if (out.code !== 0) {
           problems.push(failure(cmd, out));
         } else {
           try {
@@ -3620,14 +4921,18 @@ export const model = {
           // No login: what anyone outside the collective sees.
           const res = await io.fetch(`${REGISTRY_API}${pkg}`, {
             redirect: "manual",
+            signal: AbortSignal.timeout(REGISTRY_SECONDS * 1000),
           });
           await res.body?.cancel();
           registryStatus = res.status;
         } catch (e) {
           problems.push(
-            `The registry API could not be asked about ${pkg}: ${
-              (e as Error).message
-            }`,
+            ((e as Error).name === "TimeoutError"
+              ? `The registry API did not answer about ${pkg} within ` +
+                `${REGISTRY_SECONDS} seconds.`
+              : `The registry API could not be asked about ${pkg}: ${
+                safeText((e as Error).message)
+              }.`) + ` ${again}`,
           );
         }
         if (registryStatus !== null && registryStatus !== expected) {
@@ -3639,9 +4944,10 @@ export const model = {
         }
         const handle = await context.writeResource(
           "publication",
-          `${RESOURCE_PREFIX.publication}${args.name}`,
+          build.record(RESOURCE_PREFIX.publication),
           {
             name: args.name,
+            ...(build.later ? { request: build.later.id } : {}),
             extension: pkg,
             decision: args.decision,
             ...(args.approvedBy ? { approvedBy: args.approvedBy } : {}),

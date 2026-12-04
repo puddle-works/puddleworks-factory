@@ -1,0 +1,1055 @@
+/**
+ * Tests for the draft model's `extend` method: change an app that one
+ * request built for another request, without drafting a skeleton and without
+ * touching its code.
+ *
+ * Run with:
+ *   ~/.swamp/deno/deno test -A extensions/models/draft_extend_test.ts
+ *
+ * @module
+ */
+import {
+  assertEquals,
+  assertRejects,
+  assertStringIncludes,
+} from "jsr:@std/assert@1.0.19";
+import { stub } from "jsr:@std/testing@1.0.21/mock";
+import { io, model } from "./draft.ts";
+import { appCheckout, approved } from "../lib/target_testing.ts";
+import { roundRecord } from "../lib/evidence_testing.ts";
+import { outcomeSpecHash } from "../lib/spec_source.ts";
+
+const APP_SPEC = await Deno.readTextFile(
+  new URL("../../docs/contracts/app-spec.v1.example.json", import.meta.url),
+);
+/** Request A, which the app was built for. */
+const A = JSON.parse(
+  await Deno.readTextFile(
+    new URL(
+      "../../docs/contracts/outcome-spec.v1.example.json",
+      import.meta.url,
+    ),
+  ),
+);
+const NAME = JSON.parse(APP_SPEC).name as string;
+const REPO = `https://github.com/example/${NAME}`;
+const A_ID = A.request.id as string;
+const B_ID = "e2d6574b-9005-4253-874e-33c44647f0e5";
+const B_DIR = `spec/requests/${B_ID}`;
+
+/** Request B, agreed later, which changes the same app. */
+async function requestB(
+  edit: (s: typeof A) => void = () => {},
+): Promise<string> {
+  const b = structuredClone(A);
+  b.request.id = B_ID;
+  b.request.title = "Send the reorder list to suppliers";
+  b.request.url = `https://capture.example.com/requests/${B_ID}`;
+  b.specification.version = 1;
+  b.specification.desiredOutcome = "Suppliers get the reorder list.";
+  b.specification.scope.in = ["A sendOrders method"];
+  b.specification.acceptanceCriteria = [
+    { id: "L1", text: "An order is sent to each supplier" },
+  ];
+  b.specification.recipe = {
+    examples: [{ phrase: "send this week's orders", answer: "Who got one." }],
+    pieces: [],
+    whenEmpty: "Nothing to order.",
+  };
+  b.agreement.agreedBy.email = "priya.shah@acme-stores.co.uk";
+  edit(b);
+  b.agreement.specHash = await outcomeSpecHash(b);
+  return JSON.stringify(b);
+}
+
+function makeContext() {
+  const store = new Map<string, Record<string, unknown>>();
+  return {
+    globalArgs: { typeScope: "@puddleworks" },
+    logger: { debug: () => {}, info: () => {}, warning: () => {} },
+    writeResource(_spec: string, name: string, data: Record<string, unknown>) {
+      store.set(name, structuredClone(data));
+      return Promise.resolve({ name });
+    },
+    readResource: (name: string) =>
+      Promise.resolve(structuredClone(store.get(name) ?? null)),
+    store,
+  };
+}
+
+type Ctx = ReturnType<typeof makeContext>;
+
+/** Every file under dir, relative to it, with its text, but for .git. */
+async function snapshot(dir: string): Promise<Record<string, string>> {
+  const out: Record<string, string> = {};
+  const walk = async (at: string) => {
+    for await (const e of Deno.readDir(at ? `${dir}/${at}` : dir)) {
+      const rel = at ? `${at}/${e.name}` : e.name;
+      if (rel === ".git") continue;
+      if (e.isDirectory) await walk(rel);
+      else out[rel] = await Deno.readTextFile(`${dir}/${rel}`);
+    }
+  };
+  await walk("");
+  return out;
+}
+
+/** Record that the build in hand was published, as step 12's result does. */
+const publish = (ctx: Ctx, version = "2026.11.10.1") =>
+  model.methods.result.execute(
+    model.methods.result.arguments.parse({
+      name: NAME,
+      buildRef: "c5aaad329c9ceb4edc0504a98ff5d6e5528ac8fd",
+      publishedVersion: version,
+      publishedVisibility: "private",
+    }),
+    ctx,
+  );
+
+/**
+ * An app built for request A, and published unless `published` is false.
+ * `layout` is where A's files are: `flat`, in spec/ itself, as every app was
+ * built before requests had folders; `folders`, in spec/requests/<A>/; or
+ * `none`, built from an app spec alone.
+ */
+async function withApp(
+  layout: "flat" | "folders" | "none",
+  fn: (dir: string, ctx: Ctx) => Promise<void>,
+  published = true,
+) {
+  const dir = await appCheckout(REPO, "factory-extend-");
+  try {
+    const ctx = makeContext();
+    await model.methods.render.execute(
+      model.methods.render.arguments.parse(
+        await approved({ spec: APP_SPEC, targetDir: dir, repository: REPO }),
+      ),
+      ctx,
+    );
+    const at = layout === "folders" ? `spec/requests/${A_ID}` : "spec";
+    await Deno.mkdir(`${dir}/${at}`, { recursive: true });
+    await Deno.writeTextFile(`${dir}/spec/app-spec.json`, APP_SPEC);
+    if (layout !== "none") {
+      await Deno.writeTextFile(
+        `${dir}/${at}/outcome-spec.v1.json`,
+        JSON.stringify(A),
+      );
+      await Deno.writeTextFile(
+        `${dir}/${at}/acceptance.json`,
+        '{"criteria":[]}',
+      );
+    }
+    if (published) await publish(ctx);
+    await fn(dir, ctx);
+  } finally {
+    await Deno.remove(dir, { recursive: true });
+  }
+}
+
+const run = (ctx: Ctx, args: object) =>
+  model.methods.extend.execute(
+    model.methods.extend.arguments.parse({ name: NAME, ...args }),
+    ctx,
+  );
+
+const requests = (ctx: Ctx) =>
+  ctx.store.get(`requests-${NAME}`) as {
+    first: string | null;
+    building: string | null;
+    left?: Array<{
+      request: string | null;
+      version?: number;
+      rounds: number;
+      why: string;
+      for: string;
+      leftAt: string;
+    }>;
+    requests: Array<{
+      id: string;
+      source: { url: string; version: number; specHash: string };
+      examples: string[];
+      targetDir: string;
+    }>;
+  };
+
+Deno.test("extend: writes the request's spec and plan in its own folder, and never touches the app's code", async () => {
+  await withApp("flat", async (dir, ctx) => {
+    const before = await snapshot(dir);
+    await run(ctx, { outcomeSpec: await requestB() });
+    const after = await snapshot(dir);
+    for (const [path, text] of Object.entries(before)) {
+      if (path.startsWith("spec/")) continue;
+      assertEquals(after[path], text, path);
+    }
+    assertEquals(
+      Object.keys(after).filter((p) => !p.startsWith("spec/")).sort(),
+      Object.keys(before).filter((p) => !p.startsWith("spec/")).sort(),
+    );
+    const saved = JSON.parse(after[`${B_DIR}/outcome-spec.v1.json`]);
+    assertEquals(saved.request.id, B_ID);
+    // The repo may be public one day: names stay, addresses don't.
+    assertEquals(after[`${B_DIR}/outcome-spec.v1.json`].includes("@"), false);
+    assertEquals(saved.agreement.agreedBy, { name: "Priya Shah", email: "" });
+    assertEquals(await outcomeSpecHash(saved), saved.agreement.specHash);
+    const plan = after[`${B_DIR}/change-plan.v1.md`];
+    assertStringIncludes(plan, "Send the reorder list to suppliers");
+    assertStringIncludes(plan, "- L1: An order is sent to each supplier");
+    assertStringIncludes(plan, `${B_DIR}/acceptance.json`);
+  });
+});
+
+Deno.test("extend: moves an old-layout app's first request into its folder, as plain renames", async () => {
+  await withApp("flat", async (dir, ctx) => {
+    const before = await snapshot(dir);
+    await run(ctx, { outcomeSpec: await requestB() });
+    const after = await snapshot(dir);
+    const moved = `spec/requests/${A_ID}`;
+    for (const file of ["outcome-spec.v1.json", "acceptance.json"]) {
+      assertEquals(after[`spec/${file}`], undefined, file);
+      assertEquals(after[`${moved}/${file}`], before[`spec/${file}`], file);
+    }
+    assertEquals(
+      Object.keys(after).filter((p) => p.startsWith("spec/")).sort(),
+      [
+        "spec/app-spec.json",
+        `${moved}/acceptance.json`,
+        `${moved}/outcome-spec.v1.json`,
+        `${B_DIR}/change-plan.v1.md`,
+        `${B_DIR}/outcome-spec.v1.json`,
+      ].sort(),
+    );
+  });
+});
+
+Deno.test("extend: an app whose first request already has its folder is left where it is", async () => {
+  await withApp("folders", async (dir, ctx) => {
+    const before = await snapshot(dir);
+    await run(ctx, { outcomeSpec: await requestB() });
+    const after = await snapshot(dir);
+    const mine = `spec/requests/${A_ID}`;
+    assertEquals(
+      after[`${mine}/outcome-spec.v1.json`],
+      before[`${mine}/outcome-spec.v1.json`],
+    );
+    assertEquals(requests(ctx).first, A_ID);
+  });
+});
+
+Deno.test("extend: the app spec lists the request, and keeps the first request's source and everything else", async () => {
+  await withApp("flat", async (dir, ctx) => {
+    const b = JSON.parse(await requestB());
+    await run(ctx, { outcomeSpec: JSON.stringify(b) });
+    const app = JSON.parse(
+      await Deno.readTextFile(`${dir}/spec/app-spec.json`),
+    );
+    assertEquals(app.requests, [{
+      id: B_ID,
+      url: b.request.url,
+      version: 1,
+      specHash: b.agreement.specHash,
+    }]);
+    const { requests: _r, ...rest } = app;
+    assertEquals(rest, JSON.parse(APP_SPEC));
+  });
+});
+
+Deno.test("extend: records the request as the one being built, and leaves the first request's records as they were", async () => {
+  await withApp("flat", async (dir, ctx) => {
+    const draft = structuredClone(ctx.store.get(NAME));
+    const b = JSON.parse(await requestB());
+    await run(ctx, { outcomeSpec: JSON.stringify(b) });
+    assertEquals(ctx.store.get(NAME), draft);
+    assertEquals([...ctx.store.keys()].sort(), [
+      `build-result-${NAME}`,
+      NAME,
+      `requests-${NAME}`,
+    ]);
+    const recorded = requests(ctx);
+    assertEquals(recorded.first, A_ID);
+    assertEquals(recorded.building, B_ID);
+    assertEquals(recorded.requests.length, 1);
+    assertEquals(recorded.requests[0].id, B_ID);
+    assertEquals(recorded.requests[0].source, {
+      url: b.request.url,
+      version: 1,
+      specHash: b.agreement.specHash,
+    });
+    assertEquals(recorded.requests[0].examples, ["send this week's orders"]);
+    assertEquals(recorded.requests[0].targetDir, dir);
+  });
+});
+
+Deno.test("extend: an app built from an app spec alone has no first request to move", async () => {
+  await withApp("none", async (dir, ctx) => {
+    await run(ctx, { outcomeSpec: await requestB() });
+    assertEquals(requests(ctx).first, null);
+    assertEquals(requests(ctx).building, B_ID);
+    assertEquals(
+      Object.keys(await snapshot(dir)).filter((p) => p.startsWith("spec/"))
+        .sort(),
+      [
+        "spec/app-spec.json",
+        `${B_DIR}/change-plan.v1.md`,
+        `${B_DIR}/outcome-spec.v1.json`,
+      ],
+    );
+  });
+});
+
+Deno.test("extend: refuses the request the app was built for, which is a revision, and writes nothing", async () => {
+  for (const layout of ["flat", "folders"] as const) {
+    await withApp(layout, async (dir, ctx) => {
+      const before = await snapshot(dir);
+      const v2 = structuredClone(A);
+      v2.specification.version = 2;
+      v2.agreement.specHash = await outcomeSpecHash(v2);
+      await assertRejects(
+        () => run(ctx, { outcomeSpec: JSON.stringify(v2) }),
+        Error,
+        "puddleworks-factory-revise",
+      );
+      assertEquals(await snapshot(dir), before);
+      assertEquals(ctx.store.has(`requests-${NAME}`), false);
+    });
+  }
+});
+
+Deno.test("extend: the same request again is refused, and a newer version of it is a revision", async () => {
+  await withApp("flat", async (dir, ctx) => {
+    await run(ctx, { outcomeSpec: await requestB() });
+    const before = await snapshot(dir);
+    await assertRejects(
+      () => requestB().then((b) => run(ctx, { outcomeSpec: b })),
+      Error,
+      "already being changed for request",
+    );
+    await assertRejects(
+      () =>
+        requestB((b) => {
+          b.specification.version = 2;
+        }).then((b) => run(ctx, { outcomeSpec: b })),
+      Error,
+      "puddleworks-factory-revise",
+    );
+    assertEquals(await snapshot(dir), before);
+  });
+});
+
+Deno.test("extend: a run stopped before its record can be run again to finish", async () => {
+  await withApp("flat", async (dir, ctx) => {
+    const write = ctx.writeResource;
+    ctx.writeResource = () => Promise.reject(new Error("store went away"));
+    await assertRejects(
+      () => requestB().then((b) => run(ctx, { outcomeSpec: b })),
+      Error,
+      "store went away",
+    );
+    assertEquals(ctx.store.has(`requests-${NAME}`), false);
+    const written = await snapshot(dir);
+    ctx.writeResource = write;
+    await run(ctx, { outcomeSpec: await requestB() });
+    assertEquals(requests(ctx).building, B_ID);
+    assertEquals(requests(ctx).first, A_ID);
+    assertEquals(await snapshot(dir), written);
+  });
+});
+
+Deno.test("extend: names spec/app-spec.json when it is missing, isn't JSON or isn't a spec, and writes nothing", async () => {
+  const cases: Array<[string | null, string]> = [
+    [null, "spec/app-spec.json: it does not exist"],
+    ["{ not json", "spec/app-spec.json is not valid JSON"],
+    ["null", "spec/app-spec.json is not a JSON object"],
+    [JSON.stringify({ name: NAME }), "is not a valid app spec"],
+  ];
+  for (const [text, says] of cases) {
+    await withApp("flat", async (dir, ctx) => {
+      if (text === null) await Deno.remove(`${dir}/spec/app-spec.json`);
+      else await Deno.writeTextFile(`${dir}/spec/app-spec.json`, text);
+      const before = await snapshot(dir);
+      await assertRejects(
+        () => requestB().then((b) => run(ctx, { outcomeSpec: b })),
+        Error,
+        says,
+      );
+      assertEquals(await snapshot(dir), before);
+      assertEquals(ctx.store.has(`requests-${NAME}`), false);
+    });
+  }
+});
+
+Deno.test("extend: refuses a spec/ that is a symlink, and writes nothing through it", async () => {
+  await withApp("flat", async (dir, ctx) => {
+    const outside = await Deno.realPath(
+      await Deno.makeTempDir({ prefix: "outside-" }),
+    );
+    try {
+      for (const e of Deno.readDirSync(`${dir}/spec`)) {
+        await Deno.copyFile(`${dir}/spec/${e.name}`, `${outside}/${e.name}`);
+      }
+      await Deno.remove(`${dir}/spec`, { recursive: true });
+      await Deno.symlink(outside, `${dir}/spec`);
+      const before = [...Deno.readDirSync(outside)].map((e) => e.name).sort();
+      await assertRejects(
+        () => requestB().then((b) => run(ctx, { outcomeSpec: b })),
+        Error,
+        "spec in the checkout is a symlink",
+      );
+      assertEquals(
+        [...Deno.readDirSync(outside)].map((e) => e.name).sort(),
+        before,
+      );
+      assertEquals(ctx.store.has(`requests-${NAME}`), false);
+    } finally {
+      await Deno.remove(outside, { recursive: true });
+    }
+  });
+});
+
+Deno.test("extend: refuses an app with no draft on this model", async () => {
+  const ctx = makeContext();
+  await assertRejects(
+    () => requestB().then((b) => run(ctx, { outcomeSpec: b })),
+    Error,
+    `No draft of "${NAME}" has been rendered`,
+  );
+});
+
+// A move that stopped part way: v1 is in the first request's folder and v2 is
+// still in spec/, where nothing reads it.
+Deno.test("extend: finishes an old-layout move that stopped part way, so the first request is read at its newest version", async () => {
+  await withApp("folders", async (dir, ctx) => {
+    const mine = `spec/requests/${A_ID}`;
+    const a2 = structuredClone(A);
+    a2.specification.version = 2;
+    a2.agreement.specHash = await outcomeSpecHash(a2);
+    await Deno.writeTextFile(
+      `${dir}/spec/outcome-spec.v2.json`,
+      JSON.stringify(a2),
+    );
+    await Deno.writeTextFile(`${dir}/spec/change-plan.v2.md`, "the v2 plan");
+    await run(ctx, { outcomeSpec: await requestB() });
+    const after = await snapshot(dir);
+    assertEquals(
+      Object.keys(after).filter((p) => p.startsWith("spec/")).sort(),
+      [
+        "spec/app-spec.json",
+        `${mine}/acceptance.json`,
+        `${mine}/change-plan.v2.md`,
+        `${mine}/outcome-spec.v1.json`,
+        `${mine}/outcome-spec.v2.json`,
+        `${B_DIR}/change-plan.v1.md`,
+        `${B_DIR}/outcome-spec.v1.json`,
+      ].sort(),
+    );
+    assertEquals(requests(ctx).first, A_ID);
+  });
+});
+
+Deno.test("extend: a file left in spec/ that is another request's is refused, and nothing is written", async () => {
+  await withApp("folders", async (dir, ctx) => {
+    await Deno.writeTextFile(
+      `${dir}/spec/outcome-spec.v1.json`,
+      await requestB(),
+    );
+    const before = await snapshot(dir);
+    await assertRejects(
+      async () => run(ctx, { outcomeSpec: await requestB() }),
+      Error,
+      `spec/outcome-spec.v1.json is for request ${B_ID}`,
+    );
+    assertEquals(await snapshot(dir), before);
+    assertEquals(ctx.store.has(`requests-${NAME}`), false);
+  });
+});
+
+// One request is built at a time: round, readiness and result take the app's
+// name and file what they find under the request being built. A build under
+// review that extend turned away from would be filed under the new request.
+Deno.test("extend: refuses while the build in hand has review rounds and is not published", async () => {
+  await withApp("folders", async (dir, ctx) => {
+    const rounds = roundRecord(NAME, `@puddleworks/${NAME}`, "2026.11.10.1");
+    ctx.store.set(`review-rounds-${NAME}`, rounds);
+    const before = await snapshot(dir);
+    const refused = await assertRejects(
+      async () => run(ctx, { outcomeSpec: await requestB() }),
+      Error,
+      "has 1 review round and is not published yet",
+    );
+    assertStringIncludes(refused.message, `request ${A_ID}`);
+    assertStringIncludes(refused.message, "publishedVersion");
+    assertStringIncludes(refused.message, "leave=true");
+    assertEquals(await snapshot(dir), before);
+    assertEquals(ctx.store.has(`requests-${NAME}`), false);
+    // Published, the build is over, and the next request may start.
+    ctx.store.set(`review-rounds-${NAME}`, {
+      ...rounds,
+      published: "2026.11.10.1",
+    });
+    await run(ctx, { outcomeSpec: await requestB() });
+    assertEquals(requests(ctx).building, B_ID);
+
+    // The same holds for a later request's build.
+    const c = await requestB((s) => {
+      s.request.id = "c-1";
+      s.request.url = "https://capture.example.com/requests/c";
+    });
+    ctx.store.set(`review-rounds-${NAME}.${B_ID}`, {
+      ...roundRecord(NAME, `@puddleworks/${NAME}`, "2026.12.04.1"),
+      request: B_ID,
+    });
+    const again = await assertRejects(
+      () => run(ctx, { outcomeSpec: c }),
+      Error,
+      "has 1 review round and is not published yet",
+    );
+    assertStringIncludes(again.message, `request ${B_ID}`);
+    assertEquals(requests(ctx).building, B_ID);
+    // result records the publish on the rounds and on the request's entry.
+    await publish(ctx, "2026.12.04.1");
+    assertEquals(
+      ctx.store.get(`review-rounds-${NAME}.${B_ID}`)!.published,
+      "2026.12.04.1",
+    );
+    await run(ctx, { outcomeSpec: c });
+    assertEquals(requests(ctx).building, "c-1");
+    assertEquals(requests(ctx).left, undefined);
+  });
+});
+
+// The records say when the build in hand is open, with or without a review
+// round: nothing published is recorded for it, or it was drafted or revised
+// since. extend would take it over, so it refuses, and says the two ways out.
+Deno.test("extend: refuses an app whose build is not recorded as published, review round or none", async () => {
+  await withApp("folders", async (dir, ctx) => {
+    const before = await snapshot(dir);
+    const refused = await assertRejects(
+      async () => run(ctx, { outcomeSpec: await requestB() }),
+      Error,
+      "no published build result is recorded for it",
+    );
+    assertStringIncludes(refused.message, `build for request ${A_ID}`);
+    // The two ways out: record the publish, or leave the build.
+    assertStringIncludes(refused.message, "publishedVersion");
+    assertStringIncludes(refused.message, "leave=true");
+    assertEquals(await snapshot(dir), before);
+    assertEquals(ctx.store.has(`requests-${NAME}`), false);
+    // A first result, written when the draft was pushed, publishes nothing.
+    await model.methods.result.execute(
+      model.methods.result.arguments.parse({ name: NAME, buildRef: "draft/x" }),
+      ctx,
+    );
+    await assertRejects(
+      async () => run(ctx, { outcomeSpec: await requestB() }),
+      Error,
+      "no published build result is recorded for it",
+    );
+    await publish(ctx);
+    await run(ctx, { outcomeSpec: await requestB() });
+    assertEquals(requests(ctx).building, B_ID);
+    assertEquals(requests(ctx).left, undefined);
+  }, false);
+});
+
+Deno.test("extend: refuses when the app was revised after its last published result", async () => {
+  await withApp("folders", async (dir, ctx) => {
+    const v2 = structuredClone(A);
+    v2.specification.version = 2;
+    v2.specification.acceptanceCriteria.push({ id: "AC9", text: "New" });
+    v2.agreement.specHash = await outcomeSpecHash(v2);
+    // A revision is recorded after the publish, to the millisecond or later.
+    await new Promise((done) => setTimeout(done, 5));
+    await model.methods.revise.execute(
+      model.methods.revise.arguments.parse({
+        name: NAME,
+        outcomeSpec: JSON.stringify(v2),
+      }),
+      ctx,
+    );
+    const before = await snapshot(dir);
+    const refused = await assertRejects(
+      async () => run(ctx, { outcomeSpec: await requestB() }),
+      Error,
+      "was drafted or revised",
+    );
+    assertStringIncludes(refused.message, "after its last published build");
+    assertStringIncludes(refused.message, "leave=true");
+    assertEquals(await snapshot(dir), before);
+    assertEquals(ctx.store.has(`requests-${NAME}`), false);
+    // Version 2 published, the next request may start.
+    await publish(ctx, "2026.12.01.1");
+    await run(ctx, { outcomeSpec: await requestB() });
+    assertEquals(requests(ctx).building, B_ID);
+  });
+});
+
+Deno.test("extend: refuses while a later request in hand has not been published", async () => {
+  await withApp("folders", async (dir, ctx) => {
+    await run(ctx, { outcomeSpec: await requestB() });
+    const c = await requestB((s) => {
+      s.request.id = "c-1";
+      s.request.url = "https://capture.example.com/requests/c";
+    });
+    const before = await snapshot(dir);
+    const refused = await assertRejects(
+      () => run(ctx, { outcomeSpec: c }),
+      Error,
+      "has not been published at version 1 of its spec",
+    );
+    assertStringIncludes(refused.message, `build for request ${B_ID}`);
+    assertStringIncludes(refused.message, "leave=true");
+    assertEquals(await snapshot(dir), before);
+    assertEquals(requests(ctx).building, B_ID);
+    // Starting the request in hand again, in a new checkout, leaves nothing.
+    await Deno.remove(`${dir}/${B_DIR}`, { recursive: true });
+    await run(ctx, { outcomeSpec: await requestB() });
+    assertEquals(requests(ctx).building, B_ID);
+    assertEquals(requests(ctx).left, undefined);
+  });
+});
+
+// A build that will not be published is left with the builder's explicit
+// yes, never by implication, and the record keeps what was left.
+Deno.test("extend: leave=true leaves the open build in hand, and records what was left", async () => {
+  await withApp("folders", async (dir, ctx) => {
+    ctx.store.set(
+      `review-rounds-${NAME}`,
+      roundRecord(NAME, `@puddleworks/${NAME}`, "2026.11.10.1"),
+    );
+    await run(ctx, { outcomeSpec: await requestB(), leave: true });
+    assertEquals(requests(ctx).building, B_ID);
+    const left = requests(ctx).left!;
+    assertEquals(left.length, 1);
+    assertEquals(
+      [left[0].request, left[0].version, left[0].rounds, left[0].for],
+      [null, 1, 1, B_ID],
+    );
+    assertStringIncludes(left[0].why, "no published build result");
+    assertEquals(Number.isNaN(Date.parse(left[0].leftAt)), false);
+
+    // And a later request's build, which stays listed and unpublished. The
+    // next request can't be built in the checkout that holds it, so extend
+    // says so before it leaves anything or writes anything.
+    const c = await requestB((s) => {
+      s.request.id = "c-1";
+      s.request.url = "https://capture.example.com/requests/c";
+    });
+    const before = await snapshot(dir);
+    const here = await assertRejects(
+      () => run(ctx, { outcomeSpec: c, leave: true }),
+      Error,
+      `holds request ${B_ID}`,
+    );
+    assertStringIncludes(here.message, "can't be built in this checkout");
+    assertStringIncludes(here.message, "a branch from main");
+    assertEquals(await snapshot(dir), before);
+    assertEquals(requests(ctx).building, B_ID);
+    assertEquals(requests(ctx).left!.length, 1);
+    // On a branch without it, the request can start.
+    await Deno.remove(`${dir}/${B_DIR}`, { recursive: true });
+    await run(ctx, { outcomeSpec: c, leave: true });
+    assertEquals(requests(ctx).building, "c-1");
+    assertEquals(
+      requests(ctx).left!.map((l) => [l.request, l.rounds, l.for]),
+      [[null, 1, B_ID], [B_ID, 0, "c-1"]],
+    );
+    assertStringIncludes(requests(ctx).left![1].why, "has not been published");
+    assertEquals(
+      requests(ctx).requests.map((r) => [
+        r.id,
+        (r as { published?: string }).published,
+      ]),
+      [[B_ID, undefined], ["c-1", undefined]],
+    );
+  }, false);
+});
+
+Deno.test("extend: leave=true with nothing open leaves nothing", async () => {
+  await withApp("folders", async (_dir, ctx) => {
+    await run(ctx, { outcomeSpec: await requestB(), leave: true });
+    assertEquals(requests(ctx).building, B_ID);
+    assertEquals(requests(ctx).left, undefined);
+  });
+});
+
+// The reviewer's dead end: an app built from an app spec alone, a later
+// request under review whose branch is gone, and a third request waiting.
+// revise can't turn back, since there is no first request to turn to.
+Deno.test("extend: a build with no way back is left, with no first request and its branch gone", async () => {
+  await withApp("none", async (dir, ctx) => {
+    await run(ctx, { outcomeSpec: await requestB() });
+    ctx.store.set(`review-rounds-${NAME}.${B_ID}`, {
+      ...roundRecord(NAME, `@puddleworks/${NAME}`, "2026.12.04.1"),
+      request: B_ID,
+    });
+    await Deno.remove(`${dir}/${B_DIR}`, { recursive: true });
+    const c = await requestB((s) => {
+      s.request.id = "c-1";
+      s.request.url = "https://capture.example.com/requests/c";
+    });
+    await assertRejects(
+      () => run(ctx, { outcomeSpec: c }),
+      Error,
+      "has 1 review round and is not published yet",
+    );
+    await run(ctx, { outcomeSpec: c, leave: true });
+    assertEquals(requests(ctx).first, null);
+    assertEquals(requests(ctx).building, "c-1");
+    assertEquals(
+      requests(ctx).left!.map((l) => [l.request, l.version, l.rounds]),
+      [[B_ID, 1, 1]],
+    );
+  });
+});
+
+Deno.test("extend: a second later request is listed after the first, which stays recorded", async () => {
+  await withApp("flat", async (dir, ctx) => {
+    await run(ctx, { outcomeSpec: await requestB() });
+    await publish(ctx, "2026.12.04.1");
+    const c = await requestB((s) => {
+      s.request.id = "req c/1";
+      s.request.url = "https://capture.example.com/requests/c";
+    });
+    await run(ctx, { outcomeSpec: c });
+    const recorded = requests(ctx);
+    assertEquals(recorded.building, "req c/1");
+    assertEquals(recorded.requests.map((r) => r.id), [B_ID, "req c/1"]);
+    const app = JSON.parse(
+      await Deno.readTextFile(`${dir}/spec/app-spec.json`),
+    );
+    assertEquals(
+      app.requests.map((r: { id: string }) => r.id),
+      [B_ID, "req c/1"],
+    );
+    // An id that isn't a plain name still gets one folder of its own.
+    assertEquals(
+      JSON.parse(
+        await Deno.readTextFile(
+          `${dir}/spec/requests/req~20c~2f1/outcome-spec.v1.json`,
+        ),
+      ).request.id,
+      "req c/1",
+    );
+  });
+});
+
+// The folder is named from the id as given, and the records hold it as the
+// redactor leaves it. An id the redactor changes would give a folder no
+// record names, and two such ids one record.
+Deno.test("extend: refuses a request id the Factory's records would not keep as it is, and writes nothing", async () => {
+  await withApp("folders", async (dir, ctx) => {
+    const before = await snapshot(dir);
+    const store = [...ctx.store.keys()].sort();
+    for (
+      const [id, shown, hidden] of [
+        [
+          "https://tracker.example.com/r/7#v2",
+          "https://tracker.example.com/r/7",
+          "#v2",
+        ],
+        ["token=ab12cd34ef", "token=(hidden)", "ab12cd34ef"],
+      ]
+    ) {
+      const refused = await assertRejects(
+        async () =>
+          run(ctx, {
+            outcomeSpec: await requestB((s) => {
+              s.request.id = id;
+            }),
+          }),
+        Error,
+        "request.id",
+      );
+      assertStringIncludes(refused.message, shown);
+      assertEquals(refused.message.includes(hidden), false, refused.message);
+      assertStringIncludes(refused.message, "exported again under an id");
+      assertEquals(await snapshot(dir), before);
+      assertEquals([...ctx.store.keys()].sort(), store);
+    }
+  });
+});
+
+Deno.test("extend: refuses an app whose first request's id the records would not keep", async () => {
+  await withApp("flat", async (dir, ctx) => {
+    const a = structuredClone(A);
+    a.request.id = "https://tracker.example.com/r/7#v2";
+    a.agreement.specHash = await outcomeSpecHash(a);
+    await Deno.writeTextFile(
+      `${dir}/spec/outcome-spec.v1.json`,
+      JSON.stringify(a),
+    );
+    const before = await snapshot(dir);
+    const refused = await assertRejects(
+      async () => run(ctx, { outcomeSpec: await requestB() }),
+      Error,
+      "request.id",
+    );
+    assertStringIncludes(refused.message, "spec/outcome-spec.v1.json");
+    // The id of a request already built can't be changed, so the advice is
+    // what can still be done.
+    assertStringIncludes(refused.message, "can still be revised");
+    assertStringIncludes(refused.message, "as an app of its own");
+    assertEquals(await snapshot(dir), before);
+    assertEquals(ctx.store.has(`requests-${NAME}`), false);
+  });
+});
+
+// The skill has the builder make the first request's folder by hand. One
+// named by the plain id, where the id needs writing another way, is not the
+// folder extend and revise write to.
+Deno.test("extend: refuses a first request in a folder not named as its id is written, and says what to rename", async () => {
+  await withApp("none", async (dir, ctx) => {
+    const a = structuredClone(A);
+    a.request.id = "REQ-7";
+    a.agreement.specHash = await outcomeSpecHash(a);
+    await Deno.mkdir(`${dir}/spec/requests/REQ-7`, { recursive: true });
+    await Deno.writeTextFile(
+      `${dir}/spec/requests/REQ-7/outcome-spec.v1.json`,
+      JSON.stringify(a),
+    );
+    const before = await snapshot(dir);
+    const refused = await assertRejects(
+      async () => run(ctx, { outcomeSpec: await requestB() }),
+      Error,
+      "git mv spec/requests/REQ-7 spec/requests/~52~45~51-7",
+    );
+    assertStringIncludes(refused.message, "request REQ-7");
+    assertEquals(await snapshot(dir), before);
+    assertEquals(ctx.store.has(`requests-${NAME}`), false);
+    // Renamed, it is the first request's folder.
+    await Deno.rename(
+      `${dir}/spec/requests/REQ-7`,
+      `${dir}/spec/requests/~52~45~51-7`,
+    );
+    await run(ctx, { outcomeSpec: await requestB() });
+    assertEquals(requests(ctx).first, "REQ-7");
+  });
+});
+
+// A request published at this version, started again in a checkout that
+// does not hold its folder, is still published.
+Deno.test("extend: a published request started again where its folder is missing stays published", async () => {
+  await withApp("folders", async (dir, ctx) => {
+    await run(ctx, { outcomeSpec: await requestB() });
+    await publish(ctx, "2026.12.04.1");
+    const published = () =>
+      (requests(ctx).requests[0] as { published?: string }).published;
+    assertEquals(published(), "2026.12.04.1");
+    await Deno.remove(`${dir}/${B_DIR}`, { recursive: true });
+    await run(ctx, { outcomeSpec: await requestB() });
+    assertEquals(requests(ctx).building, B_ID);
+    assertEquals(published(), "2026.12.04.1");
+    assertEquals(requests(ctx).requests.length, 1);
+  });
+});
+
+// A request's version on record changes only by a revision. extend with the
+// version an older checkout holds would set the record back to it.
+Deno.test("extend: refuses a request the records hold at another version, and points to revise", async () => {
+  await withApp("folders", async (dir, ctx) => {
+    await run(ctx, { outcomeSpec: await requestB() });
+    await publish(ctx, "2026.12.04.1");
+    const b2 = await requestB((s) => {
+      s.specification.version = 2;
+      s.specification.acceptanceCriteria.push({ id: "AC9", text: "New" });
+    });
+    await model.methods.revise.execute(
+      model.methods.revise.arguments.parse({ name: NAME, outcomeSpec: b2 }),
+      ctx,
+    );
+    const record = structuredClone(requests(ctx));
+    assertEquals(record.requests[0].source.version, 2);
+    // A checkout that holds version 1 only, as the published branch does.
+    await Deno.remove(`${dir}/${B_DIR}/outcome-spec.v2.json`);
+    await Deno.remove(`${dir}/${B_DIR}/change-plan.v2.md`);
+    for (const held of [true, false]) {
+      if (!held) await Deno.remove(`${dir}/${B_DIR}`, { recursive: true });
+      const before = await snapshot(dir);
+      const refused = await assertRejects(
+        async () => run(ctx, { outcomeSpec: await requestB() }),
+        Error,
+        `already has version 2 of request ${B_ID}'s spec, on record`,
+      );
+      assertStringIncludes(refused.message, "this is version 1");
+      assertStringIncludes(refused.message, "puddleworks-factory-revise");
+      assertEquals(await snapshot(dir), before);
+      assertEquals(requests(ctx), record);
+    }
+  });
+});
+
+// The app definition (ADR 0004) is the app's, one file at the root of its
+// repo. A later request's build result names the one in the checkout that
+// request was built in, wherever the first draft was written.
+Deno.test("extend: a later request's build result names the app definition in its own checkout", async () => {
+  await withApp("folders", async (dir, ctx) => {
+    await run(ctx, { outcomeSpec: await requestB() });
+    // The first draft's worktree is long gone.
+    ctx.store.set(NAME, { ...ctx.store.get(NAME)!, targetDir: `${dir}-gone` });
+    const out = `${dir}/out/${NAME}.build-result.json`;
+    await Deno.mkdir(`${dir}/out`);
+    await model.methods.result.execute(
+      model.methods.result.arguments.parse({
+        name: NAME,
+        buildRef: "c5aaad329c9ceb4edc0504a98ff5d6e5528ac8fd",
+        out,
+      }),
+      ctx,
+    );
+    const file = `${NAME}.app-definition.json`;
+    assertEquals(
+      ctx.store.get(`build-result-${NAME}.${B_ID}`)!.appDefinition,
+      file,
+    );
+    assertEquals(
+      await Deno.readTextFile(`${dir}/out/${file}`),
+      await Deno.readTextFile(`${dir}/${file}`),
+    );
+  });
+});
+
+// Carrying out a publication decision is part of one build, so a later
+// request's is a record of its own, and swamp runs in that request's checkout.
+Deno.test("extend: a later request's publication is its own record, run from its own checkout", async () => {
+  await withApp("folders", async (dir, ctx) => {
+    const calls: Array<[string[], string | undefined]> = [];
+    const swamp = {
+      ...ctx,
+      runSwamp: (args: string[], cwd?: string) => {
+        calls.push([args, cwd]);
+        return Promise.resolve({
+          code: 0,
+          stdout: JSON.stringify({ before: "private", after: "private" }),
+          stderr: "",
+        });
+      },
+    };
+    using _fetch = stub(
+      io,
+      "fetch",
+      () => Promise.resolve(new Response("{}", { status: 404 })),
+    );
+    const publication = () =>
+      model.methods.publication.execute(
+        model.methods.publication.arguments.parse({
+          name: NAME,
+          decision: "private",
+        }),
+        swamp,
+      );
+    await publication();
+    const first = structuredClone(ctx.store.get(`publication-${NAME}`)!);
+    assertEquals("request" in first, false);
+    assertEquals(calls.at(-1)![1], dir);
+
+    await run(ctx, { outcomeSpec: await requestB() });
+    ctx.store.set(NAME, { ...ctx.store.get(NAME)!, targetDir: `${dir}-gone` });
+    await publication();
+    const later = ctx.store.get(`publication-${NAME}.${B_ID}`)!;
+    assertEquals(later.request, B_ID);
+    assertEquals(later.decision, "private");
+    assertEquals(later.problems, []);
+    assertEquals(calls.at(-1)![1], dir);
+    // The first request's publication is as it was.
+    assertEquals(ctx.store.get(`publication-${NAME}`), first);
+    // The later request's build result is checked against its own record,
+    // not the first request's.
+    const result = (publishedVisibility: string) =>
+      model.methods.result.execute(
+        model.methods.result.arguments.parse({
+          name: NAME,
+          buildRef: "c5aaad329c9ceb4edc0504a98ff5d6e5528ac8fd",
+          publishedVersion: "2026.12.04.2",
+          publishedVisibility,
+        }),
+        ctx,
+      );
+    ctx.store.set(`publication-${NAME}`, { ...first, after: "public" });
+    const refused = await assertRejects(
+      () => result("public"),
+      Error,
+      "publishedVisibility is public",
+    );
+    assertStringIncludes(refused.message, `publication-${NAME}.${B_ID}`);
+    await result("private");
+  });
+});
+
+// A folder's name is 120 characters at most, and a character other than a
+// lower-case letter, digit, hyphen or underscore counts three for each byte.
+// The refusal names the id that is too long and where it was found.
+Deno.test("extend: a request id too long for a folder is refused by name, the built request's too", async () => {
+  await withApp("flat", async (dir, ctx) => {
+    const long = "ORDERS/2026/" + "A".repeat(50);
+    const before = await snapshot(dir);
+    // The new request's own id.
+    const mine = await assertRejects(
+      async () =>
+        run(ctx, {
+          outcomeSpec: await requestB((s) => {
+            s.request.id = long;
+          }),
+        }),
+      Error,
+      "The outcome spec's request.id",
+    );
+    assertStringIncludes(mine.message, "178 characters as a name, 120 at most");
+    assertStringIncludes(mine.message, "exported again under an id");
+    assertEquals(await snapshot(dir), before);
+
+    // The id of the request the app was built for, in the checkout.
+    const a = structuredClone(A);
+    a.request.id = long;
+    a.agreement.specHash = await outcomeSpecHash(a);
+    await Deno.writeTextFile(
+      `${dir}/spec/outcome-spec.v1.json`,
+      JSON.stringify(a),
+    );
+    const held = await snapshot(dir);
+    const built = await assertRejects(
+      async () => run(ctx, { outcomeSpec: await requestB() }),
+      Error,
+      "spec/outcome-spec.v1.json's request.id",
+    );
+    assertStringIncludes(built.message, `${NAME} was built for`);
+    assertStringIncludes(
+      built.message,
+      "178 characters as a name, 120 at most",
+    );
+    assertStringIncludes(built.message, "can still be revised");
+    assertStringIncludes(built.message, "as an app of its own");
+    assertEquals(
+      built.message.includes("The outcome spec's request.id"),
+      false,
+    );
+    assertEquals(await snapshot(dir), held);
+    assertEquals(ctx.store.has(`requests-${NAME}`), false);
+  });
+});
+
+// Two specifications agreed under one id and version can't both be the
+// request. The record holds one; extend doesn't replace it with the other,
+// with or without the request's folder in the checkout.
+Deno.test("extend: refuses another spec at the version the records hold, where the folder is missing too", async () => {
+  await withApp("folders", async (dir, ctx) => {
+    await run(ctx, { outcomeSpec: await requestB() });
+    await publish(ctx, "2026.12.04.1");
+    const record = structuredClone(requests(ctx));
+    const other = await requestB((s) => {
+      s.specification.acceptanceCriteria.push({ id: "AC9", text: "Other" });
+    });
+    await Deno.remove(`${dir}/${B_DIR}`, { recursive: true });
+    const before = await snapshot(dir);
+    const refused = await assertRejects(
+      () => run(ctx, { outcomeSpec: other }),
+      Error,
+      `already has version 1 of request ${B_ID}'s spec, on record`,
+    );
+    assertStringIncludes(refused.message, "another spec at that version");
+    assertEquals(await snapshot(dir), before);
+    assertEquals(requests(ctx), record);
+    assertEquals(
+      (requests(ctx).requests[0] as { published?: string }).published,
+      "2026.12.04.1",
+    );
+  });
+});

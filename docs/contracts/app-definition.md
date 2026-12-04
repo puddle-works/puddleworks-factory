@@ -28,6 +28,14 @@ its entry workflow, and lists it in the manifest's `additionalFiles`, so it
 ships in the package. `readiness` blocks publishing when it doesn't match the
 type (below), and `result` names it in the build result's `appDefinition`.
 
+The definition is the app's, whichever request is being built. `revise` and
+`extend` write no code and no manifest, so they don't write it: their change
+plans tell the builder to keep it in step with the app's settings. An app built
+before Factory wrote app definitions has none, and `readiness` blocks its next
+build until the builder writes one, as below, and lists it in the manifest's
+`additionalFiles`. For a later request `readiness` checks the file in that
+request's checkout, and its build result names it too.
+
 ## Shape
 
 | Field                    | Required | Meaning                                                                 |

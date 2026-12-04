@@ -3,10 +3,11 @@
 Builds, tests and validates a swamp extension from a spec. The spec can be a
 file, an https URL or inline JSON, and anyone can write one.
 
-| Takes in                                           | Puts out                                      |
-| -------------------------------------------------- | --------------------------------------------- |
-| an `app-spec/v1`: what to build                    | the extension's files and a `build-result/v2` |
-| an `outcome-spec/v1`: what success looks like only | a starter `app-spec/v1` for you to finish     |
+| Takes in                                                                                                  | Puts out                                                               |
+| --------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| an `app-spec/v1`: what to build                                                                           | the extension's files and a `build-result/v2`                          |
+| an `outcome-spec/v1`: what success looks like only                                                        | a starter `app-spec/v1` for you to finish                              |
+| an `outcome-spec/v1` for an app that is already built: a newer version of its request, or another request | that request's spec and a change plan in the app's repo, to build from |
 
 The contracts, each with an example, are in
 [`docs/contracts/`](https://github.com/puddle-works/puddleworks-factory/tree/main/docs/contracts):
@@ -52,14 +53,16 @@ flowchart LR
 1. **Intake and reuse**: read the spec and check it against its contract. For an
    outcome spec, `assess` records whether an existing extension method or recipe
    already does the job, so a recipe or workflow for it is written instead of a
-   new app, or nothing is built.
+   new app, or nothing is built. A request that changes an app already built
+   goes to that app, not to a new one.
 2. **Agree and select target**: from an outcome spec, prefill an app spec and
    agree its open choices; make the app's own repo and a draft branch in it.
 3. **Generate and implement**: generate a starter app that passes its own tests,
    then build the behaviour test-first.
 4. **Validate**: format, tests, contracts, guardrails and quality all pass.
 5. **Decide visibility**: Factory recommends public or private, and the outcome
-   owner decides. Every package is still pushed private first.
+   owner decides. Every package is still pushed private first, except a later
+   version of one that is already public.
 6. **Independent review**: a reviewer that didn't build it checks it against the
    spec, and readiness checks that nothing is left.
 7. **PR and publication**: a pull request to the app's repo, then a private push
@@ -85,10 +88,11 @@ steps do, and you don't need Stagecraft to build.
 | -------- | ---------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Model    | `@puddleworks/puddleworks-factory/draft`       | `render` reads a spec and writes the extension, its tests, a workflow, the manifest, the app docs and a CI workflow; `planReview` records a review of the build plan; `visibility` recommends publishing it publicly or privately; `round` starts and counts each review round, two at most; `readiness` checks the review before publishing, against a fresh quality score and test run of the checkout, and the app definition against the type; `publication` makes a published package public, or checks it is not |
 | Model    | `@puddleworks/puddleworks-factory/web`         | `serve` shows every app by stage, and each app's records, on a read-only page on 127.0.0.1                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| Workflow | `@puddleworks/puddleworks-factory-assess`      | Runs `assess`: before anything is built, records whether an existing extension method or recipe already does what an outcome spec asks, and so whether to write a recipe or workflow for it, build nothing, or build an app                                                                                                                                                                                                                                                                                            |
+| Workflow | `@puddleworks/puddleworks-factory-assess`      | Runs `assess`: before anything is built, records whether an existing extension method or recipe already does what an outcome spec asks, and so whether to write a recipe or workflow for it, build nothing, extend one of our own extensions, or build an app                                                                                                                                                                                                                                                          |
 | Workflow | `@puddleworks/puddleworks-factory-prefill`     | Runs `prefill`: turns an `outcome-spec/v1` into a starter `app-spec/v1`                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | Workflow | `@puddleworks/puddleworks-factory-build`       | Runs `render` on the `puddleworks-factory` instance                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| Workflow | `@puddleworks/puddleworks-factory-revise`      | Runs `revise`: takes an app already built to a newly agreed version of its spec, writing the new spec and a change plan, never the code                                                                                                                                                                                                                                                                                                                                                                                |
+| Workflow | `@puddleworks/puddleworks-factory-revise`      | Runs `revise`: takes an app already built to a newly agreed version of a request's spec, writing the new spec and a change plan into that request's folder, never the code                                                                                                                                                                                                                                                                                                                                             |
+| Workflow | `@puddleworks/puddleworks-factory-extend`      | Runs `extend`: changes an app already built for another request, writing that request's spec and a change plan into a folder of its own and recording it as the request being built, never the code                                                                                                                                                                                                                                                                                                                    |
 | Workflow | `@puddleworks/puddleworks-factory-visibility`  | Runs `visibility`: checks the built app's repo and recommends public or private                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | Workflow | `@puddleworks/puddleworks-factory-publication` | Runs `publication`: after the first, private push, makes the package public on the outcome owner's decision and a named person's yes, then checks the registry from outside; for private, checks it is not public                                                                                                                                                                                                                                                                                                      |
 | Workflow | `@puddleworks/puddleworks-factory-plan-review` | Runs `planReview`: records a review of the build plan against the spec, with the plan's hash, so it stays with that version of the plan                                                                                                                                                                                                                                                                                                                                                                                |
@@ -111,7 +115,9 @@ swamp model create @puddleworks/puddleworks-factory/draft puddleworks-factory --
 `typeScope` is the collective each app is published under: it starts the app's
 model type, manifest name and workflow name. It defaults to `@puddleworks`, and
 `swamp extension push` refuses a package named for a collective you are not a
-member of.
+member of. `assess` counts an extension as one of our own, to write a recipe in
+its repo or to extend it, when its collective is one of `@puddleworks`,
+`@mesgme` and the model's `typeScope`.
 
 ### From an outcome spec
 
@@ -145,12 +151,12 @@ spec asks, and asks you whether to use it. To build a new app, it prefills an
 app spec, asks you to confirm the name, inputs, output, settings and delivery,
 makes the app's own repo from your `template` if it does not exist yet (asking
 first), makes the `draft/NAME` branch in a new git worktree, writes both specs
-to `spec/` there, and generates the draft. It then builds the behaviour
-test-first, gets it through the checks (tests, contracts, guardrails, quality
-100%), recommends public or private and asks you, has a fresh agent that has not
-seen the build review it against the spec, opens a PR to the app repo and
-publishes once you confirm a one-screen summary. Aim for about an hour. To
-prefill by hand instead:
+to `spec/` there (the outcome spec in `spec/requests/<request id>/`), and
+generates the draft. It then builds the behaviour test-first, gets it through
+the checks (tests, contracts, guardrails, quality 100%), recommends public or
+private and asks you, has a fresh agent that has not seen the build review it
+against the spec, opens a PR to the app repo and publishes once you confirm a
+one-screen summary. Aim for about an hour. To prefill by hand instead:
 
 ```bash
 swamp workflow run @puddleworks/puddleworks-factory-prefill \
@@ -308,8 +314,10 @@ yet. Once it has one, a committed report that no recorded round is of counts for
 nothing: it is not a round, a bump doesn't carry it over, and the count goes on.
 
 For a round, write the review report from the publish dry run's skeleton, and
-map each acceptance criterion in `spec/outcome-spec.v*.json` to the tests that
-check it in `spec/acceptance.json`
+map each acceptance criterion in the request's outcome spec
+(`spec/requests/<request id>/outcome-spec.v*.json`) to the tests that check it
+in `acceptance.json` beside it. The round's record says which folder, as
+`specDir`; in an app built before requests had folders it is `spec/` itself
 (`{"criteria": [{"id": "AC1", "tests": ["a Deno.test name"]}]}`; when no test
 can check one, give it
 `"manual": {"check": "what was run and seen", "by": "who", "passed": true}`
@@ -344,16 +352,19 @@ publishing against it.
 
 Write the build result once the draft is pushed. Add `pullRequest` once the pull
 request is open, and `publishedVersion` with `publishedVisibility` once it is
-published. Then `buildRef` is the commit it was published from, not the branch,
-which can move or go once the pull request is merged. When the spec has a
-recipe, readiness has already sent each phrase through the recipe engine, in a
-throwaway swamp repo so your checkout stays as it is, and the result reports how
-each went. To do that it starts `swamp` as a subprocess, without a shell, and
-needs network access. It shows a phrase reaches the app, and that the method the
-recipe calls exists. It runs the app only if the manifest says `effects-read`,
-to block a recipe slower than 10 s; any other app isn't run, and the summary
-says its speed wasn't timed. If you have checked the answers too, pass your own,
-for example
+published. Every first push is private, so `publishedVisibility` is not how it
+was pushed: it is who can see the package once the publication step below has
+run, `public` after a public decision is carried out or for a package that was
+already public. Write the published result after that step. Then `buildRef` is
+the commit it was published from, not the branch, which can move or go once the
+pull request is merged. When the spec has a recipe, readiness has already sent
+each phrase through the recipe engine, in a throwaway swamp repo so your
+checkout stays as it is, and the result reports how each went. To do that it
+starts `swamp` as a subprocess, without a shell, and needs network access. It
+shows a phrase reaches the app, and that the method the recipe calls exists. It
+runs the app only if the manifest says `effects-read`, to block a recipe slower
+than 10 s; any other app isn't run, and the summary says its speed wasn't timed.
+If you have checked the answers too, pass your own, for example
 `--input 'examples:json=[{"phrase":"which notes need a request","passed":true}]'`:
 
 ```bash
@@ -392,8 +403,26 @@ swamp workflow run @puddleworks/puddleworks-factory-publication \
 It runs `swamp extension visibility <package> --set public --yes`, then asks
 `https://swamp-club.com/api/v1/extensions/<package>` with no login: 200 means
 public, 404 private. A package public without a public decision fails the run.
-Where a package is shared privately, sharing means adding someone to the
-collective, and a copy someone already pulled keeps working after they leave it.
+The registry has 30 seconds to answer. If it doesn't, or swamp doesn't finish,
+the run fails with a problem that says whether the package may already be
+public, and the record is still written; running it again is safe. swamp runs in
+the checkout of the build. When that is gone, as after its pull request is
+merged, the run refuses before anything is set: pass `targetDir`, any folder
+that exists, since swamp only asks the registry from there. The record's `after`
+is the visibility to give the build result. Where a package is shared privately,
+sharing means adding someone to the collective, and a copy someone already
+pulled keeps working after they leave it.
+
+A later version of a package that is already public is the one case that is not
+pushed private first. The registry refuses a private push of a public package,
+and a push never changes a package's visibility, so such a version is pushed
+public: it is public the moment it is pushed. The skill reads the package's
+visibility with `swamp extension visibility <package> --json` before it asks
+about visibility, tells you then, and has the manifest and `ci.yml` say
+`visibility: public` before the review, because the review is of the content
+hash and the manifest's visibility is part of it. The publication step then only
+checks. A new package, and one that is private, are pushed private first as
+above.
 
 Factory's Stagecraft definition (`docs/stagecraft/factory-build.yaml`, run by
 the Swamp team's `@swamp/stagecraft` extension) follows the same order. Its
@@ -401,7 +430,10 @@ visibility stage keeps the manifest private whatever the choice, its release
 stage always pushes private and never makes the GitHub repo public, and for a
 public decision a `publication` stage after the release asks the person again,
 records their name, and passes only when Factory's `publication` workflow ran
-with that name and the registry shows the package public.
+with that name and the registry shows the package public. For a package that was
+public before the build, recorded as `package-visibility`, the manifest says
+public and the release takes its `released-public` exit; without that record no
+gate takes a public push.
 
 The last step is to record the file against the request, in the tool the spec
 came from. Factory doesn't call that tool; the builder runs the tool's own
@@ -409,6 +441,105 @@ method for it. Record the first result too, written once the draft is pushed, so
 the request shows the build is under way. A tool that matches a result to its
 request by `source`, version and spec hash can't take a build from a
 hand-written app spec, which has no `source`.
+
+## Change an app that is already built
+
+An app keeps one `spec/app-spec.json`, and each request keeps its own files in a
+folder of the app's repo:
+
+```text
+spec/app-spec.json
+spec/requests/<request id>/outcome-spec.vN.json
+spec/requests/<request id>/acceptance.json
+spec/requests/<request id>/change-plan.vN.md
+```
+
+A newer agreed version of a request the app already has is a revision. `revise`
+writes the new outcome spec and `change-plan.vN.md`, which says what changed and
+what it affects, into that request's folder:
+
+```bash
+swamp workflow run @puddleworks/puddleworks-factory-revise \
+  --input name=obsidian-puddle-scanner \
+  --input outcomeSpec=$HOME/exports/outcome-spec.v2.json \
+  --input targetDir=$HOME/dev/obsidian-puddle-scanner-revise
+```
+
+Another request that changes the same app is an extension of it. `extend` writes
+that request's outcome spec, with email addresses removed, and a change plan
+that sets what the request asks beside what the app is today, into a folder of
+its own, and lists the request in `spec/app-spec.json`'s `requests`:
+
+```bash
+swamp workflow run @puddleworks/puddleworks-factory-extend \
+  --input name=obsidian-puddle-scanner \
+  --input outcomeSpec=$HOME/exports/send-orders.outcome-spec.v1.json \
+  --input targetDir=$HOME/dev/obsidian-puddle-scanner-send-orders
+```
+
+Neither drafts a skeleton or touches the code, tests, manifest or docs: work
+from the change plan, on a branch of the app's repo, then run the visibility
+check, the review rounds, readiness, the result and the publication step as for
+a first build. That includes `NAME.app-definition.json`: it is the app's, so the
+plan tells the builder to keep it in step with the settings, and to write it for
+an app built before Factory wrote one, which readiness otherwise blocks. The
+package keeps the visibility it has, so a new version of a public package is
+public, and is pushed so, as said above. `extend` refuses the request the app
+was built for, and a newer version of a request it already has: those are
+revisions. `revise` refuses a request the app doesn't have.
+
+`extend` records its request as the one being built, and that request then has
+records of its own: `round`, `readiness`, `result`, `visibility` and
+`planReview` read and write `review-rounds-NAME.REQUEST`,
+`readiness-NAME.REQUEST`, `build-result-NAME.REQUEST`, `visibility-NAME.REQUEST`
+and `plan-review-NAME.REQUEST`, and `publication` writes
+`publication-NAME.REQUEST`, where `REQUEST` is the request's id, with any
+character that isn't a lower-case letter, digit, hyphen or underscore written as
+`~` and its bytes in hex, so two ids never share a folder or a record, even on a
+disk that ignores case. Written that way an id may be 120 characters at most,
+and a character written as `~` and hex counts three for each of its bytes.
+`extend`, and `revise` once the app has a later request, refuse a longer id, and
+one the records would not keep as it is given, such as a link with a fragment or
+text that looks like a secret. An app with no later request is revised whatever
+its request's id; when the id is too long to name a folder, that request's files
+stay in `spec/`. Both refuse a first request's folder that is not named this
+way. It has its own two review rounds, readiness checks its acceptance criteria,
+its map and its phrases, and its build result names it as the `source` and
+carries the recipes that answer its phrases. The records of the request the app
+was built for keep the app's own names (`readiness-NAME`) and are not changed.
+Which request is being built is in `requests-NAME`; `revise` for another of the
+app's requests makes that one the request being built again.
+
+One request is built at a time, and `round`, `readiness` and `result` file what
+they find under it, so each request needs a branch and checkout of its own.
+`extend` refuses while the records say the build in hand is open: it has a
+review round since its last publish, no published build result is recorded for
+the request the app was built for, the app was drafted or revised after the last
+one, or the later request in hand has not been published. Record the publish
+with `result` first, or, for a build that will not be published, run `extend`
+with `leave=true`: the user's yes to leaving it, kept under `left` in
+`requests-NAME`. `revise` refuses the same way, and takes the same `leave=true`,
+when it would turn to another request than the one being built. Both refuse a
+checkout that holds another later request never published, and a request given
+at another version or spec hash than the records hold: `extend` always, `revise`
+when it only turns to that request. `revise` also refuses a version below the
+one on record, which a checkout that holds an older version can't tell. `round`
+and `result` refuse, and `readiness` blocks, a checkout that doesn't hold the
+outcome spec of the later request being built, at the version and hash recorded,
+and one that holds a later request never published that isn't the one being
+built. What they can't tell, such as a patch built in a checkout that also holds
+the request last built, is for the builder to check: the factory-build skill
+says how.
+
+A move into the first request's folder that stopped part way, with some of its
+files in the folder and some still in `spec/`, is finished the next time
+`extend` or `revise` runs; until then `round` and `result` refuse and
+`readiness` blocks, naming the files.
+
+An app built before requests had folders keeps its first request's files in
+`spec/` itself (`spec/outcome-spec.vN.json`, `spec/acceptance.json`). It is
+still read there, and `extend` and `revise` move those files into the request's
+folder with plain renames.
 
 ## See what the Factory has done
 
@@ -445,7 +576,9 @@ result: `result` is first run when the draft is pushed, before it is published.
 A record older than the app's newest draft doesn't count, so a new draft puts
 the app back at Generate and implement, even after a release, until the later
 steps run again. A readiness check older than the newest visibility check
-doesn't count either.
+doesn't count either. An app being changed for a later request shows that
+request's visibility check, readiness check and build result, and is back at
+Generate and implement when `extend` records the request.
 
 `/apps/<name>` shows one app: its stages (prefill, draft, visibility, readiness,
 pull request, published), then each record in that order, with links to the

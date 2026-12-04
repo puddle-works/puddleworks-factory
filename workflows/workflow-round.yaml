@@ -6,8 +6,9 @@ description: >-
   checkout must be committed and its publish dry run clean but for the review.
   A build has at most two rounds; a third needs grant set to true, the user's
   yes to that round. A change that only bumps the version carries the last
-  committed review over with no round. It writes nothing in the app's repo
-  but a carried review report.
+  committed review over with no round. A later request that changes the app
+  (the extend workflow) has rounds and a record of its own. It writes nothing
+  in the app's repo but a carried review report.
 version: 1
 
 inputs:

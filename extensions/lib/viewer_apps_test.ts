@@ -429,3 +429,98 @@ Deno.test("viewer apps: no records at all gives no apps", () => {
   assertEquals(appsFromRecords([]), []);
   assertEquals(grouped([]), []);
 });
+
+// A later request that changes an app (extend) keeps records of its own,
+// named <record>-<app>.<request>, and one requests record says which request
+// is being built.
+const REQ_B = "req-b";
+const requests = (
+  name: string,
+  building: string | null,
+  recordedAt = "2026-11-01T09:00:00.000Z",
+) =>
+  record("requests", `requests-${name}`, {
+    name,
+    first: "req-a",
+    building,
+    requests: [{
+      id: REQ_B,
+      source: { url: "https://capture.example/requests/b", version: 1 },
+      examples: [],
+      pieces: [],
+      targetDir: `/tmp/${name}`,
+      recordedAt,
+    }],
+  });
+
+Deno.test("viewer apps: a later request's records are the app's, never an app of their own", () => {
+  const apps = appsFromRecords([
+    ...allRecords(NAME),
+    record("readiness", `readiness-${NAME}.${REQ_B}`, { ...readiness(NAME) }),
+    record("visibility", `visibility-${NAME}.${REQ_B}`, {
+      ...visibility(NAME),
+    }),
+    record("buildResult", `build-result-${NAME}.${REQ_B}`, {
+      ...buildResult(NAME),
+    }),
+  ]);
+  assertEquals(apps.map((a) => a.name), [NAME]);
+  // Nothing says the later request is being built, so the first one's show.
+  assertEquals(apps[0].request, undefined);
+  assertEquals(apps[0].readiness?.assessedAt, readiness(NAME).assessedAt);
+});
+
+Deno.test("viewer apps: an app being changed for a later request shows that request's records", () => {
+  const checked = "2026-11-02T09:00:00.000Z";
+  const app = only([
+    ...allRecords(NAME),
+    record("buildResult", `build-result-${NAME}`, {
+      ...buildResult(NAME, {
+        published: { version: "2026.10.24.1", visibility: "private" },
+      }),
+    }),
+    requests(NAME, REQ_B),
+    record("visibility", `visibility-${NAME}.${REQ_B}`, {
+      ...visibility(NAME, { assessedAt: checked }),
+    }),
+  ]);
+  assertEquals(app.request, {
+    id: REQ_B,
+    source: { url: "https://capture.example/requests/b", version: 1 },
+    recordedAt: "2026-11-01T09:00:00.000Z",
+  });
+  assertEquals(app.draft?.name, NAME);
+  assertEquals(app.visibility?.assessedAt, checked);
+  // The first request's readiness check and published result aren't this one's.
+  assertEquals(app.readiness, undefined);
+  assertEquals(app.buildResult, undefined);
+  assertEquals(stageOf(app), "visibility");
+  assertEquals(updatedAt(app), checked);
+});
+
+Deno.test("viewer apps: a later request just recorded puts the app back at implement", () => {
+  const app = only([...allRecords(NAME), requests(NAME, REQ_B)]);
+  assertEquals(stageOf(app), "implement");
+  assertEquals(updatedAt(app), "2026-11-01T09:00:00.000Z");
+  // A check from before the request was recorded is of the app as it was.
+  const stale = only([
+    ...allRecords(NAME),
+    requests(NAME, REQ_B),
+    record("visibility", `visibility-${NAME}.${REQ_B}`, {
+      ...visibility(NAME, { assessedAt: "2026-10-30T09:00:00.000Z" }),
+    }),
+  ]);
+  assertEquals(stageOf(stale), "implement");
+});
+
+Deno.test("viewer apps: once the first request is being built again, its records show", () => {
+  const app = only([
+    ...allRecords(NAME),
+    requests(NAME, null),
+    record("readiness", `readiness-${NAME}.${REQ_B}`, {
+      ...readiness(NAME, { ready: false }),
+    }),
+  ]);
+  assertEquals(app.request, undefined);
+  assertEquals(app.readiness?.ready, true);
+});

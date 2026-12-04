@@ -12,7 +12,7 @@ import {
   type OutcomeSpec,
   parseOutcomeSpec,
 } from "../contracts/outcome_spec_v1.ts";
-import { changePlan, specChanges } from "./revision.ts";
+import { changePlan, extensionPlan, specChanges } from "./revision.ts";
 
 const V1 = (() => {
   const p = parseOutcomeSpec(JSON.parse(Deno.readTextFileSync(
@@ -97,4 +97,94 @@ Deno.test("revision: a missing reason is said, not left blank", () => {
     changePlan("stock", V1, v2(() => {}), []),
     "Why it changed: (the export doesn't say)",
   );
+});
+
+// revise brings spec/app-spec.json's out-of-scope list and phrases up to the
+// request the app was built for. A later request's it leaves alone, and the
+// plan must not say otherwise.
+Deno.test("revision: the plan for a later request's new version doesn't say the app spec follows it", () => {
+  const now = v2((s) => {
+    s.scope.out = ["Prices"];
+    s.recipe!.examples.push({ phrase: "what do we order", answer: "A list." });
+  });
+  const changes = specChanges(V1, now);
+  const first = changePlan("stock", V1, now, changes);
+  assertStringIncludes(first, "spec/app-spec.json's outOfScope now follows it");
+  assertStringIncludes(first, "spec/app-spec.json's recipe now follows it");
+  const later = changePlan("stock", V1, now, changes, { later: true });
+  assertEquals(later.includes("now follows it"), false, later);
+  assertStringIncludes(
+    later,
+    "- scope.out: spec/app-spec.json's outOfScope is the whole app's and was not changed.",
+  );
+  assertStringIncludes(
+    later,
+    "- recipe.examples: spec/app-spec.json's recipe holds the phrases of the request the app was built for and was not changed.",
+  );
+  assertStringIncludes(later, "its entry in spec/app-spec.json's requests");
+  // What the builder does about the code is the same.
+  assertStringIncludes(later, "readiness checks each phrase again");
+});
+
+// A later request changes an app that is already built: the plan says what
+// the request adds, beside what the app is today.
+Deno.test("revision: the plan for another request says what it asks and what the app is today", () => {
+  const b = structuredClone(V1);
+  b.request.id = "req-b";
+  b.request.title = "Start a lead for a handoff";
+  b.request.url = "https://capture.example.com/requests/req-b";
+  b.specification.scope.in = ["A startLead method"];
+  b.specification.acceptanceCriteria = [{ id: "L1", text: "A lead starts" }];
+  b.specification.recipe = {
+    examples: [{ phrase: "start a lead for 12", answer: "The lead's name." }],
+    pieces: [],
+    whenEmpty: "No handoff with that number.",
+  };
+  const plan = extensionPlan(
+    "stock",
+    { purpose: "Count the stock.", outOfScope: ["Sending orders"] },
+    b,
+  );
+  assertStringIncludes(plan, "# Change plan: stock, for another request");
+  assertStringIncludes(plan, "Start a lead for a handoff (version 1)");
+  assertStringIncludes(plan, "https://capture.example.com/requests/req-b");
+  assertStringIncludes(plan, "- A startLead method");
+  assertStringIncludes(plan, "- L1: A lead starts");
+  assertStringIncludes(plan, '- "start a lead for 12": The lead\'s name.');
+  assertStringIncludes(plan, "No handoff with that number.");
+  // The app as it is, so a clash with what it rules out is seen.
+  assertStringIncludes(plan, "Count the stock.");
+  assertStringIncludes(plan, "- Sending orders");
+  assertStringIncludes(plan, "spec/requests/req-b/acceptance.json");
+  assertStringIncludes(plan, "keep everything else as it is");
+});
+
+Deno.test("revision: a request with no phrases or criteria says so in its plan", () => {
+  const b = structuredClone(V1);
+  b.specification.acceptanceCriteria = [];
+  delete b.specification.recipe;
+  const plan = extensionPlan("stock", { purpose: "P", outOfScope: [] }, b);
+  assertStringIncludes(plan, "No acceptance criteria were agreed.");
+  assertStringIncludes(plan, "No phrases were agreed.");
+});
+
+// The app definition (ADR 0004) is written by render with the draft. revise
+// and extend write no code and no manifest, so their plans say who keeps it.
+Deno.test("revision: both plans say to keep the app definition in step, or to write it for an older app", () => {
+  const now = v2((s) => {
+    s.scope.out.push("Sending orders");
+  });
+  const b = structuredClone(V1);
+  b.request.id = "req-b";
+  for (
+    const plan of [
+      changePlan("stock", V1, now, specChanges(V1, now)),
+      changePlan("stock", V1, now, specChanges(V1, now), { later: true }),
+      extensionPlan("stock", { purpose: "Count.", outOfScope: [] }, b),
+    ]
+  ) {
+    assertStringIncludes(plan, "stock.app-definition.json");
+    assertStringIncludes(plan, "additionalFiles");
+    assertStringIncludes(plan, "docs/contracts/app-definition.md");
+  }
 });

@@ -70,3 +70,12 @@ Deno.test("result workflow: reads no stored data and mentions no request", () =>
   assertEquals(/\bdata\.(latest|query)\(/.test(TEXT), false);
   assertEquals(/request/i.test(TEXT.replace(/pull ?request/gi, "")), false);
 });
+
+Deno.test("result workflow: publishedVisibility is who can see the package, not how it was pushed", () => {
+  const text = TEXT.replace(/\s+/g, " ");
+  assertEquals(text.includes("pushed with"), false);
+  assertEquals(
+    text.includes("who can see the package once the build is done"),
+    true,
+  );
+});

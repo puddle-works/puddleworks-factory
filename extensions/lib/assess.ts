@@ -73,6 +73,7 @@ export const VERDICTS = [
   "recipe-in-pack",
   "workflow-in-our-extension",
   "workflow-app",
+  "extend-our-extension",
   "build-functionality",
 ] as const;
 
@@ -98,10 +99,22 @@ export function failedChecks(
   );
 }
 
+/**
+ * What a verdict uses: an existing method, or, for `extend-our-extension`,
+ * the extension to add to. Its method is then null, since it doesn't exist
+ * yet, and its type is the one a candidate of it named, or null when none of
+ * its methods was looked at.
+ */
+export interface Chosen {
+  extension: string;
+  type: string | null;
+  method: string | null;
+}
+
 export interface Assessment {
   verdict: Verdict;
-  /** The candidate the verdict uses, when it uses one. */
-  chosen: { extension: string; type: string; method: string } | null;
+  /** What the verdict uses, when it uses something. */
+  chosen: Chosen | null;
   candidates: Array<
     Candidate & { owner: "ours" | "external"; fits: boolean; failed: string[] }
   >;
@@ -113,15 +126,26 @@ export interface Assessment {
 
 /**
  * The verdict: done when one existing recipe answers every example phrasing;
- * otherwise an exact fit in our own extension first, then an external one;
- * with none, build it.
+ * otherwise an exact fit in our own extension first, then an external one.
+ * With none, extend the extension `extend` names, which must be one of ours
+ * (the builder names it when the request changes an app that is already
+ * built); with no `extend`, build it.
  */
 export function assess(
   candidates: Candidate[],
   delivery: Delivery,
   matches: Match[] = [],
   ours: readonly string[] = OUR_COLLECTIVES,
+  extend?: string,
 ): Assessment {
+  if (extend !== undefined && ownerOf(extend, ours) !== "ours") {
+    throw new Error(
+      `extend names ${extend}, which is not in one of our collectives (${
+        ours.join(", ")
+      }): only our own extension can be extended. Leave extend blank to ` +
+        "build something new.",
+    );
+  }
   const rows = candidates.map((c) => {
     const failed = failedChecks(c, delivery);
     return {
@@ -149,6 +173,23 @@ export function assess(
   }
   const fit = rows.find((r) => r.fits && r.owner === "ours") ??
     rows.find((r) => r.fits);
+  if (!fit && extend !== undefined) {
+    return {
+      verdict: "extend-our-extension",
+      chosen: {
+        extension: extend,
+        type: rows.find((r) => r.extension === extend)?.type ?? null,
+        method: null,
+      },
+      candidates: rows,
+      matches,
+      reason: `${
+        rows.length
+          ? `None of the ${rows.length} candidates fits exactly`
+          : "No existing method was found"
+      }, so add what the request asks to ${extend}, in its own repo.`,
+    };
+  }
   if (!fit) {
     return {
       verdict: "build-functionality",

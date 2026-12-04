@@ -332,6 +332,17 @@ export interface DraftRecipe {
   reason?: string;
 }
 
+/**
+ * What a recipe check reads from the build in hand: the app's entry point,
+ * the phrases agreed by the request being built, and the folder its outcome
+ * spec is in (`spec/` when left out; lib/requests.ts).
+ */
+export interface RecipeDraft {
+  entryPointRef: string;
+  recipe?: DraftRecipe;
+  specDir?: string;
+}
+
 /** What readiness needs to know about the recipe in the app's repo. */
 export interface RecipeFindings {
   /** The agreed phrases, from the draft and the newest outcome spec. */
@@ -579,12 +590,12 @@ export function onlyReads(
  */
 export function assessRecipe(
   files: Array<{ path: string; text: string }>,
-  draft: { entryPointRef: string; recipe?: DraftRecipe },
+  draft: RecipeDraft,
 ): RecipeFindings {
   const agreed = [
     ...new Set([
       ...(draft.recipe?.examples ?? []),
-      ...(latestOutcome(files)?.phrases ?? []),
+      ...(latestOutcome(files, draft.specDir)?.phrases ?? []),
     ]),
   ];
   // A hand-edited spec can hold a phrase longer than a build result takes.

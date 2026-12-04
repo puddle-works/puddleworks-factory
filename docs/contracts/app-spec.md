@@ -34,7 +34,8 @@ The `@puddleworks/puddleworks-factory-build` workflow takes one `spec` input:
 | `delivery.method`        | yes      | One of `packaged_script`, `scheduled_workflow`, `external_app`, `manual_process`, or the deprecated `workflow_form`. Only `packaged_script`, `scheduled_workflow` and `workflow_form` have a workflow to build |
 | `delivery.entryPointRef` | no       | Workflow name, or `<scope>/<slug>`. Defaults to `name`                                                                                                                                                         |
 | `reusabilityNote`        | no       | Why the result is reusable beyond the one case that asked for it                                                                                                                                               |
-| `source`                 | no       | Where the spec was agreed: `url` (http or https), and optionally the agreed `version` and `specHash`                                                                                                           |
+| `source`                 | no       | Where the spec was agreed: `url` (http or https), and optionally the agreed `version` and `specHash`. With several requests, the one the app was first built for                                               |
+| `requests`               | no       | Each later request that changed the app, oldest first: its `id`, and the same `url`, `version` and `specHash` as `source`. Each id once                                                                        |
 
 Each input is either `required: true` with no default, or `required: false` with
 a default of its own type. Input and setting names are unique. `parseAppSpec`
@@ -78,6 +79,46 @@ A drafted recipe also carries the `url` and `version` in the recipe's tag, so
 the recipe engine can say which request a recipe answers. The engine takes only
 `https`, or `http` on `127.0.0.1` or `localhost`, with no user name or password,
 so any other `source.url` stays out of the tag.
+
+### An app changed by more than one request
+
+An app is first built for one request, and a later request may change it rather
+than start a new app. The app keeps one spec, `spec/app-spec.json`, and each
+request keeps its own files in the app's repo:
+
+```text
+spec/app-spec.json
+spec/requests/<request id>/outcome-spec.vN.json
+spec/requests/<request id>/acceptance.json
+spec/requests/<request id>/change-plan.vN.md
+```
+
+- `source` is the request the app was first built for. A newer version of that
+  request updates it; a later request never replaces it.
+- `requests` lists each later request, oldest first, with its `id`. The
+  Factory's `extend` adds a request to it, and a newer version of that request
+  updates its entry. In the folder's name, any character of the request id that
+  isn't a lower-case letter, digit, hyphen or underscore is written as `~` and
+  its bytes in hex, so two ids never share a folder, even on a disk that ignores
+  case. A folder's name is 120 characters at most, and a character written as
+  `~` and hex counts three for each of its bytes. `extend`, and `revise` once
+  the app has a later request, refuse an id that is longer, and one the
+  Factory's records would not keep as it is given: one it hides part of, such as
+  a link with a fragment or text that looks like a secret. An app with no later
+  request is revised whatever its request's id; when the id is too long to name
+  a folder, that request's files stay in `spec/`.
+- `specification` describes the app as a whole: its purpose, inputs, settings,
+  output and what is out of scope. A later request that changes any of them has
+  the change agreed and written here.
+- `specification.recipe` holds the phrases the first request agreed. A later
+  request's phrases, and what it answers when there is nothing to show, are in
+  its own outcome spec. Readiness checks the phrases of the request being built,
+  and that request's build result carries the recipes that answer them.
+
+`render` reads `source` and `specification` and ignores `requests`. An app built
+before requests had folders keeps its first request's files in `spec/` itself
+(`spec/outcome-spec.vN.json`, `spec/acceptance.json`) and is still read there;
+`extend` and `revise` move them into that request's folder.
 
 ### Deprecated: `workflow_form`
 
