@@ -286,8 +286,11 @@ export const LeftBuildSchema = z.object({
   rounds: z.number().int(),
   /** What the records said that made it an open build. */
   why: z.string(),
-  /** The request extend then made the one being built. */
-  for: z.string(),
+  /**
+   * The request extend or revise then made the one being built; null for the
+   * request the app was built for.
+   */
+  for: z.string().nullable(),
   leftAt: z.iso.datetime(),
 });
 
@@ -305,8 +308,13 @@ export const RequestsSchema = z.object({
    * being revised again.
    */
   building: z.string().nullable(),
-  /** Each later request, oldest first. */
-  requests: z.array(LaterRequestSchema),
+  /**
+   * Each later request, oldest first, once: its records are named by its id.
+   */
+  requests: z.array(LaterRequestSchema).refine(
+    (requests) => new Set(requests.map((r) => r.id)).size === requests.length,
+    "each later request is listed once, by its id",
+  ),
   /** Each build left unfinished and unpublished, oldest first. */
   left: z.array(LeftBuildSchema).optional(),
 });

@@ -928,6 +928,9 @@ Deno.test("package: the skill says what guards the request being built, and what
       "`--input leave=true`",
       "the user's yes",
       "`left`",
+      // Turning with revise is held to the same rule.
+      "The revise workflow refuses the same way",
+      "can't be built in this checkout",
     ]
   ) assertStringIncludes(flat, want);
   // Only the checkout refusals point at revise; extend's says its own two.

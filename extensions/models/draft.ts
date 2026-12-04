@@ -1349,6 +1349,13 @@ const ReviseArgsSchema = z.object({
   outcomeSpec: z.string().min(1),
   /** The app repo checkout to revise. Defaults to where the draft was written. */
   targetDir: optional(z.string().min(1)),
+  /**
+   * The user's yes to leaving the build in hand, which is not published and
+   * will not be, when this turns to another request than the one being built.
+   * Without it revise refuses that turn while the build in hand is open. What
+   * was left is kept in the requests record.
+   */
+  leave: z.boolean().default(false),
 });
 
 type ReviseArgs = z.infer<typeof ReviseArgsSchema>;
@@ -2038,16 +2045,10 @@ function checkoutProblem(
         `@puddleworks/puddleworks-factory-revise. ${turn}`;
     }
   }
-  for (const other of build.recorded?.requests ?? []) {
-    if (other.id === later?.id || other.published !== undefined) continue;
-    const dir = requestDir(other.id);
-    const held = latestAgreed(files, dir);
-    if (
-      held?.spec.request.id !== other.id ||
-      held.spec.specification.version !== other.source.version ||
-      held.spec.agreement.specHash !== other.source.specHash
-    ) continue;
-    return `This checkout holds request ${other.id} (${dir}), which ${name} ` +
+  const other = heldUnpublished(files, build.recorded, later?.id ?? null);
+  if (other) {
+    return `This checkout holds request ${other.id} ` +
+      `(${requestDir(other.id)}), which ${name} ` +
       "was being changed for and which has not been published, but the " +
       `request being built is ${
         later ? later.id : "the one the app was built for"
@@ -2058,6 +2059,93 @@ function checkoutProblem(
       "without that request's work.";
   }
   return null;
+}
+
+/**
+ * A later request, other than `except`, that was never published and whose
+ * outcome spec this checkout holds at the version and hash recorded: the
+ * checkout is that request's work.
+ */
+function heldUnpublished(
+  files: RepoFile[],
+  recorded: RequestsRecord | null,
+  except: string | null,
+): LaterRequest | null {
+  for (const other of recorded?.requests ?? []) {
+    if (other.id === except || other.published !== undefined) continue;
+    const held = latestAgreed(files, requestDir(other.id));
+    if (
+      held?.spec.request.id === other.id &&
+      held.spec.specification.version === other.source.version &&
+      held.spec.agreement.specHash === other.source.specHash
+    ) return other;
+  }
+  return null;
+}
+
+/**
+ * Refuse a request id the records would not hold as it is given. A request's
+ * folder is named from its id as given, and every record holds the id as the
+ * redactor leaves it, so an id the redactor changes would have a folder no
+ * record names, and two such ids could share one record.
+ */
+function keptId(id: string, where: string): void {
+  const kept = safeText(id);
+  if (kept === id) return;
+  throw new Error(
+    `${where} can't be used as it is. The Factory hides part of it wherever ` +
+      "it records it (what looks like a secret, or the part of a link a " +
+      `secret may be pasted into), so its records would hold "${kept}" ` +
+      "while the request's folder is named from the id as given, and the " +
+      "two would not match. Nothing was written. Use an id the records keep " +
+      "whole: letters, digits, hyphens and underscores always are.",
+  );
+}
+
+/**
+ * The builds left so far, once `method` has made `to` the request being built
+ * (null for the request the app was built for). Turning away from an open
+ * build would have the rest of it filed under `to`, so that is refused, or,
+ * on the user's explicit yes (`leave`), recorded as left.
+ */
+async function leftOnTurning(
+  context: MethodContext,
+  method: "extend" | "revise",
+  draft: DraftRecord,
+  recorded: RequestsRecord | null,
+  first: { spec: OutcomeSpec } | null,
+  to: string | null,
+  leave: boolean,
+): Promise<RequestsRecord["left"]> {
+  const inHand = recorded?.building ?? null;
+  const open = inHand === to ? null : await openBuild(context, draft, recorded);
+  if (!open) return recorded?.left;
+  if (!leave) {
+    const of = inHand ?? first?.spec.request.id ?? recorded?.first ?? null;
+    throw new Error(
+      `${draft.name}'s build${of === null ? "" : ` for request ${of}`} ` +
+        `is not finished: ${open.why}. ${method} makes ${
+          to === null ? "the request the app was built for" : `request ${to}`
+        } the one being built, and the rest of that build would be filed ` +
+        "under it. If it is published, record that first " +
+        "(@puddleworks/puddleworks-factory-result with " +
+        "publishedVersion and publishedVisibility), then run this " +
+        "again. If it will not be published, run this again with " +
+        "leave=true, the user's yes to leaving it: what was left is " +
+        "kept in the requests record.",
+    );
+  }
+  const version = inHand === null
+    ? first?.spec.specification.version ?? draft.source?.version
+    : recorded?.requests.find((r) => r.id === inHand)?.source.version;
+  return [...(recorded?.left ?? []), {
+    request: inHand,
+    ...(version === undefined ? {} : { version }),
+    rounds: open.rounds,
+    why: open.why,
+    for: to,
+    leftAt: new Date().toISOString(),
+  }];
 }
 
 /**
@@ -2143,8 +2231,27 @@ function firstRequest(
 } {
   const found = firstDirOf(files, recorded ? recorded.first : undefined);
   if ("problem" in found) throw new Error(found.problem);
+  const held = latestAgreed(files, found.dir);
+  if (held) {
+    keptId(held.spec.request.id, `${held.path}'s request.id`);
+    // A folder made by hand under the plain id, where the id is written
+    // another way, is not the one this request's files are written to.
+    const named = requestDir(held.spec.request.id);
+    if (found.dir !== FLAT_DIR && found.dir !== named) {
+      throw new Error(
+        `${found.dir} holds the outcome spec of request ` +
+          `${held.spec.request.id}, which ${name} was built for, but that ` +
+          `request's folder is ${named}: a folder is named from the request ` +
+          "id, with every character other than a lower-case letter, digit, " +
+          "hyphen or underscore written as ~ and its bytes in hex, and that " +
+          "is where the request's files are read and written. Nothing was " +
+          `written. Rename it (git mv ${found.dir} ${named}), then run this ` +
+          "again.",
+      );
+    }
+  }
   const left = flatFiles(files);
-  const id = latestAgreed(files, found.dir)?.spec.request.id ??
+  const id = held?.spec.request.id ??
     (found.dir === FLAT_DIR ? null : recorded?.first ?? null);
   if (id === null || !left.length) {
     return { first: latestAgreed(files, found.dir), moves: [], files };
@@ -2723,9 +2830,15 @@ export const model = {
         "that is not the request's being built, and extend refuses while " +
         "the records say the build in hand is open: review rounds since " +
         "its last publish, no published build result, drafted or revised " +
-        "since, or a later request not published. extend's optional leave, " +
-        "the user's yes, leaves such a build, and the requests record keeps " +
-        "what was left in its optional left. render " +
+        "since, or a later request not published. revise refuses the same " +
+        "way when it would turn to another request than the one being " +
+        "built. extend's and revise's optional leave, the user's yes, " +
+        "leaves such a build, and the requests record keeps what was left " +
+        "in its optional left. extend also refuses a checkout that holds a " +
+        "later request never published. extend and revise refuse a request " +
+        "id the records would not keep as it is given, one the redactor " +
+        "changes, and a first request whose folder is not named as its id " +
+        "is written; the requests record lists a request once. render " +
         "refuses an app name starting requests-. No data migration " +
         "required: records written before are read as before.",
       upgradeAttributes: (old: Record<string, unknown>) => old,
@@ -3346,7 +3459,11 @@ export const model = {
         "built before requests had folders. For the request the app was built for, bring " +
         "spec/app-spec.json's source, out of scope and recipe phrases up to it and record " +
         "the new source on the draft; for a later request, its entry in the app spec's " +
-        "requests and in the requests record. That request is then the one being built. It " +
+        "requests and in the requests record. That request is then the one being built: " +
+        "when that turns away from another request's build that the records say is open, " +
+        "it refuses as extend does, and leave=true, the user's yes, leaves that build and " +
+        "records it. Refuses a request id the records would not keep as it is given, and " +
+        "a first request whose folder is not named as its id is written. It " +
         "never touches the app's code, tests, manifest or docs: the builder works from the plan.",
       arguments: ReviseArgsSchema,
       execute: method(async (args: ReviseArgs, context: MethodContext) => {
@@ -3378,6 +3495,7 @@ export const model = {
           io,
         );
         const id = now.request.id;
+        keptId(id, "The outcome spec's request.id");
         const entry = recorded?.requests.find((r) => r.id === id) ?? null;
         const root = (known ?? entry?.targetDir ?? draft.data.targetDir)
           .replace(/\/+$/, "");
@@ -3433,6 +3551,18 @@ export const model = {
             `${args.name} already meets version ${from} of the spec; this is version ${to}.`,
           );
         }
+        // Turning to another request than the one in hand leaves that
+        // build, as extend does: refused while it is open, or left on the
+        // user's explicit yes.
+        const left = await leftOnTurning(
+          context,
+          "revise",
+          draft.data,
+          recorded,
+          first,
+          later ? id : null,
+          args.leave,
+        );
         const { path: appSpecPath, value: appSpec } = await appSpecObject(
           root,
           "revise",
@@ -3508,7 +3638,7 @@ export const model = {
                 recordedAt,
               })
               : recorded?.requests ?? [],
-            ...(recorded?.left ? { left: recorded.left } : {}),
+            ...(left ? { left } : {}),
           })
           : null;
         // The app spec is written again when finishing too, since a restore
@@ -3575,8 +3705,11 @@ export const model = {
         "open (review rounds since its last publish, no published build result, " +
         "drafted or revised since, or a later request not published), since round, " +
         "readiness and result file what they find under the request being built; " +
-        "leave=true, the user's yes, leaves that build and records it. It never touches the app's code, tests, manifest or " +
-        "docs: the builder works from the plan.",
+        "leave=true, the user's yes, leaves that build and records it. Refuses a " +
+        "checkout that holds a later request never published, a request id the " +
+        "records would not keep as it is given, and a first request whose folder " +
+        "is not named as its id is written. It never touches the app's code, " +
+        "tests, manifest or docs: the builder works from the plan.",
       arguments: ExtendArgsSchema,
       execute: method(async (args: ExtendArgs, context: MethodContext) => {
         context.logger.info("Changing {name} for the request in {source}", {
@@ -3603,6 +3736,7 @@ export const model = {
           io,
         );
         const id = now.request.id;
+        keptId(id, "The outcome spec's request.id");
         const dir = requestDir(id);
         const to = now.specification.version;
         const recorded = await requestsOf(context, args.name);
@@ -3646,37 +3780,30 @@ export const model = {
         // file what they find under it. An open build that this turned away
         // from would have the rest of it filed under this request, so it is
         // published first, or left on the user's explicit yes.
-        const inHand = recorded?.building ?? null;
-        const open = inHand === id
-          ? null
-          : await openBuild(context, draft.data, recorded);
-        if (open && !args.leave) {
-          const of = inHand ?? firstId;
+        const left = await leftOnTurning(
+          context,
+          "extend",
+          draft.data,
+          recorded,
+          first,
+          id,
+          args.leave,
+        );
+        // And a checkout that holds a later request never published is that
+        // request's work: round, readiness and result refuse it for another.
+        const others = heldUnpublished(files, recorded, id);
+        if (others) {
           throw new Error(
-            `${args.name}'s build${of === null ? "" : ` for request ${of}`} ` +
-              `is not finished: ${open.why}. extend makes request ${id} the ` +
-              "one being built, and the rest of that build would be filed " +
-              "under it. If it is published, record that first " +
-              "(@puddleworks/puddleworks-factory-result with " +
-              "publishedVersion and publishedVisibility), then run this " +
-              "again. If it will not be published, run this again with " +
-              "leave=true, the user's yes to leaving it: what was left is " +
-              "kept in the requests record.",
+            `This checkout holds request ${others.id} ` +
+              `(${requestDir(others.id)}), which ${args.name} was being ` +
+              "changed for and which has not been published, so request " +
+              `${id} can't be built in this checkout: round, readiness and ` +
+              "result would refuse what they find here. Nothing was written " +
+              `or recorded. Start request ${id} on a branch from main, in a ` +
+              "checkout without that request's work, and run this again " +
+              "there.",
           );
         }
-        const leftVersion = inHand === null
-          ? first?.spec.specification.version ?? draft.data.source?.version
-          : recorded?.requests.find((r) => r.id === inHand)?.source.version;
-        const left = open
-          ? [...(recorded?.left ?? []), {
-            request: inHand,
-            ...(leftVersion === undefined ? {} : { version: leftVersion }),
-            rounds: open.rounds,
-            why: open.why,
-            for: id,
-            leftAt: new Date().toISOString(),
-          }]
-          : recorded?.left;
         const { path: appSpecPath, value: appSpec } = await appSpecObject(
           root,
           "extend",
@@ -3715,6 +3842,12 @@ export const model = {
               ),
               targetDir: root,
               recordedAt: new Date().toISOString(),
+              // Started again where its folder is missing: what was
+              // published at this version and hash still is.
+              ...(met && entry?.published !== undefined &&
+                  entry.source.specHash === source.specHash
+                ? { published: entry.published }
+                : {}),
             }),
           ...(left ? { left } : {}),
         });

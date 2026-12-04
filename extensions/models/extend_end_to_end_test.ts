@@ -791,13 +791,26 @@ Deno.test("extend end to end: a later request's unpublished checkout is not file
       contextOver(store, dir),
     );
     await implementB(dir);
-    // Back to request A, at the version it has.
-    await run(
-      "revise",
-      { name: NAME, outcomeSpec: JSON.stringify(await requestA()) },
-      contextOver(store, dir),
-    );
+    // Back to request A, at the version it has. B is not published, so the
+    // turn is refused until the builder says B's build is left.
+    const turn = (leave: boolean) =>
+      requestA().then((a) =>
+        run(
+          "revise",
+          { name: NAME, outcomeSpec: JSON.stringify(a), leave },
+          contextOver(store, dir),
+        )
+      );
+    await assertRejects(() => turn(false), Error, "is not finished");
+    assertEquals(store.get(`requests-${NAME}`)!.building, B_ID);
+    await turn(true);
     assertEquals(store.get(`requests-${NAME}`)!.building, null);
+    assertEquals(
+      (store.get(`requests-${NAME}`)!.left as Array<{ request: string }>).map(
+        (l) => l.request,
+      ),
+      [B_ID],
+    );
     const { round, result } = await buildByName(
       dir,
       store,

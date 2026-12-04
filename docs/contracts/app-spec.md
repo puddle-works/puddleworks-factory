@@ -100,7 +100,9 @@ spec/requests/<request id>/change-plan.vN.md
   updates its entry. In the folder's name, any character of the request id that
   isn't a lower-case letter, digit, hyphen or underscore is written as `~` and
   its bytes in hex, so two ids never share a folder, even on a disk that ignores
-  case.
+  case. `extend` and `revise` refuse an id the Factory's records would not keep
+  as it is given: one it hides part of, such as a link with a fragment or text
+  that looks like a secret.
 - `specification` describes the app as a whole: its purpose, inputs, settings,
   output and what is out of scope. A later request that changes any of them has
   the change agreed and written here.

@@ -191,7 +191,9 @@ Below:
   lower-case letter, digit, hyphen or underscore is written in the folder's
   name as `~` and its bytes in hex (`a/b` is `a~2fb`, `Ab` is `~41b`), so two
   ids never share a folder, even on a disk that ignores case; Capture's ids
-  need none. An app
+  need none. An id the Factory would hide part of in its records, such as a
+  link with a fragment or text that looks like a secret, is refused by the
+  revise and extend workflows. An app
   built before requests had folders keeps these files in `spec/` itself until
   `revise` or `extend` moves them, and there `RQ` is `spec`. Step 10's round
   record says which it is, as `specDir`.
@@ -1419,7 +1421,8 @@ tests, manifest or docs. On `failed`: `is for request` means the export is for
 a request the app doesn't have, so follow **Changing an app for another
 request** below; `already meets version` means the app is at that version or
 newer; `No draft` means this swamp repo's model didn't build the app, so run it
-from the one that did.
+from the one that did. `is not finished`, `request.id` … `can't be used as it
+is` and `Rename it (git mv` mean what they do in that section's table.
 
 A newer version of a later request, one that **Changing an app for another
 request** added, is revised the same way. Its entry in
@@ -1484,6 +1487,9 @@ manifest or docs. On `failed`:
 | `is already being changed for request`        | An earlier run did this; nothing is left to do         | Carry on from the change plan                                   |
 | `is not finished`                             | The build in hand is open, and the message says why    | Record its publish (step 12's result), or leave it: see below   |
 | `is for request` … `can't be moved`           | A file left in `W/spec/` is another request's          | Move it to that request's folder, or remove it                  |
+| `can't be built in this checkout`             | `W` holds another request's unpublished work           | Start on a branch from the app's `main`, without that work      |
+| `request.id` … `can't be used as it is`       | The Factory would hide part of the id in its records   | Ask for an export whose id it keeps whole                       |
+| `Rename it (git mv`                           | The first request's folder isn't named from its id     | Rename it as the message says, commit, run it again             |
 | `No draft`                                    | This swamp repo's model didn't build the app           | Run it from the one that did                                    |
 | `spec/app-spec.json` (missing, or not valid)  | The app's own spec can't be read or brought up to date | Fix it in `W`, then run it again                                |
 
@@ -1552,6 +1558,14 @@ what it can tell is wrong:
   published, is kept under `left` in `requests-NAME`. This works too when the
   left build's branch is gone and when the app was built from an app spec
   alone, where there is no request to turn back to.
+- The revise workflow refuses the same way, with the same two ways out and the
+  same `--input leave=true` on the user's yes, when it would turn to another
+  request than the one being built while that build is open. Revising the
+  request being built is never refused for this.
+- `extend` refuses, with `leave=true` too, a `W` that holds a later request
+  that `has not been published`: the new request `can't be built in this
+  checkout`, where round, readiness and result would refuse. Start it on a
+  branch from the app's `main`.
 - Round and result refuse, and readiness blocks, when the request being built
   is a later one and `W` doesn't hold its outcome spec at the version and hash
   recorded (`has no outcome spec of it`, `holds version`, `is not the one
@@ -1561,7 +1575,7 @@ what it can tell is wrong:
   pointer was turned away from it.
 
 The last two messages say how to turn to the right request with the revise
-workflow; extend's says its own two ways out.
+workflow; the others say their own way out.
 
 The Factory can't tell the rest, so check it yourself. Before step 10's round,
 and again before step 12, the `requests-NAME` query above must print this
