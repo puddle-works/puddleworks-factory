@@ -2324,7 +2324,7 @@ async function carriedReview(
  */
 export const model = {
   type: "@puddleworks/puddleworks-factory/draft",
-  version: "2026.12.04.1",
+  version: "2026.12.04.2",
   upgrades: [
     {
       toVersion: "2026.10.16.2",
@@ -2626,6 +2626,36 @@ export const model = {
         "the recipe out before. One recipe still goes in recipe. " +
         "build-result/v2 gains the optional recipes field. No data migration " +
         "required.",
+      upgradeAttributes: (old: Record<string, unknown>) => old,
+    },
+    {
+      toVersion: "2026.12.04.2",
+      description:
+        "A new request can change an app another request built. Adds the " +
+        "extend method and workflow: it writes the request's outcome spec " +
+        "and a change plan, lists it in the app spec's new optional " +
+        "requests, and records it as the request being built in the new " +
+        "requests resource (requests-<name>), touching no code. assess " +
+        "takes an optional extend naming one of our extensions and may " +
+        "give the verdict extend-our-extension, whose chosen.method is " +
+        "null and chosen.type may be. Each request's outcome spec, " +
+        "acceptance map and change plans are read from " +
+        "spec/requests/<request id>/ in the app's repo; an app with them in " +
+        "spec/ itself is read as before, and extend and revise move them " +
+        "with plain renames. A later request has records of its own, named " +
+        "<record>-<name>.<request id>, for round, readiness, result, " +
+        "visibility and planReview, with its own two review rounds, and " +
+        "its build result names it as source; the first request's records " +
+        "keep their names and are not rewritten. Review rounds records gain " +
+        "optional request and specDir, readiness records optional request, " +
+        "and a later request's entry in the requests record optional " +
+        "published, which result sets. revise also takes a later request to " +
+        "a newer version, and makes the request it is given the one being " +
+        "built. round and result refuse, and readiness blocks, a checkout " +
+        "that is not the request's being built, and extend refuses while " +
+        "the build in hand has review rounds and is not published. render " +
+        "refuses an app name starting requests-. No data migration " +
+        "required: records written before are read as before.",
       upgradeAttributes: (old: Record<string, unknown>) => old,
     },
   ],

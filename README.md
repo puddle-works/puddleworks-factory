@@ -3,10 +3,11 @@
 Builds, tests and validates a swamp extension from a spec. The spec can be a
 file, an https URL or inline JSON, and anyone can write one.
 
-| Takes in                                           | Puts out                                      |
-| -------------------------------------------------- | --------------------------------------------- |
-| an `app-spec/v1`: what to build                    | the extension's files and a `build-result/v2` |
-| an `outcome-spec/v1`: what success looks like only | a starter `app-spec/v1` for you to finish     |
+| Takes in                                                                                                  | Puts out                                                               |
+| --------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| an `app-spec/v1`: what to build                                                                           | the extension's files and a `build-result/v2`                          |
+| an `outcome-spec/v1`: what success looks like only                                                        | a starter `app-spec/v1` for you to finish                              |
+| an `outcome-spec/v1` for an app that is already built: a newer version of its request, or another request | that request's spec and a change plan in the app's repo, to build from |
 
 The contracts, each with an example, are in
 [`docs/contracts/`](https://github.com/puddle-works/puddleworks-factory/tree/main/docs/contracts):
