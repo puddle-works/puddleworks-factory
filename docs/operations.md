@@ -36,8 +36,10 @@ It ends with `sandbox dry run: ok`, and leaves the Factory checkout as it was.
   gate and a write from a stale view are refused and write nothing; only one of
   two submits sent at once goes through; interrupted dispatches resume from a
   checkpoint and then park; code-review's prompt reviews the whole repo in round
-  1 and only the diff in round 2; and a third review needs Factory's grant and a
-  cycle override. CI runs it on every PR. It takes about two minutes:
+  1 and only the diff in round 2; a third review needs Factory's grant and a
+  cycle override; and the `round` and `pr` prompts run the publish dry run with
+  the visibility the manifest says, not the person's choice. CI runs it on every
+  PR. It takes about two minutes:
 
 ```bash
 .github/scripts/stagecraft-drive.sh

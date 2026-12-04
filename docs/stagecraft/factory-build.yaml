@@ -1080,7 +1080,7 @@ definition:
         mode: interactive
         systemPrompt: |
           In {{checkout}}, which must be at commit {{commit}} with nothing
-          uncommitted, run make publish VISIBILITY={{visibility}} DRY_RUN=1.
+          uncommitted, run make publish VISIBILITY={{manifestVisibility}} DRY_RUN=1.
           Then run Factory's round workflow and record round from its record's
           latest round, adding the app name, the record's own name as record,
           and its specDir and request when it has them. A third round needs
@@ -1095,7 +1095,9 @@ definition:
         let:
           commit: artifacts["change-summary"].payload.commit
           checkout: evidence["target"].payload.checkout
-          visibility: evidence["visibility-choice"].payload.visibility
+          # What manifest.yaml says, not the person's choice: the publish
+          # script refuses a visibility the manifest doesn't say.
+          manifestVisibility: evidence["manifest-visibility"].payload.visibility
       evidence:
         - name: round
           description: >-
@@ -1352,7 +1354,7 @@ definition:
         systemPrompt: |
           On top of commit {{commit}}, commit the review report and
           {{specDir}}/acceptance.json if they are not committed yet, and
-          nothing else. Run make publish VISIBILITY={{visibility}} DRY_RUN=1, push
+          nothing else. Run make publish VISIBILITY={{manifestVisibility}} DRY_RUN=1, push
           {{branch}} and open the PR, or use the one already open. Record
           pull-request with its URL, the reviewed commit {{commit}} and the
           head you pushed. Run Factory's readiness workflow with the PR and the
@@ -1361,7 +1363,9 @@ definition:
           and ask for publish-approval. Never merge the PR.
         let:
           commit: artifacts["change-summary"].payload.commit
-          visibility: evidence["visibility-choice"].payload.visibility
+          # What manifest.yaml says, not the person's choice: the publish
+          # script refuses a visibility the manifest doesn't say.
+          manifestVisibility: evidence["manifest-visibility"].payload.visibility
           branch: evidence["target"].payload.branch
           specDir: >-
             "round" in evidence && "specDir" in evidence["round"].payload ?

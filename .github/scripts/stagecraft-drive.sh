@@ -9,7 +9,9 @@
 # work item then takes a request that changes the app the first one drafted:
 # it never goes to generate, Factory's extend writes the request's spec and
 # change plan and no code, and code-review's prompt names that request's
-# folder and round record. A refused
+# folder and round record. A third work item, with a public choice for a
+# package pushed private first, shows that the round and pr prompts run the
+# publish dry run with what the manifest says. A refused
 # write must leave the work item's run record as it was, except a dispatch past
 # a cap, which journals the park, and a rejected payload, which is kept as
 # feedback. Nothing is pushed or published, and the Factory checkout is left as
@@ -333,6 +335,24 @@ grep -q "This is review round 1 of 2" "$work/last.out" &&
   grep -q "spec/requests/5c0a9e1e-3d1e-4b8a-9f62-0b7d4e6c2a11/acceptance.json" "$work/last.out" &&
   grep -q '"review-rounds-tides.5c0a9e1e-3d1e-4b8a-9f62-0b7d4e6c2a11"' "$work/last.out" ||
   fail "the extend route's review prompt"
+
+echo "==> the publish dry run is of what the manifest says, not the person's choice"
+# A public choice for a package pushed private first: the manifest says
+# private, and so must the dry run, since the publish script refuses a
+# visibility the manifest doesn't say.
+key=fb-3
+: > "$work/expect"
+w start factory=fb || fail "start $key"
+walk 1 22 public-after-private-push
+stage round
+w dispatch || fail dispatch
+grep -q "make publish VISIBILITY=private DRY_RUN=1" "$work/last.out" ||
+  fail "round's prompt does not run the dry run with the manifest's visibility: $(grep -o 'VISIBILITY=[a-z]*' "$work/last.out" | head -1)"
+walk 23 27 public-after-private-push
+stage pr
+w dispatch || fail dispatch
+grep -q "make publish VISIBILITY=private DRY_RUN=1" "$work/last.out" ||
+  fail "pr's prompt does not run the dry run with the manifest's visibility: $(grep -o 'VISIBILITY=[a-z]*' "$work/last.out" | head -1)"
 
 test "$(git -C "$factory" status --porcelain)" = "$before" ||
   { echo "the Factory checkout changed" >&2; exit 1; }
