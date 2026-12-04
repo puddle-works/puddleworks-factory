@@ -20,6 +20,7 @@ export const RESOURCE_PREFIX = {
   assessment: "assessment-",
   planReview: "plan-review-",
   reviewRounds: "review-rounds-",
+  publication: "publication-",
 } as const;
 
 /** The reserved prefix an app name starts with, or undefined if none. */

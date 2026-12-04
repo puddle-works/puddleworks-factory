@@ -1,0 +1,55 @@
+id: 6f3c1a2e-8b4d-4e57-9a61-2c7d9e0f4b18
+name: "@puddleworks/puddleworks-factory-publication"
+description: >-
+  After the first push, which is always private, carry out the outcome owner's
+  publication decision for an app (ADR-004). For public, and only with
+  approvedBy, the person who said yes, make the package public with swamp
+  extension visibility; for private, change nothing. Then ask the registry API,
+  with no login, whether the package is public, and record a publication
+  resource on the puddleworks-factory model. Any problem, such as a package
+  public without a public decision, fails the run.
+version: 1
+
+inputs:
+  type: object
+  properties:
+    name:
+      type: string
+      description: >-
+        The app spec's name, as drafted by @puddleworks/puddleworks-factory-build
+        on this swamp repo's puddleworks-factory model.
+    decision:
+      type: string
+      enum: [public, private]
+      description: The outcome owner's publication decision.
+    approvedBy:
+      type: string
+      description: >-
+        The name of the person who said yes to making it public, asked just
+        before this run. Required for public; ignored for private.
+      default: ""
+  required:
+    - name
+    - decision
+
+jobs:
+  - name: publication
+    description: >-
+      Set the package's visibility as decided, and check it from outside.
+    dependsOn: []
+    weight: 0
+    steps:
+      - name: publication
+        description: >-
+          Record the publication on the puddleworks-factory model.
+        dependsOn: []
+        weight: 0
+        allowFailure: false
+        task:
+          type: model_method
+          modelIdOrName: puddleworks-factory
+          methodName: publication
+          inputs:
+            name: ${{ inputs.name }}
+            decision: ${{ inputs.decision }}
+            approvedBy: ${{ inputs.approvedBy }}

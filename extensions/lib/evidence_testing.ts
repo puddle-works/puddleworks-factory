@@ -35,10 +35,42 @@ export function fakeQuality(args: string[]) {
   });
 }
 
-/** swamp, answering only `extension quality`. */
-export const fakeSwamp: SwampRun = (args) =>
-  fakeQuality(args) ??
-    Promise.resolve({ code: 1, stdout: "", stderr: `not faked: ${args}` });
+/**
+ * The type a checkout's app definition describes, as `behavior type describe`
+ * would give it in a repo where `extension source add` named that checkout:
+ * so a test that isn't about the app definition finds it matches.
+ */
+export async function fakeType(args: string[], dir: string) {
+  const ok = (stdout = "{}") => ({ code: 0, stdout, stderr: "" });
+  const at = args.slice(0, 3).join(" ");
+  if (args.join(" ") === "repo init") return ok();
+  if (at === "extension source add") {
+    await Deno.writeTextFile(`${dir}/.fake-source`, args[3]);
+    return ok();
+  }
+  if (at !== "behavior type describe") return undefined;
+  const root = await Deno.readTextFile(`${dir}/.fake-source`);
+  const app = args[3].split("/")[1];
+  const { settings } = JSON.parse(
+    await Deno.readTextFile(`${root}/${app}.app-definition.json`),
+  ) as { settings: Array<{ name: string; sensitive: boolean }> };
+  return ok(JSON.stringify({
+    globalArguments: {
+      properties: Object.fromEntries(
+        settings.map((s) => [s.name, s.sensitive ? { sensitive: true } : {}]),
+      ),
+      required: settings.map((s) => s.name),
+    },
+  }));
+}
+
+/**
+ * swamp, answering `extension quality`, and loading a type that matches the
+ * checkout's app definition.
+ */
+export const fakeSwamp: SwampRun = async (args, dir) =>
+  await fakeQuality(args) ?? await fakeType(args, dir) ??
+    { code: 1, stdout: "", stderr: `not faked: ${args}` };
 
 /** Every test in the checkout's *_test.ts files ran and passed. */
 export const passingTests: TestRunner = async (dir) => {

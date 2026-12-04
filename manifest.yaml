@@ -23,5 +23,6 @@ workflows:
   - workflow-round.yaml
   - workflow-revise.yaml
   - workflow-plan-review.yaml
+  - workflow-publication.yaml
 skills:
   - factory-build

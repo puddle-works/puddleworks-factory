@@ -349,3 +349,64 @@ Deno.test("readiness: a change after the review, or a failing test, blocks", asy
     );
   });
 });
+
+// ADR-004 item 1: the app definition a desk reads must match the type it sets
+// up, so readiness checks it against the type's global arguments.
+Deno.test("readiness: an app definition that disagrees with the type blocks", async () => {
+  await withReviewedDraft(async (dir, ctx) => {
+    const calls: string[][] = [];
+    const swamp = async (a: string[], d: string) => {
+      if (a.slice(0, 3).join(" ") === "behavior type describe") {
+        calls.push(a);
+        // The type the builder ended up with: vaultPath is now a secret, and
+        // it gained a required notesDir the definition doesn't list.
+        return {
+          code: 0,
+          stdout: JSON.stringify({
+            globalArguments: {
+              properties: { vaultPath: { sensitive: true }, notesDir: {} },
+              required: ["vaultPath", "notesDir"],
+            },
+          }),
+          stderr: "",
+        };
+      }
+      return await ctx.runSwamp(a, d);
+    };
+    await model.methods.readiness.execute(args(), { ...ctx, runSwamp: swamp });
+    const data = ctx.store.get(`readiness-${NAME}`)!;
+    assertEquals(calls.map((c) => c[3]), [`@puddleworks/${NAME}`]);
+    assertEquals(data.ready, false);
+    const blockers = (data.blockers as string[]).join("\n");
+    assertStringIncludes(
+      blockers,
+      `${NAME}.app-definition.json: vaultPath is sensitive in the type but not in the app definition`,
+    );
+    assertStringIncludes(
+      blockers,
+      `${NAME}.app-definition.json: notesDir is a required global argument of the type, but the app definition does not list it`,
+    );
+  });
+});
+
+Deno.test("readiness: a missing or unshipped app definition blocks", async () => {
+  await withReviewedDraft(async (dir, ctx) => {
+    const file = `${dir}/${NAME}.app-definition.json`;
+    const manifest = await Deno.readTextFile(`${dir}/manifest.yaml`);
+    await Deno.writeTextFile(
+      `${dir}/manifest.yaml`,
+      manifest.replace(`  - ${NAME}.app-definition.json\n`, ""),
+    );
+    await model.methods.readiness.execute(args(), ctx);
+    assertStringIncludes(
+      (ctx.store.get(`readiness-${NAME}`)!.blockers as string[]).join("\n"),
+      `The manifest's additionalFiles doesn't list ${NAME}.app-definition.json`,
+    );
+    await Deno.remove(file);
+    await model.methods.readiness.execute(args(), ctx);
+    assertStringIncludes(
+      (ctx.store.get(`readiness-${NAME}`)!.blockers as string[]).join("\n"),
+      `There is no ${NAME}.app-definition.json`,
+    );
+  });
+});

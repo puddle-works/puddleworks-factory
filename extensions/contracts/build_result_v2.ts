@@ -57,6 +57,12 @@ export const BuildResultV2Schema = V1.omit({ examples: true }).extend({
   examples: BuildExamplesV2Schema.optional(),
   /** The recipe that was published, once there is one. */
   recipe: BuildRecipeSchema.optional(),
+  /**
+   * The file name of the app's puddleworks.dev/app-definition/v1, which ships
+   * in the package and sits beside this result when it was written to a file.
+   */
+  appDefinition: z.string().regex(/^[a-z0-9][a-z0-9-]*\.app-definition\.json$/)
+    .optional(),
   /** The recipes that were published, when there are several. Never with `recipe`. */
   recipes: BuildRecipesSchema.optional(),
 }).refine((result) => !(result.recipe && result.recipes), {
