@@ -1,0 +1,59 @@
+id: a1412fd4-780b-4662-a22e-35b1280abbfe
+name: "@puddleworks/puddleworks-factory-extend"
+description: >-
+  Change an app that is already built for another request than the one it was
+  built for, without drafting it again. It writes the request's agreed outcome
+  spec and a change plan into the app's spec/requests/<request id>/ folder,
+  lists the request in spec/app-spec.json, and records it on the
+  puddleworks-factory model as the request being built, so its review rounds,
+  readiness check and build result are its own. It changes no code, tests,
+  manifest or docs: the builder works from the plan. A new version of a
+  request the app already has is @puddleworks/puddleworks-factory-revise.
+version: 1
+
+inputs:
+  type: object
+  properties:
+    name:
+      type: string
+      description: >-
+        The app's name, as drafted by @puddleworks/puddleworks-factory-build
+        on this swamp repo's puddleworks-factory model.
+    outcomeSpec:
+      type: string
+      description: >-
+        The agreed puddleworks.dev/outcome-spec/v1 of the other request: a
+        file path, an https URL, or the JSON itself.
+    targetDir:
+      type: string
+      description: >-
+        The app repo checkout to change, on a branch for this request. Leave
+        blank to use the one the draft was written to.
+      default: ""
+  required:
+    - name
+    - outcomeSpec
+
+jobs:
+  - name: extend
+    description: >-
+      Write the request's spec and change plan into the app's repo and record
+      it as the request being built.
+    dependsOn: []
+    weight: 0
+    steps:
+      - name: extend
+        description: >-
+          Write the outcome spec and change plan, list the request in the app
+          spec, and record it on the puddleworks-factory model.
+        dependsOn: []
+        weight: 0
+        allowFailure: false
+        task:
+          type: model_method
+          modelIdOrName: puddleworks-factory
+          methodName: extend
+          inputs:
+            name: ${{ inputs.name }}
+            outcomeSpec: ${{ inputs.outcomeSpec }}
+            targetDir: ${{ inputs.targetDir }}

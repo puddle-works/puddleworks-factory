@@ -49,7 +49,8 @@ flowchart LR
 1. **Intake and reuse**: read the spec and check it against its contract. For an
    outcome spec, `assess` records whether an existing extension method or recipe
    already does the job, so a recipe or workflow for it is written instead of a
-   new app, or nothing is built.
+   new app, or nothing is built. A request that changes an app already built
+   goes to that app, not to a new one.
 2. **Agree and select target**: from an outcome spec, prefill an app spec and
    agree its open choices; make the app's own repo and a draft branch in it.
 3. **Generate and implement**: generate a starter app that passes its own tests,
@@ -80,10 +81,11 @@ steps do, and you don't need Stagecraft to build.
 | -------- | ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Model    | `@puddleworks/puddleworks-factory/draft`       | `render` reads a spec and writes the extension, its tests, a workflow, the manifest, the app docs and a CI workflow; `planReview` records a review of the build plan; `visibility` recommends publishing it publicly or privately; `round` starts and counts each review round, two at most; `readiness` checks the review before publishing, against a fresh quality score and test run of the checkout |
 | Model    | `@puddleworks/puddleworks-factory/web`         | `serve` shows every app by stage, and each app's records, on a read-only page on 127.0.0.1                                                                                                                                                                                                                                                                                                               |
-| Workflow | `@puddleworks/puddleworks-factory-assess`      | Runs `assess`: before anything is built, records whether an existing extension method or recipe already does what an outcome spec asks, and so whether to write a recipe or workflow for it, build nothing, or build an app                                                                                                                                                                              |
+| Workflow | `@puddleworks/puddleworks-factory-assess`      | Runs `assess`: before anything is built, records whether an existing extension method or recipe already does what an outcome spec asks, and so whether to write a recipe or workflow for it, build nothing, extend one of our own extensions, or build an app                                                                                                                                            |
 | Workflow | `@puddleworks/puddleworks-factory-prefill`     | Runs `prefill`: turns an `outcome-spec/v1` into a starter `app-spec/v1`                                                                                                                                                                                                                                                                                                                                  |
 | Workflow | `@puddleworks/puddleworks-factory-build`       | Runs `render` on the `puddleworks-factory` instance                                                                                                                                                                                                                                                                                                                                                      |
-| Workflow | `@puddleworks/puddleworks-factory-revise`      | Runs `revise`: takes an app already built to a newly agreed version of its spec, writing the new spec and a change plan, never the code                                                                                                                                                                                                                                                                  |
+| Workflow | `@puddleworks/puddleworks-factory-revise`      | Runs `revise`: takes an app already built to a newly agreed version of a request's spec, writing the new spec and a change plan into that request's folder, never the code                                                                                                                                                                                                                               |
+| Workflow | `@puddleworks/puddleworks-factory-extend`      | Runs `extend`: changes an app already built for another request, writing that request's spec and a change plan into a folder of its own and recording it as the request being built, never the code                                                                                                                                                                                                      |
 | Workflow | `@puddleworks/puddleworks-factory-visibility`  | Runs `visibility`: checks the built app's repo and recommends public or private                                                                                                                                                                                                                                                                                                                          |
 | Workflow | `@puddleworks/puddleworks-factory-plan-review` | Runs `planReview`: records a review of the build plan against the spec, with the plan's hash, so it stays with that version of the plan                                                                                                                                                                                                                                                                  |
 | Workflow | `@puddleworks/puddleworks-factory-readiness`   | Runs `readiness`: scores and tests the checkout itself, checks the review report is for its current content hash and that each acceptance criterion's tests passed, and writes a one-screen summary                                                                                                                                                                                                      |
@@ -139,12 +141,12 @@ spec asks, and asks you whether to use it. To build a new app, it prefills an
 app spec, asks you to confirm the name, inputs, output, settings and delivery,
 makes the app's own repo from your `template` if it does not exist yet (asking
 first), makes the `draft/NAME` branch in a new git worktree, writes both specs
-to `spec/` there, and generates the draft. It then builds the behaviour
-test-first, gets it through the checks (tests, contracts, guardrails, quality
-100%), recommends public or private and asks you, has a fresh agent that has not
-seen the build review it against the spec, opens a PR to the app repo and
-publishes once you confirm a one-screen summary. Aim for about an hour. To
-prefill by hand instead:
+to `spec/` there (the outcome spec in `spec/requests/<request id>/`), and
+generates the draft. It then builds the behaviour test-first, gets it through
+the checks (tests, contracts, guardrails, quality 100%), recommends public or
+private and asks you, has a fresh agent that has not seen the build review it
+against the spec, opens a PR to the app repo and publishes once you confirm a
+one-screen summary. Aim for about an hour. To prefill by hand instead:
 
 ```bash
 swamp workflow run @puddleworks/puddleworks-factory-prefill \
@@ -302,8 +304,10 @@ yet. Once it has one, a committed report that no recorded round is of counts for
 nothing: it is not a round, a bump doesn't carry it over, and the count goes on.
 
 For a round, write the review report from the publish dry run's skeleton, and
-map each acceptance criterion in `spec/outcome-spec.v*.json` to the tests that
-check it in `spec/acceptance.json`
+map each acceptance criterion in the request's outcome spec
+(`spec/requests/<request id>/outcome-spec.v*.json`) to the tests that check it
+in `acceptance.json` beside it. The round's record says which folder, as
+`specDir`; in an app built before requests had folders it is `spec/` itself
 (`{"criteria": [{"id": "AC1", "tests": ["a Deno.test name"]}]}`; when no test
 can check one, give it
 `"manual": {"check": "what was run and seen", "by": "who", "passed": true}`
@@ -373,6 +377,66 @@ the request shows the build is under way. A tool that matches a result to its
 request by `source`, version and spec hash can't take a build from a
 hand-written app spec, which has no `source`.
 
+## Change an app that is already built
+
+An app keeps one `spec/app-spec.json`, and each request keeps its own files in a
+folder of the app's repo:
+
+```text
+spec/app-spec.json
+spec/requests/<request id>/outcome-spec.vN.json
+spec/requests/<request id>/acceptance.json
+spec/requests/<request id>/change-plan.vN.md
+```
+
+A newer agreed version of a request the app already has is a revision. `revise`
+writes the new outcome spec and `change-plan.vN.md`, which says what changed and
+what it affects, into that request's folder:
+
+```bash
+swamp workflow run @puddleworks/puddleworks-factory-revise \
+  --input name=obsidian-puddle-scanner \
+  --input outcomeSpec=$HOME/exports/outcome-spec.v2.json \
+  --input targetDir=$HOME/dev/obsidian-puddle-scanner-revise
+```
+
+Another request that changes the same app is an extension of it. `extend` writes
+that request's outcome spec, with email addresses removed, and a change plan
+that sets what the request asks beside what the app is today, into a folder of
+its own, and lists the request in `spec/app-spec.json`'s `requests`:
+
+```bash
+swamp workflow run @puddleworks/puddleworks-factory-extend \
+  --input name=obsidian-puddle-scanner \
+  --input outcomeSpec=$HOME/exports/send-orders.outcome-spec.v1.json \
+  --input targetDir=$HOME/dev/obsidian-puddle-scanner-send-orders
+```
+
+Neither drafts a skeleton or touches the code, tests, manifest or docs: work
+from the change plan, on a branch of the app's repo, then run the visibility
+check, the review rounds, readiness and the result as for a first build.
+`extend` refuses the request the app was built for, and a newer version of a
+request it already has: those are revisions. `revise` refuses a request the app
+doesn't have.
+
+`extend` records its request as the one being built, and that request then has
+records of its own: `round`, `readiness`, `result`, `visibility` and
+`planReview` read and write `review-rounds-NAME.REQUEST`,
+`readiness-NAME.REQUEST`, `build-result-NAME.REQUEST`, `visibility-NAME.REQUEST`
+and `plan-review-NAME.REQUEST`, where `REQUEST` is the request's id, with any
+character that isn't a letter, digit, hyphen or underscore written as `~` and
+its bytes in hex. It has its own two review rounds, readiness checks its
+acceptance criteria, its map and its phrases, and its build result names it as
+the `source` and carries the recipes that answer its phrases. The records of the
+request the app was built for keep the app's own names (`readiness-NAME`) and
+are not changed. Which request is being built is in `requests-NAME`; `revise`
+for another of the app's requests makes that one the request being built again.
+
+An app built before requests had folders keeps its first request's files in
+`spec/` itself (`spec/outcome-spec.vN.json`, `spec/acceptance.json`). It is
+still read there, and `extend` and `revise` move those files into the request's
+folder with plain renames.
+
 ## See what the Factory has done
 
 The `web` model serves a read-only page on 127.0.0.1. Create it once and run it
@@ -408,7 +472,9 @@ result: `result` is first run when the draft is pushed, before it is published.
 A record older than the app's newest draft doesn't count, so a new draft puts
 the app back at Generate and implement, even after a release, until the later
 steps run again. A readiness check older than the newest visibility check
-doesn't count either.
+doesn't count either. An app being changed for a later request shows that
+request's visibility check, readiness check and build result, and is back at
+Generate and implement when `extend` records the request.
 
 `/apps/<name>` shows one app: its stages (prefill, draft, visibility, readiness,
 pull request, published), then each record in that order, with links to the
