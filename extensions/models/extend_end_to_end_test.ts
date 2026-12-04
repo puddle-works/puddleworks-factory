@@ -544,6 +544,7 @@ Deno.test("extend end to end: request B is not ready on request A's criteria, ma
 
 Deno.test("extend end to end: request B's plan review and its check after publishing are its own", async () => {
   await builtForA(A_DIR, async (dir, store) => {
+    await publishA(dir, store);
     await run(
       "extend",
       { name: NAME, outcomeSpec: JSON.stringify(await requestB()) },

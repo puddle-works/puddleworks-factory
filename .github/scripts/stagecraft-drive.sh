@@ -275,11 +275,21 @@ refused "'extended'" advance transition=existing-extend
 echo "==> Factory's extend writes the request's spec and plan, and no code"
 extend() {
   swamp behavior run puddleworks-factory extend --input name=obsidian-puddle-scanner \
-    --input "outcomeSpec=$outcome" --input "targetDir=$app" --json > "$work/extend.out" 2>&1
+    --input "outcomeSpec=$outcome" --input "targetDir=$app" "$@" --json > "$work/extend.out" 2>&1
 }
 code() { files | grep -v ' \./spec/'; }
 was=$(code)
-extend || { cat "$work/extend.out" >&2; fail "extend"; }
+# The first build was never recorded as published, so it is still open: extend
+# refuses to take it over, and leaves it only on an explicit yes.
+if extend; then fail "extend took over a build that is not published"; fi
+grep -q "is not finished: no published build result is recorded for it" "$work/extend.out" &&
+  grep -q "leave=true" "$work/extend.out" || { cat "$work/extend.out" >&2; fail "extend's refusal of an open build"; }
+[ ! -e "$app/spec/requests" ] || fail "a refused extend wrote spec/requests"
+extend --input leave=true || { cat "$work/extend.out" >&2; fail "extend"; }
+swamp data query 'behavior("puddleworks-factory") && name == "requests-obsidian-puddle-scanner"' \
+  --select content --json 2> /dev/null |
+  jq -e --arg r "$request" '.results[0] | .building == $r and (.left | length == 1) and .left[0].request == null and .left[0].for == $r' > /dev/null ||
+  fail "the requests record does not say which build was left"
 for f in outcome-spec.v1.json change-plan.v1.md; do
   test -f "$app/spec/requests/$request/$f" || fail "extend did not write spec/requests/$request/$f"
 done

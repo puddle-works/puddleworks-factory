@@ -543,11 +543,25 @@ async function requestB(version: number): Promise<string> {
   b.agreement.specHash = await outcomeSpecHash(b);
   return JSON.stringify(b);
 }
-const extend = (ctx: ReturnType<typeof makeContext>, outcomeSpec: string) =>
-  model.methods.extend.execute(
+/** extend, once the build in hand is recorded as published. */
+const extend = async (
+  ctx: ReturnType<typeof makeContext>,
+  outcomeSpec: string,
+) => {
+  await model.methods.result.execute(
+    model.methods.result.arguments.parse({
+      name: NAME,
+      buildRef: "c5aaad329c9ceb4edc0504a98ff5d6e5528ac8fd",
+      publishedVersion: "2026.11.10.1",
+      publishedVisibility: "private",
+    }),
+    ctx,
+  );
+  return model.methods.extend.execute(
     model.methods.extend.arguments.parse({ name: NAME, outcomeSpec }),
     ctx,
   );
+};
 const requestsRecord = (ctx: ReturnType<typeof makeContext>) =>
   ctx.store.get(`requests-${NAME}`) as {
     building: string | null;
@@ -621,5 +635,35 @@ Deno.test("revise: the first request revised after a later one is the request be
     // And back to B, at the version it has, without a new one.
     await run(ctx, { outcomeSpec: await requestB(1) });
     assertEquals(requestsRecord(ctx).building, B_ID);
+  });
+});
+
+// Turning to a request writes nothing of its own, but a move from the old
+// layout that stopped part way is still finished, as on any other run.
+Deno.test("revise: a run that only turns to a request still finishes a part-way move", async () => {
+  await withApp(async (dir, ctx) => {
+    await extend(ctx, await requestB(1));
+    assertEquals(requestsRecord(ctx).building, B_ID);
+    // No change plan among them: one for this version would make the run
+    // one that finishes a stopped revision, not one that only turns.
+    await Deno.writeTextFile(`${dir}/spec/acceptance.json`, "left behind");
+    const draft = structuredClone(ctx.store.get(NAME));
+    // Request A at the version it has: only the pointer turns.
+    await run(ctx, { outcomeSpec: JSON.stringify(OUTCOME) });
+    assertEquals(requestsRecord(ctx).building, null);
+    assertEquals(
+      [...Deno.readDirSync(`${dir}/spec`)].map((e) => e.name).sort(),
+      ["app-spec.json", "requests"],
+    );
+    assertEquals(
+      [...Deno.readDirSync(`${dir}/${A_DIR}`)].map((e) => e.name).sort(),
+      ["acceptance.json", "outcome-spec.v1.json"],
+    );
+    assertEquals(
+      await Deno.readTextFile(`${dir}/${A_DIR}/acceptance.json`),
+      "left behind",
+    );
+    // Only turned: the draft is not recorded again.
+    assertEquals(ctx.store.get(NAME), draft);
   });
 });

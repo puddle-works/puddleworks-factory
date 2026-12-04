@@ -270,6 +270,27 @@ export const LaterRequestSchema = z.object({
   published: z.string().optional(),
 });
 
+/**
+ * A build that was left unfinished when extend turned to another request, on
+ * the builder's explicit yes (`leave`). It was not published.
+ */
+export const LeftBuildSchema = z.object({
+  /**
+   * The later request whose build was left, by its id; null for the build of
+   * the request, or the app spec, the app was built for.
+   */
+  request: z.string().nullable(),
+  /** The version of the request's spec the build was of, when it had one. */
+  version: z.number().int().optional(),
+  /** Its review rounds since its last publish. */
+  rounds: z.number().int(),
+  /** What the records said that made it an open build. */
+  why: z.string(),
+  /** The request extend then made the one being built. */
+  for: z.string(),
+  leftAt: z.iso.datetime(),
+});
+
 /** The requests that changed an app after it was built, and the one being built. */
 export const RequestsSchema = z.object({
   name: z.string(),
@@ -286,6 +307,8 @@ export const RequestsSchema = z.object({
   building: z.string().nullable(),
   /** Each later request, oldest first. */
   requests: z.array(LaterRequestSchema),
+  /** Each build left unfinished and unpublished, oldest first. */
+  left: z.array(LeftBuildSchema).optional(),
 });
 
 /** A later request, as the requests record holds it. */

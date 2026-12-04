@@ -9,8 +9,9 @@ description: >-
   readiness check and build result are its own. It changes no code, tests,
   manifest or docs: the builder works from the plan. A new version of a
   request the app already has is @puddleworks/puddleworks-factory-revise. It
-  refuses while the build in hand has review rounds and is not published:
-  publish that one first.
+  refuses while the records say the build in hand is open (review rounds, or
+  nothing published for it since it was drafted or revised): record its publish
+  first, or set leave to leave it.
 version: 1
 
 inputs:
@@ -32,6 +33,13 @@ inputs:
         The app repo checkout to change, on a branch for this request. Leave
         blank to use the one the draft was written to.
       default: ""
+    leave:
+      type: boolean
+      description: >-
+        Set to true only on the user's yes: leave the build in hand, which is
+        not published and will not be. Without it the workflow refuses while
+        that build is open. What was left is kept in the requests record.
+      default: false
   required:
     - name
     - outcomeSpec
@@ -59,3 +67,4 @@ jobs:
             name: ${{ inputs.name }}
             outcomeSpec: ${{ inputs.outcomeSpec }}
             targetDir: ${{ inputs.targetDir }}
+            leave: ${{ inputs.leave }}

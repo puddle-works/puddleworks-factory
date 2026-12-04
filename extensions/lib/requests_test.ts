@@ -132,6 +132,51 @@ Deno.test("requests: files of the first request left in spec/ beside its folder 
   );
 });
 
+// writeSpec moves acceptance.json first. A move that stopped there leaves the
+// outcome spec in spec/, so the app still reads as the old layout while its
+// map sits in the folder, where nothing looks for it.
+Deno.test("requests: a move that stopped after acceptance.json only is a problem too", () => {
+  const dir = `spec/requests/${ID}`;
+  const files = [
+    outcome("spec"),
+    { path: `${dir}/acceptance.json`, text: "{}" },
+  ];
+  for (const found of [specDirOf(files, null), specDirOf(files, null, ID)]) {
+    assertEquals("problem" in found, true);
+    const problem = "problem" in found ? found.problem : "";
+    assertEquals(problem.includes(`${dir}/acceptance.json`), true, problem);
+    assertEquals(problem.includes("spec/outcome-spec.v1.json"), true, problem);
+    assertEquals(problem.includes("stopped part way"), true, problem);
+    assertEquals(problem.includes("revise"), true, problem);
+  }
+  // A change plan moved alone is the same.
+  assertEquals(
+    "problem" in specDirOf(
+      [outcome("spec"), { path: `${dir}/change-plan.v2.md`, text: "" }],
+      null,
+    ),
+    true,
+  );
+  // A later request's folder is its own, with or without its outcome spec.
+  const later = [
+    ...files,
+    {
+      path: "spec/app-spec.json",
+      text: JSON.stringify({ requests: [{ id: ID }] }),
+    },
+  ];
+  assertEquals(specDirOf(later, null), { dir: "spec" });
+  // Recorded as another request's, it is not the first's either.
+  assertEquals(specDirOf(files, null, "another"), { dir: "spec" });
+  // Built from an app spec alone, there is no first request to move.
+  assertEquals(specDirOf(files, null, null), { dir: "spec" });
+  // Nothing in spec/ to move: an empty folder map is not a part-way move.
+  assertEquals(
+    specDirOf([{ path: `${dir}/acceptance.json`, text: "{}" }], null),
+    { dir: "spec" },
+  );
+});
+
 Deno.test("requests: the files of the old layout that belong to a request", () => {
   for (
     const name of [

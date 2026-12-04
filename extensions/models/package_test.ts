@@ -921,8 +921,21 @@ Deno.test("package: the skill says what guards the request being built, and what
       "The Factory can't tell",
       "must print this branch's request",
       "is filed under the request last built",
+      // An open build is refused with or without a review round, and the
+      // builder may leave one that will not be published.
+      "no published build result",
+      "drafted or revised",
+      "`--input leave=true`",
+      "the user's yes",
+      "`left`",
     ]
   ) assertStringIncludes(flat, want);
+  // Only the checkout refusals point at revise; extend's says its own two.
+  assertEquals(
+    flat.includes("Each message says how to turn to the right request"),
+    false,
+  );
+  assertEquals(flat.includes("had no review round yet"), false);
   // What assess records for the verdict, as lib/assess.ts sets it.
   const step2 = (await section("Step 2:")).replace(/\s+/g, " ");
   assertStringIncludes(step2, "`chosen.method` is null");

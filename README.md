@@ -436,17 +436,23 @@ for another of the app's requests makes that one the request being built again.
 
 One request is built at a time, and `round`, `readiness` and `result` file what
 they find under it, so each request needs a branch and checkout of its own.
-`extend` refuses while the build in hand has a review round and is not
-published. `round` and `result` refuse, and `readiness` blocks, a checkout that
-doesn't hold the outcome spec of the later request being built, at the version
-and hash recorded, and one that holds a later request never published that isn't
-the one being built. What they can't tell, such as a patch built in a checkout
-that also holds the request last built, is for the builder to check: the
-factory-build skill says how.
+`extend` refuses while the records say the build in hand is open: it has a
+review round since its last publish, no published build result is recorded for
+the request the app was built for, the app was drafted or revised after the last
+one, or the later request in hand has not been published. Record the publish
+with `result` first, or, for a build that will not be published, run `extend`
+with `leave=true`: the user's yes to leaving it, kept under `left` in
+`requests-NAME`. `round` and `result` refuse, and `readiness` blocks, a checkout
+that doesn't hold the outcome spec of the later request being built, at the
+version and hash recorded, and one that holds a later request never published
+that isn't the one being built. What they can't tell, such as a patch built in a
+checkout that also holds the request last built, is for the builder to check:
+the factory-build skill says how.
 
-A file of the first request left in `spec/` beside its folder, by a move that
-stopped part way, is moved the next time `extend` or `revise` runs; until then
-`round` and `result` refuse and `readiness` blocks, naming it.
+A move into the first request's folder that stopped part way, with some of its
+files in the folder and some still in `spec/`, is finished the next time
+`extend` or `revise` runs; until then `round` and `result` refuse and
+`readiness` blocks, naming the files.
 
 An app built before requests had folders keeps its first request's files in
 `spec/` itself (`spec/outcome-spec.vN.json`, `spec/acceptance.json`). It is

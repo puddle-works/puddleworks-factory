@@ -1482,7 +1482,7 @@ manifest or docs. On `failed`:
 | `which NAME was built for`                    | The export is for the request the app was built for    | Follow **Revising an app that is already built**                |
 | `already has version`                         | The app has this request at another version            | A newer one is a revision: run the revise workflow with it      |
 | `is already being changed for request`        | An earlier run did this; nothing is left to do         | Carry on from the change plan                                   |
-| `review round` … `is not published yet`       | The build in hand is under review                      | Publish it and record the result (step 12), then run it again   |
+| `is not finished`                             | The build in hand is open, and the message says why    | Record its publish (step 12's result), or leave it: see below   |
 | `is for request` … `can't be moved`           | A file left in `W/spec/` is another request's          | Move it to that request's folder, or remove it                  |
 | `No draft`                                    | This swamp repo's model didn't build the app           | Run it from the one that did                                    |
 | `spec/app-spec.json` (missing, or not valid)  | The app's own spec can't be read or brought up to date | Fix it in `W`, then run it again                                |
@@ -1539,8 +1539,19 @@ app's `main`, in a worktree that holds no other request's unfinished work, and
 finish or set aside one build before turning to another. The Factory refuses
 what it can tell is wrong:
 
-- `extend` refuses while the build in hand has a review round and is not
-  published yet: publish it first.
+- `extend` refuses while the build in hand is open, `is not finished`: it has
+  a review round since its last publish, or, for the request the app was built
+  for, no published build result is recorded or the app was drafted or revised
+  after the last one, or, for a later request, it `has not been published` at
+  the version recorded. Its message gives the two ways out. If that build is
+  published, record it with step 12's result workflow, `publishedVersion` and
+  `publishedVisibility` included, and run extend again. If it will not be
+  published, ask the user with `AskUserQuestion` whether to leave it, saying
+  what is left; only on yes, run extend again with `--input leave=true`, the
+  user's yes to leaving that one build. What was left, and that it was not
+  published, is kept under `left` in `requests-NAME`. This works too when the
+  left build's branch is gone and when the app was built from an app spec
+  alone, where there is no request to turn back to.
 - Round and result refuse, and readiness blocks, when the request being built
   is a later one and `W` doesn't hold its outcome spec at the version and hash
   recorded (`has no outcome spec of it`, `holds version`, `is not the one
@@ -1549,16 +1560,18 @@ what it can tell is wrong:
   published` and isn't the one being built: `W` is that request's work, and the
   pointer was turned away from it.
 
-Each message says how to turn to the right request with the revise workflow.
+The last two messages say how to turn to the right request with the revise
+workflow; extend's says its own two ways out.
 
 The Factory can't tell the rest, so check it yourself. Before step 10's round,
 and again before step 12, the `requests-NAME` query above must print this
 branch's request (`null` for the request the app was built for). It can be
 wrong with nothing refused in two cases:
 
-- `extend` ran in a checkout where another build had started and had no review
-  round yet, such as a revision just begun. That build's work is then in this
-  request's branch: start again on a branch from `main`.
+- `extend` ran in a checkout where a patch had started: a build with no request
+  and no revision of its own, on an app already published, with no review round
+  and no build result yet. Nothing recorded says it is open. Its work is then in
+  this request's branch: start again on a branch from `main`.
 - `W` is another build's checkout and also holds the request being built,
   because that request was published and merged. A build with no request of its
   own, such as a patch, is filed under the request last built; to file it under

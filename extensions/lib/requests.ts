@@ -147,18 +147,62 @@ export function specDirOf(
 ): { dir: string } | { problem: string } {
   if (request !== null) return { dir: requestDir(request) };
   const found = firstDirOf(files, first);
-  if ("problem" in found || found.dir === FLAT_DIR) return found;
+  if ("problem" in found) return found;
   const left = flatFiles(files).sort();
   if (!left.length) return found;
+  const finish = "Move them into that folder (git mv), then run this again. " +
+    "@puddleworks/puddleworks-factory-revise and " +
+    "@puddleworks/puddleworks-factory-extend finish the move when they run.";
+  const are = (paths: string[]) =>
+    `${paths.join(", ")} ${paths.length === 1 ? "is" : "are"}`;
+  if (found.dir !== FLAT_DIR) {
+    return {
+      problem: `${are(left)} still in ${FLAT_DIR}/, beside ${found.dir}, ` +
+        "which holds the request's other files: a move into that folder " +
+        `stopped part way, and nothing reads what is left behind. ${finish}`,
+    };
+  }
+  // The move takes the acceptance map and the plans before the outcome
+  // specs, so a folder that holds only those is where it stopped.
+  const moved = first === null ? [] : movedAhead(files, first);
+  if (!moved.length) return found;
+  const dir = moved[0].slice(0, moved[0].lastIndexOf("/"));
   return {
-    problem:
-      `${left.join(", ")} ${left.length === 1 ? "is" : "are"} still in ` +
-      `${FLAT_DIR}/, beside ${found.dir}, which holds the request's other ` +
-      "files: a move into that folder stopped part way, and nothing reads " +
-      "what is left behind. Move it into that folder (git mv), then run " +
-      "this again. @puddleworks/puddleworks-factory-revise and " +
-      "@puddleworks/puddleworks-factory-extend finish the move when they run.",
+    problem: `${are(moved)} already in ${dir}, and ${are(left)} still in ` +
+      `${FLAT_DIR}/: a move into that folder stopped part way, so the ` +
+      `request's files are in two places. ${finish}`,
   };
+}
+
+/**
+ * The files of the first request that a move from the old layout has already
+ * put in its folder, while its outcome spec is still in `spec/`: the files of
+ * a folder under `spec/requests/` that holds a request's files but no outcome
+ * spec. Not a later request's folder, and with `first` recorded, only that
+ * request's.
+ */
+function movedAhead(
+  files: ReadonlyArray<{ path: string; text: string }>,
+  first: string | undefined,
+): string[] {
+  const later = laterKeys(
+    files.find((f) => f.path === `${FLAT_DIR}/app-spec.json`)?.text,
+  );
+  const only = first === undefined ? undefined : requestKey(first);
+  const folders = new Map<string, string[]>();
+  for (const f of files) {
+    const at = f.path.startsWith(`${REQUESTS_DIR}/`)
+      ? f.path.slice(REQUESTS_DIR.length + 1).split("/")
+      : [];
+    if (at.length !== 2 || !FLAT_FILE.test(at[1])) continue;
+    folders.set(at[0], [...(folders.get(at[0]) ?? []), f.path]);
+  }
+  for (const [key, paths] of [...folders].sort()) {
+    if (later.has(key) || (only !== undefined && key !== only)) continue;
+    if (paths.some((p) => OUTCOME_IN_FOLDER.test(p))) continue;
+    return paths.sort();
+  }
+  return [];
 }
 
 /**

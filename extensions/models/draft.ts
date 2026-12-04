@@ -1364,6 +1364,12 @@ const ExtendArgsSchema = z.object({
   outcomeSpec: z.string().min(1),
   /** The app repo checkout to change. Defaults to where the draft was written. */
   targetDir: optional(z.string().min(1)),
+  /**
+   * The user's yes to leaving the build in hand, which is not published and
+   * will not be. Without it extend refuses while that build is open. What was
+   * left is kept in the requests record.
+   */
+  leave: z.boolean().default(false),
 });
 
 type ExtendArgs = z.infer<typeof ExtendArgsSchema>;
@@ -2055,6 +2061,68 @@ function checkoutProblem(
 }
 
 /**
+ * Why the records say the build in hand is open, with its review rounds
+ * since its last publish, or null when they say it is finished. extend would
+ * take an open build over: round, readiness and result would file the rest
+ * of it under the new request.
+ *
+ * The first request's build is open when no published build result is
+ * recorded, or the draft was rendered or revised after it (the viewer's own
+ * test of a release). A later request's is open until `result` records its
+ * publish on its entry. Either is open while it has review rounds since its
+ * last publish.
+ */
+async function openBuild(
+  context: MethodContext,
+  draft: DraftRecord,
+  recorded: RequestsRecord | null,
+): Promise<{ rounds: number; why: string } | null> {
+  const inHand = recorded?.building ?? null;
+  const reviewed = await reviewRounds(
+    context,
+    recordName(RESOURCE_PREFIX.reviewRounds, draft.name, inHand),
+  );
+  const rounds = reviewed
+    ? buildRounds(reviewed.rounds, reviewed.published ?? null).length
+    : 0;
+  const why: string[] = [];
+  if (rounds) {
+    why.push(
+      `it has ${rounds} review round${
+        rounds === 1 ? "" : "s"
+      } and is not published yet`,
+    );
+  }
+  if (inHand === null) {
+    const result = AnyBuildResultSchema.safeParse(
+      await context.readResource?.(
+        `${RESOURCE_PREFIX.buildResult}${draft.name}`,
+      ),
+    );
+    const published = result.success && result.data.published
+      ? result.data
+      : null;
+    if (!published) {
+      why.push("no published build result is recorded for it");
+    } else if (draft.renderedAt > published.builtAt) {
+      why.push(
+        `it was drafted or revised (${draft.renderedAt}) after its last ` +
+          `published build result (${published.builtAt})`,
+      );
+    }
+  } else {
+    const entry = recorded?.requests.find((r) => r.id === inHand);
+    if (entry && entry.published === undefined) {
+      why.push(
+        `it has not been published at version ${entry.source.version} of ` +
+          "its spec",
+      );
+    }
+  }
+  return why.length ? { rounds, why: why.join(", and ") } : null;
+}
+
+/**
  * The request an app was built for, as extend and revise find it: its folder,
  * its newest agreed outcome spec, and the moves that put every file of it
  * still in spec/ into that folder. `files` is the checkout's spec files as
@@ -2653,7 +2721,11 @@ export const model = {
         "a newer version, and makes the request it is given the one being " +
         "built. round and result refuse, and readiness blocks, a checkout " +
         "that is not the request's being built, and extend refuses while " +
-        "the build in hand has review rounds and is not published. render " +
+        "the records say the build in hand is open: review rounds since " +
+        "its last publish, no published build result, drafted or revised " +
+        "since, or a later request not published. extend's optional leave, " +
+        "the user's yes, leaves such a build, and the requests record keeps " +
+        "what was left in its optional left. render " +
         "refuses an app name starting requests-. No data migration " +
         "required: records written before are read as before.",
       upgradeAttributes: (old: Record<string, unknown>) => old,
@@ -3436,6 +3508,7 @@ export const model = {
                 recordedAt,
               })
               : recorded?.requests ?? [],
+            ...(recorded?.left ? { left: recorded.left } : {}),
           })
           : null;
         // The app spec is written again when finishing too, since a restore
@@ -3498,9 +3571,11 @@ export const model = {
         "its own for it. An app built before requests had folders has its first " +
         "request's files moved from spec/ into that request's folder. Refuses the " +
         "request the app was built for, and a newer version of a request it already " +
-        "has: that is revise. Refuses while the build in hand has review rounds and " +
-        "is not published, since round, readiness and result file what they find " +
-        "under the request being built. It never touches the app's code, tests, manifest or " +
+        "has: that is revise. Refuses while the records say the build in hand is " +
+        "open (review rounds since its last publish, no published build result, " +
+        "drafted or revised since, or a later request not published), since round, " +
+        "readiness and result file what they find under the request being built; " +
+        "leave=true, the user's yes, leaves that build and records it. It never touches the app's code, tests, manifest or " +
         "docs: the builder works from the plan.",
       arguments: ExtendArgsSchema,
       execute: method(async (args: ExtendArgs, context: MethodContext) => {
@@ -3568,29 +3643,40 @@ export const model = {
           );
         }
         // One request is built at a time, and round, readiness and result
-        // file what they find under it. A build under review that this
-        // turned away from would have its next round filed under this
-        // request, so it is finished first.
+        // file what they find under it. An open build that this turned away
+        // from would have the rest of it filed under this request, so it is
+        // published first, or left on the user's explicit yes.
         const inHand = recorded?.building ?? null;
-        const open = await reviewRounds(
-          context,
-          recordName(RESOURCE_PREFIX.reviewRounds, args.name, inHand),
-        );
-        const under = open
-          ? buildRounds(open.rounds, open.published ?? null).length
-          : 0;
-        if (under) {
+        const open = inHand === id
+          ? null
+          : await openBuild(context, draft.data, recorded);
+        if (open && !args.leave) {
           const of = inHand ?? firstId;
           throw new Error(
             `${args.name}'s build${of === null ? "" : ` for request ${of}`} ` +
-              `has ${under} review round${under === 1 ? "" : "s"} and is not ` +
-              `published yet. extend makes request ${id} the one being ` +
-              "built, and that build's next round, readiness and result " +
-              "would be filed under it. Publish that build and record it " +
-              "first (@puddleworks/puddleworks-factory-result with " +
-              "publishedVersion), then run this again.",
+              `is not finished: ${open.why}. extend makes request ${id} the ` +
+              "one being built, and the rest of that build would be filed " +
+              "under it. If it is published, record that first " +
+              "(@puddleworks/puddleworks-factory-result with " +
+              "publishedVersion and publishedVisibility), then run this " +
+              "again. If it will not be published, run this again with " +
+              "leave=true, the user's yes to leaving it: what was left is " +
+              "kept in the requests record.",
           );
         }
+        const leftVersion = inHand === null
+          ? first?.spec.specification.version ?? draft.data.source?.version
+          : recorded?.requests.find((r) => r.id === inHand)?.source.version;
+        const left = open
+          ? [...(recorded?.left ?? []), {
+            request: inHand,
+            ...(leftVersion === undefined ? {} : { version: leftVersion }),
+            rounds: open.rounds,
+            why: open.why,
+            for: id,
+            leftAt: new Date().toISOString(),
+          }]
+          : recorded?.left;
         const { path: appSpecPath, value: appSpec } = await appSpecObject(
           root,
           "extend",
@@ -3630,6 +3716,7 @@ export const model = {
               targetDir: root,
               recordedAt: new Date().toISOString(),
             }),
+          ...(left ? { left } : {}),
         });
         // The outcome spec goes last: one that is there with no record of it
         // means the last run stopped before its record, and this run finishes
