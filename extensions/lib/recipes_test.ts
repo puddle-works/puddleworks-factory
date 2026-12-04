@@ -16,6 +16,7 @@ import {
   assessRecipe,
   DRAFT_LINE,
   type Piece,
+  publishedRecipes,
   recipeFit,
   recipeFromWorkflow,
   recipePattern,
@@ -644,5 +645,63 @@ Deno.test("recipe pattern: spaces in a phrase are read as the engine reads a tur
   assertEquals(
     engineRegex(pattern(["list   my notes"])).test("list my notes"),
     true,
+  );
+});
+
+/** A recipe workflow whose tag has this id and pattern. */
+const tagged = (id: string, pattern: string) => ({
+  path: `workflows/workflow-${id}.yaml`,
+  text: `name: x
+tags:
+  puddlerouterRecipe: '${
+    JSON.stringify({ id, extension: "@x/y", pattern, empty: "None." })
+  }'
+jobs:
+  - name: main
+    steps:
+      - name: run
+        task:
+          type: model_method
+          modelIdOrName: m
+          methodName: run
+`,
+});
+
+Deno.test("publishedRecipes: a pattern that isn't a regex answers nothing", () => {
+  const found = publishedRecipes(
+    [tagged("a", "^show (a$"), tagged("b", "show b")],
+    ["show b"],
+  );
+  assertEquals(found, {
+    recipe: { id: "b", phrases: ["show b"], empty: "None." },
+  });
+  const none = publishedRecipes(
+    [tagged("a", "^show (a$"), tagged("b", "show b")],
+    ["show a"],
+  );
+  assertStringIncludes("error" in none ? none.error : "", '"show a"');
+});
+
+Deno.test("publishedRecipes: more than 20 answering recipes are left out", () => {
+  const ids = Array.from({ length: 21 }, (_, i) => `r${i}`);
+  const found = publishedRecipes(
+    ids.map((id) => tagged(id, `show ${id}`)),
+    ids.map((id) => `show ${id}`),
+  );
+  assertStringIncludes("error" in found ? found.error : "", "20 at most");
+  const twenty = publishedRecipes(
+    ids.slice(1).map((id) => tagged(id, `show ${id}`)),
+    ids.slice(1).map((id) => `show ${id}`),
+  );
+  assertEquals("recipes" in twenty ? twenty.recipes.length : 0, 20);
+});
+
+Deno.test("publishedRecipes: one recipe takes every phrase, as before", () => {
+  assertEquals(publishedRecipes([tagged("a", "show a")], ["x", "y"]), {
+    recipe: { id: "a", phrases: ["x", "y"], empty: "None." },
+  });
+  assertStringIncludes(
+    JSON.stringify(publishedRecipes([tagged("a", "show a")], [])),
+    "no agreed phrase",
   );
 });

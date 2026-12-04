@@ -91,9 +91,10 @@ import {
   DRAFT_LINE,
   isRecipeWorkflow,
   listedWorkflows,
+  type PublishedRecipe,
+  publishedRecipes,
   RECIPE_BUDGET_SECONDS,
   RECIPE_LABEL,
-  recipeAnswers,
   type RecipeFit,
   recipeFit,
   type RecipeInputs,
@@ -1601,18 +1602,20 @@ async function listedRecipes(root: string): Promise<string[]> {
 }
 
 /**
- * The recipe a published build shipped, for its build result: the tag's `id`
- * and `empty`, and the agreed phrases the latest check found it answers. Its
- * file is the one the draft recorded or, for a recipe added after the draft,
- * the one the manifest in `root` lists. Left out, with a warning, when there is
- * no such file, more than one, or it can't be read.
+ * The recipe or recipes a published build shipped, for its build result: each
+ * tag's `id` and `empty`, and the agreed phrases the latest check found it
+ * answers. The files are the recipe workflows the manifest in `root` lists,
+ * and the one the draft recorded. Left out, with a warning, when there is no
+ * such file, one can't be read, or a phrase can't be given to one recipe.
  */
 async function publishedRecipe(
   draft: DraftRecord,
   root: string,
   examples: Array<{ phrase: string; passed: boolean }> | undefined,
   context: MethodContext,
-): Promise<{ id: string; phrases: string[]; empty: string } | undefined> {
+): Promise<
+  { recipe: PublishedRecipe } | { recipes: PublishedRecipe[] } | undefined
+> {
   const leftOut = (why: string) => {
     context.logger.warning(
       "The build result leaves out the recipe: {why}",
@@ -1620,36 +1623,28 @@ async function publishedRecipe(
     );
     return undefined;
   };
-  let file = draft.recipe?.workflow;
-  if (!file) {
-    const found = await listedRecipes(root);
-    if (found.length > 1) {
-      return leftOut(
-        `the draft records no recipe workflow, and the manifest lists several: ${
-          found.join(", ")
-        }`,
-      );
-    }
-    file = found[0];
-    if (!file) {
-      return leftOut(
-        `no workflow listed in ${root}/manifest.yaml has a puddlerouterRecipe tag`,
-      );
+  const paths = [
+    ...new Set([
+      ...(draft.recipe?.workflow ? [draft.recipe.workflow] : []),
+      ...await listedRecipes(root),
+    ]),
+  ];
+  if (paths.length === 0) {
+    return leftOut(
+      `no workflow listed in ${root}/manifest.yaml has a puddlerouterRecipe tag`,
+    );
+  }
+  const files: Array<{ path: string; text: string }> = [];
+  for (const path of paths) {
+    try {
+      files.push({ path, text: await Deno.readTextFile(`${root}/${path}`) });
+    } catch {
+      return leftOut(`${path} could not be read in ${root}`);
     }
   }
-  let text: string;
-  try {
-    text = await Deno.readTextFile(`${root}/${file}`);
-  } catch {
-    return leftOut(`${file} could not be read in ${root}`);
-  }
-  const answers = recipeAnswers(text);
-  if ("error" in answers) return leftOut(`${file}: ${answers.error}`);
   const phrases = (examples ?? []).filter((e) => e.passed).map((e) => e.phrase);
-  if (phrases.length === 0) {
-    return leftOut("no agreed phrase was checked as answered");
-  }
-  return { ...answers, phrases };
+  const found = publishedRecipes(files, phrases);
+  return "error" in found ? leftOut(found.error) : found;
 }
 
 /**
@@ -1940,7 +1935,7 @@ async function carriedReview(
  */
 export const model = {
   type: "@puddleworks/puddleworks-factory/draft",
-  version: "2026.12.03.2",
+  version: "2026.12.04.1",
   upgrades: [
     {
       toVersion: "2026.10.16.2",
@@ -2230,6 +2225,18 @@ export const model = {
         "check, by and version. Readiness keeps listing one until it passes " +
         "on the version it checks. Any other after value blocks. No data " +
         "migration required.",
+      upgradeAttributes: (old: Record<string, unknown>) => old,
+    },
+    {
+      toVersion: "2026.12.04.1",
+      description:
+        "A published build result carries every recipe the app published. " +
+        "With several recipe workflows (each one the manifest lists with a " +
+        "puddlerouterRecipe tag, and the draft's), it writes recipes: each " +
+        "recipe with the agreed phrases its pattern matches, where it left " +
+        "the recipe out before. One recipe still goes in recipe. " +
+        "build-result/v2 gains the optional recipes field. No data migration " +
+        "required.",
       upgradeAttributes: (old: Record<string, unknown>) => old,
     },
   ],
@@ -2614,7 +2621,8 @@ export const model = {
       description:
         `Write a ${BUILD_RESULT_V2} for the last draft of an app spec: the extension, ` +
         "its entry point, the repository, the branch or commit, the pull request, " +
-        "how each recipe example went and, once published, the recipe it published. " +
+        "how each recipe example went and, once published, the recipe it published " +
+        "(recipes, each with the phrases it answers, when there are several). " +
         "Records it as a resource and, with out, as a JSON file. With publishedVersion " +
         "it also records that version on the app's review rounds, if it has any: the " +
         "next build's two rounds count from there.",
@@ -2697,7 +2705,7 @@ export const model = {
         // tool the spec came from compares with the agreed spec. A revision
         // leaves the draft naming its old checkout, so read the one readiness
         // checked.
-        const recipe = args.publishedVersion
+        const published = args.publishedVersion
           ? await publishedRecipe(
             draft.data,
             checkout,
@@ -2732,7 +2740,7 @@ export const model = {
               })),
             }
             : {}),
-          ...(recipe ? { recipe } : {}),
+          ...published,
           builtAt: new Date().toISOString(),
         };
         const parsed = parseBuildResultV2(candidate);
