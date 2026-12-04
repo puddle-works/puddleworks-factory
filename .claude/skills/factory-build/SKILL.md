@@ -1167,8 +1167,9 @@ user, and don't edit the result to fit.
 
 Recording the published result doesn't release the request. Once published,
 the build result carries the recipe from the checkout's tag (`recipe`: its
-`id`, the agreed phrases readiness found it answers, and its `empty`), and
-Capture checks those against the agreed spec, exactly. Then the request's
+`id`, the agreed phrases readiness found it answers, and its `empty`; with
+several recipe workflows, `recipes`, each with the phrases its pattern
+matches), and Capture checks those against the agreed spec, exactly. Then the request's
 outcome owner, not you, installs the published version on their own desk,
 sends each agreed phrase through puddlerouter, and records what happened with
 Capture's `record_router_test` (the quick start's `### Record a router test`).

@@ -368,6 +368,97 @@ export function recipeAnswers(
   return { id, empty };
 }
 
+/** A recipe as a build result reports it. */
+export interface PublishedRecipe {
+  id: string;
+  phrases: string[];
+  empty: string;
+}
+
+/** The most recipes a build result lists. */
+const MAX_RECIPES = 20;
+
+/**
+ * The recipes a build published, for its build result, from each recipe
+ * workflow's path and text and the agreed phrases found answered. One
+ * workflow is the recipe, with every phrase. With several, each phrase goes to
+ * the recipe whose pattern matches it the way puddlerouter does (the whole
+ * phrase, in any case); one that matches none isn't listed, and the rest are
+ * in the order of the first phrase each answers. Or why the recipes can't be
+ * reported.
+ */
+export function publishedRecipes(
+  files: Array<{ path: string; text: string }>,
+  phrases: string[],
+): { recipe: PublishedRecipe } | { recipes: PublishedRecipe[] } | {
+  error: string;
+} {
+  if (files.length === 0) return { error: "there is no recipe workflow" };
+  const read: Array<PublishedRecipe & { path: string; pattern?: RegExp }> = [];
+  for (const { path, text } of files) {
+    const answers = recipeAnswers(text);
+    if ("error" in answers) return { error: `${path}: ${answers.error}` };
+    const twin = read.find((r) => r.id === answers.id);
+    if (twin) {
+      return {
+        error:
+          `${twin.path} and ${path} both have the recipe id "${answers.id}"`,
+      };
+    }
+    let pattern: RegExp | undefined;
+    try {
+      const tag = recipeFromWorkflow(parsedOrNull(text));
+      if (!("error" in tag)) {
+        pattern = new RegExp(`^(?:${String(tag.recipe.pattern)})$`, "i");
+      }
+    } catch {
+      // A pattern that isn't a regex answers nothing.
+    }
+    read.push({ ...answers, phrases: [], path, pattern });
+  }
+  if (phrases.length === 0) {
+    return { error: "no agreed phrase was checked as answered" };
+  }
+  const shown = (rs: typeof read) =>
+    rs.map((r) => `"${r.id}" (${r.path})`).join(", ");
+  if (read.length === 1) {
+    const [{ id, empty }] = read;
+    return { recipe: { id, phrases, empty } };
+  }
+  for (const phrase of phrases) {
+    const answering = read.filter((r) => r.pattern?.test(phrase));
+    if (answering.length === 0) {
+      return {
+        error: `no recipe's pattern matches the phrase "${phrase}", of ${
+          shown(read)
+        }`,
+      };
+    }
+    if (answering.length > 1) {
+      return {
+        error: `the phrase "${phrase}" is matched by more than one recipe: ${
+          shown(answering)
+        }`,
+      };
+    }
+    answering[0].phrases.push(phrase);
+  }
+  // In the order of the agreed phrases, whatever order the files are in.
+  const listed = read
+    .filter((r) => r.phrases.length > 0)
+    .sort((a, b) =>
+      phrases.indexOf(a.phrases[0]) - phrases.indexOf(b.phrases[0])
+    )
+    .map(({ id, phrases, empty }) => ({ id, phrases, empty }));
+  if (listed.length > MAX_RECIPES) {
+    return {
+      error:
+        `${listed.length} recipes answer the agreed phrases, and a build result lists ${MAX_RECIPES} at most`,
+    };
+  }
+  return listed.length === 1 ? { recipe: listed[0] } : { recipes: listed };
+}
+
 /** The workflow files, as paths in the repo, that a manifest's text lists. */
 export function listedWorkflows(manifest: string): string[] {
   const read = parsedOrNull(manifest);

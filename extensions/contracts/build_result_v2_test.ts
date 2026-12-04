@@ -7,7 +7,11 @@
  * @module
  */
 import { assertEquals, assertStringIncludes } from "jsr:@std/assert@1.0.19";
-import { BUILD_RESULT_V2, parseBuildResultV2 } from "./build_result_v2.ts";
+import {
+  AnyBuildResultSchema,
+  BUILD_RESULT_V2,
+  parseBuildResultV2,
+} from "./build_result_v2.ts";
 
 const read = async (file: string) =>
   JSON.parse(
@@ -107,4 +111,66 @@ Deno.test("build-result v2: an optional appDefinition names the definition's fil
       assertStringIncludes(result.problems.join(" "), "appDefinition");
     }
   }
+});
+
+const SEVERAL = await read("build-result.v2.recipes.example.json");
+
+Deno.test("build-result v2: the documented example with several recipes parses", () => {
+  const result = parseBuildResultV2(SEVERAL);
+  assertEquals(result.ok ? [] : result.problems, []);
+  if (result.ok) {
+    assertEquals(result.result.recipe, undefined);
+    assertEquals(result.result.recipes?.map((r) => r.id), [
+      "obsidian-puddle-scanner-list",
+      "obsidian-puddle-scanner-count",
+    ]);
+  }
+  assertEquals(AnyBuildResultSchema.safeParse(SEVERAL).success, true);
+  assertEquals(AnyBuildResultSchema.safeParse(EXAMPLE).success, true);
+});
+
+Deno.test("build-result v2: recipe and recipes are never both given", () => {
+  const problems = problemsOf({ ...SEVERAL, recipe: EXAMPLE.recipe });
+  assertEquals(problems.length, 1);
+  assertStringIncludes(problems[0], "recipes");
+  assertStringIncludes(problems[0], "recipe");
+  assertEquals(
+    AnyBuildResultSchema.safeParse({ ...SEVERAL, recipe: EXAMPLE.recipe })
+      .success,
+    false,
+  );
+});
+
+Deno.test("build-result v2: recipes holds 2 to 20 recipes with unique ids", () => {
+  const [a, b] = SEVERAL.recipes;
+  const many = Array.from({ length: 21 }, (_, i) => ({ ...a, id: `r${i}` }));
+  for (
+    const bad of [
+      [a],
+      [],
+      many,
+      [a, { ...b, id: a.id }],
+      [a, { ...b, empty: " " }],
+    ]
+  ) {
+    const problems = problemsOf({ ...SEVERAL, recipes: bad });
+    assertEquals(problems.length, 1, JSON.stringify(bad).slice(0, 60));
+    assertStringIncludes(problems[0], "recipes");
+  }
+  assertEquals(problemsOf({ ...SEVERAL, recipes: many.slice(0, 20) }), []);
+});
+
+Deno.test("build-result v2: the contract doc names recipes and how a reader checks them", async () => {
+  const doc = (await Deno.readTextFile(
+    new URL("../../docs/contracts/build-result-v2.md", import.meta.url),
+  )).replace(/\s+/g, " ");
+  for (
+    const text of [
+      "`recipes`",
+      "build-result.v2.recipes.example.json",
+      "never both present",
+      "every agreed phrase",
+      "answers no agreed phrase",
+    ]
+  ) assertStringIncludes(doc, text);
 });

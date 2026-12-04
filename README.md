@@ -363,6 +363,15 @@ swamp workflow run @puddleworks/puddleworks-factory-result \
   --input out=$HOME/obsidian-puddle-scanner.build-result.json
 ```
 
+Once published, the result carries the recipe the build published, as its
+`puddlerouterRecipe` tag says (`recipe`: its `id`, its `empty` answer and the
+agreed phrases found answered). When the app publishes several recipe workflows,
+it carries `recipes` instead: each recipe with the agreed phrases its pattern
+matches, as puddlerouter matches them. If a phrase is matched by no recipe or by
+two, the result leaves the recipes out and logs why.
+[build-result-v2.md](https://github.com/puddle-works/puddleworks-factory/blob/main/docs/contracts/build-result-v2.md)
+says how.
+
 The build result names the app's definition (`appDefinition`), and `result`
 writes a copy of it beside `out`. `render` writes that file,
 `NAME.app-definition.json`, at the root of the app's repo and ships it in the

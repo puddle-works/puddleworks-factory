@@ -552,6 +552,239 @@ Deno.test("recipe through the model: two recipes and a record naming neither rep
   });
 });
 
+// Two recipe workflows, their tags copied from @puddleworks/agent-exchange
+// 2026.12.03.1 (Capture request #228), where the result left both out.
+const EXCHANGE_EMPTY =
+  "Nothing to pick up: no open handoff for factory and no agreed request you''re on.";
+const HAND_RECIPE = `id: ae1c9fe3-8169-470d-b8da-9c56463e83e4
+name: "@puddleworks/agent-exchange-recipe"
+version: 1
+tags:
+  puddlerouterRecipe: '{"id":"agent-exchange-hand","extension":"@puddleworks/agent-exchange","pattern":"^hand #?([1-9][0-9]*) to factory(?: ?[?.!]+)?$","dataName":"result","inputs":{"number":{"capture":1,"as":"int"}},"template":"{text}","empty":"${EXCHANGE_EMPTY}"}'
+inputs:
+  type: object
+  properties:
+    number:
+      type: integer
+  required:
+    - number
+jobs:
+  - name: main
+    steps:
+      - name: run
+        task:
+          type: model_method
+          modelIdOrName: agent-exchange-model
+          methodName: run
+          inputs:
+            number: \${{ inputs.number }}
+`;
+const PICK_UP_RECIPE = `id: 62d2f846-4688-4269-a598-02234b7dd6c9
+name: "@puddleworks/agent-exchange-recipe-pick-up"
+version: 1
+tags:
+  puddlerouterRecipe: '{"id":"agent-exchange-pick-up","extension":"@puddleworks/agent-exchange","pattern":"^pick up the last thing from capture(?: ?[?.!]+)?$","dataName":"result","inputs":{},"each":{"path":"items","line":"{name} #{number} {title}"},"template":"{text}","empty":"${EXCHANGE_EMPTY}"}'
+jobs:
+  - name: main
+    steps:
+      - name: run
+        task:
+          type: model_method
+          modelIdOrName: agent-exchange-model
+          methodName: run
+          inputs:
+            number: 0
+`;
+const PICK_UP = "pick up the last thing from capture";
+const HAND = "hand #42 to factory";
+const EMPTY = EXCHANGE_EMPTY.replace("''", "'");
+
+/**
+ * The agent-exchange checkout's two recipes: the draft's recipe file is the
+ * hand recipe, and the manifest lists the pick-up recipe beside it, and any
+ * `more` workflows as well.
+ */
+async function twoRecipes(dir: string, more: Record<string, string> = {}) {
+  await Deno.writeTextFile(`${dir}/${RECIPE_FILE}`, HAND_RECIPE);
+  const files = {
+    "workflow-my-app-recipe-pick-up.yaml": PICK_UP_RECIPE,
+    ...more,
+  };
+  const manifest = await Deno.readTextFile(`${dir}/manifest.yaml`);
+  await Deno.writeTextFile(
+    `${dir}/manifest.yaml`,
+    manifest.replace(
+      /^workflows:\n/m,
+      `workflows:\n${Object.keys(files).map((f) => `  - ${f}\n`).join("")}`,
+    ),
+  );
+  for (const [file, text] of Object.entries(files)) {
+    await Deno.writeTextFile(`${dir}/workflows/${file}`, text);
+  }
+}
+
+/** The published result for `examples` as the builder passes them. */
+const publishedWith = async (
+  ctx: ReturnType<typeof makeContext>,
+  examples: Array<{ phrase: string; passed: boolean }>,
+) => {
+  const warnings: string[] = [];
+  ctx.logger.warning = (...args: unknown[]) =>
+    void warnings.push(JSON.stringify(args));
+  await model.methods.result.execute(
+    model.methods.result.arguments.parse({
+      name: "my-app",
+      buildRef: "draft/my-app",
+      publishedVersion: "2026.12.03.1",
+      publishedVisibility: "public",
+      examples,
+    }),
+    ctx,
+  );
+  const result = ctx.store.get("build-result-my-app")!;
+  return {
+    recipe: result.recipe,
+    recipes: result.recipes,
+    warnings: warnings.join(" "),
+  };
+};
+
+/** In the order of the agreed phrases, though the draft recorded hand. */
+const EXCHANGE_RECIPES = [
+  { id: "agent-exchange-pick-up", phrases: [PICK_UP], empty: EMPTY },
+  { id: "agent-exchange-hand", phrases: [HAND], empty: EMPTY },
+];
+
+Deno.test("recipe through the model: two published recipes are each reported with the phrases they answer", async () => {
+  await drafted(spec(), async (dir, ctx) => {
+    await twoRecipes(dir);
+    const { recipe, recipes, warnings } = await publishedWith(ctx, [
+      { phrase: PICK_UP, passed: true },
+      { phrase: HAND, passed: true },
+    ]);
+    assertEquals(recipe, undefined);
+    assertEquals(recipes, EXCHANGE_RECIPES);
+    assertEquals(warnings, "");
+  });
+});
+
+Deno.test("recipe through the model: two recipes the manifest lists are reported when the draft names neither", async () => {
+  await drafted(spec(), async (dir, ctx) => {
+    await twoRecipes(dir);
+    forgetRecipe(ctx);
+    const { recipe, recipes } = await publishedWith(ctx, [
+      { phrase: PICK_UP, passed: true },
+      { phrase: HAND, passed: true },
+    ]);
+    assertEquals(recipe, undefined);
+    assertEquals(recipes, EXCHANGE_RECIPES);
+    // The order is the agreed phrases', not the manifest's.
+    const turned = await publishedWith(ctx, [
+      { phrase: HAND, passed: true },
+      { phrase: PICK_UP, passed: true },
+    ]);
+    assertEquals(turned.recipes, [...EXCHANGE_RECIPES].reverse());
+  });
+});
+
+Deno.test("recipe through the model: a phrase is matched as the router does, whole and in any case", async () => {
+  await drafted(spec(), async (dir, ctx) => {
+    await twoRecipes(dir);
+    const { recipes } = await publishedWith(ctx, [
+      { phrase: "Pick Up the last thing from Capture?", passed: true },
+      { phrase: HAND, passed: true },
+      { phrase: "hand #7 to factory", passed: true },
+    ]);
+    assertEquals(recipes, [
+      {
+        id: "agent-exchange-pick-up",
+        phrases: ["Pick Up the last thing from Capture?"],
+        empty: EMPTY,
+      },
+      {
+        id: "agent-exchange-hand",
+        phrases: [HAND, "hand #7 to factory"],
+        empty: EMPTY,
+      },
+    ]);
+  });
+});
+
+Deno.test("recipe through the model: a passed phrase no recipe answers leaves the recipes out, and says which", async () => {
+  await drafted(spec(), async (dir, ctx) => {
+    await twoRecipes(dir);
+    const { recipe, recipes, warnings } = await publishedWith(ctx, [
+      { phrase: PICK_UP, passed: true },
+      { phrase: HAND, passed: true },
+      // Part of the turn isn't enough: the pattern must match it whole.
+      { phrase: `please ${HAND}`, passed: true },
+    ]);
+    assertEquals([recipe, recipes], [undefined, undefined]);
+    assertStringIncludes(warnings, "leaves out the recipe");
+    assertStringIncludes(warnings, `please ${HAND}`);
+  });
+});
+
+Deno.test("recipe through the model: a phrase two recipes both answer leaves the recipes out, and names them", async () => {
+  await drafted(spec(), async (dir, ctx) => {
+    await twoRecipes(dir, {
+      "workflow-my-app-recipe-any-hand.yaml": HAND_RECIPE
+        .replace('"agent-exchange-hand"', '"agent-exchange-any-hand"')
+        .replace("^hand #?([1-9][0-9]*)", "^hand #?([0-9]+)"),
+    });
+    const { recipe, recipes, warnings } = await publishedWith(ctx, [
+      { phrase: PICK_UP, passed: true },
+      { phrase: HAND, passed: true },
+    ]);
+    assertEquals([recipe, recipes], [undefined, undefined]);
+    assertStringIncludes(warnings, HAND);
+    assertStringIncludes(warnings, "agent-exchange-hand");
+    assertStringIncludes(warnings, "agent-exchange-any-hand");
+  });
+});
+
+Deno.test("recipe through the model: a recipe that answers no agreed phrase isn't listed", async () => {
+  await drafted(spec(), async (dir, ctx) => {
+    await twoRecipes(dir, {
+      "workflow-my-app-recipe-other.yaml": PICK_UP_RECIPE
+        .replace('"agent-exchange-pick-up"', '"agent-exchange-other"')
+        .replace("^pick up the last", "^drop the last"),
+    });
+    const both = await publishedWith(ctx, [
+      { phrase: PICK_UP, passed: true },
+      { phrase: HAND, passed: true },
+      // A phrase that failed the check is answered by no recipe.
+      { phrase: "drop the last thing from capture", passed: false },
+    ]);
+    assertEquals(both.recipes, EXCHANGE_RECIPES);
+    assertEquals(both.warnings, "");
+    // When only one of them answers an agreed phrase, it is the recipe.
+    const one = await publishedWith(ctx, [
+      { phrase: PICK_UP, passed: false },
+      { phrase: HAND, passed: true },
+    ]);
+    assertEquals([one.recipe, one.recipes], [EXCHANGE_RECIPES[1], undefined]);
+  });
+});
+
+Deno.test("recipe through the model: two recipes with one id leave the recipes out", async () => {
+  await drafted(spec(), async (dir, ctx) => {
+    await twoRecipes(dir, {
+      "workflow-my-app-recipe-twin.yaml": PICK_UP_RECIPE
+        .replace('"agent-exchange-pick-up"', '"agent-exchange-hand"')
+        .replace("^pick up the last", "^drop the last"),
+    });
+    const { recipe, recipes, warnings } = await publishedWith(ctx, [
+      { phrase: PICK_UP, passed: true },
+      { phrase: HAND, passed: true },
+      { phrase: "drop the last thing from capture", passed: true },
+    ]);
+    assertEquals([recipe, recipes], [undefined, undefined]);
+    assertStringIncludes(warnings, "workflow-my-app-recipe-twin.yaml");
+    assertStringIncludes(warnings, "agent-exchange-hand");
+  });
+});
+
 Deno.test("recipe through the model: a blank whenEmpty blocks readiness, and no recipe is reported", async () => {
   const base = spec().specification.recipe;
   await drafted(

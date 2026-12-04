@@ -3,7 +3,9 @@ name: "@puddleworks/puddleworks-factory-result"
 description: >-
   Write a puddleworks.dev/build-result/v2 for the last draft of an app spec:
   the extension, its entry point, the repository, the branch or commit, and
-  the pull request once there is one, and what was published. Run it after
+  the pull request once there is one, and what was published, with the
+  recipe it published (or, with several, each recipe and the agreed phrases it
+  answers). Run it after
   the draft is pushed, again once the pull request is open, and again once the
   extension is published. The result is recorded as a resource
   on the puddleworks-factory model and, with out, written to a JSON file that
