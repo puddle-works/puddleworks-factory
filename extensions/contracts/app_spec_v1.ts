@@ -181,6 +181,18 @@ export const SpecSourceSchema = z.object({
 
 export type SpecSource = z.infer<typeof SpecSourceSchema>;
 
+/**
+ * A later request that changed the app after it was built: where it was
+ * agreed, as `source` says for the first request, and the request's `id`
+ * there, which names its folder in the app's repo, `spec/requests/<id>/`.
+ */
+export const RequestSourceSchema = SpecSourceSchema.extend({
+  /** The request's id in the tool it was agreed in. */
+  id: z.string().min(1),
+});
+
+export type RequestSource = z.infer<typeof RequestSourceSchema>;
+
 /** The portable spec: what to build, and how it will be delivered. */
 export const AppSpecSchema = z.object({
   apiVersion: z.literal(APP_SPEC_V1),
@@ -196,8 +208,20 @@ export const AppSpecSchema = z.object({
   }),
   /** Why the result is reusable beyond the one case that asked for it. */
   reusabilityNote: z.string().optional(),
-  /** Where the spec was agreed. */
+  /**
+   * Where the spec was agreed: the request the app was first built for. A
+   * later request never replaces it.
+   */
   source: SpecSourceSchema.optional(),
+  /**
+   * Each later request that changed the app, oldest first. The phrases and
+   * criteria each one agreed are in its own outcome spec, in
+   * `spec/requests/<id>/`; `specification.recipe` holds the first request's.
+   */
+  requests: z.array(RequestSourceSchema).refine(
+    (requests) => new Set(requests.map((r) => r.id)).size === requests.length,
+    "each request is listed once, by its id",
+  ).optional(),
 });
 
 export type AppSpec = z.infer<typeof AppSpecSchema>;
