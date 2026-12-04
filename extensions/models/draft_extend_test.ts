@@ -760,6 +760,7 @@ Deno.test("extend: refuses a request id the Factory's records would not keep as 
       );
       assertStringIncludes(refused.message, shown);
       assertEquals(refused.message.includes(hidden), false, refused.message);
+      assertStringIncludes(refused.message, "exported again under an id");
       assertEquals(await snapshot(dir), before);
       assertEquals([...ctx.store.keys()].sort(), store);
     }
@@ -782,6 +783,10 @@ Deno.test("extend: refuses an app whose first request's id the records would not
       "request.id",
     );
     assertStringIncludes(refused.message, "spec/outcome-spec.v1.json");
+    // The id of a request already built can't be changed, so the advice is
+    // what can still be done.
+    assertStringIncludes(refused.message, "can still be revised");
+    assertStringIncludes(refused.message, "as an app of its own");
     assertEquals(await snapshot(dir), before);
     assertEquals(ctx.store.has(`requests-${NAME}`), false);
   });
@@ -833,5 +838,40 @@ Deno.test("extend: a published request started again where its folder is missing
     assertEquals(requests(ctx).building, B_ID);
     assertEquals(published(), "2026.12.04.1");
     assertEquals(requests(ctx).requests.length, 1);
+  });
+});
+
+// A request's version on record changes only by a revision. extend with the
+// version an older checkout holds would set the record back to it.
+Deno.test("extend: refuses a request the records hold at another version, and points to revise", async () => {
+  await withApp("folders", async (dir, ctx) => {
+    await run(ctx, { outcomeSpec: await requestB() });
+    await publish(ctx, "2026.12.04.1");
+    const b2 = await requestB((s) => {
+      s.specification.version = 2;
+      s.specification.acceptanceCriteria.push({ id: "AC9", text: "New" });
+    });
+    await model.methods.revise.execute(
+      model.methods.revise.arguments.parse({ name: NAME, outcomeSpec: b2 }),
+      ctx,
+    );
+    const record = structuredClone(requests(ctx));
+    assertEquals(record.requests[0].source.version, 2);
+    // A checkout that holds version 1 only, as the published branch does.
+    await Deno.remove(`${dir}/${B_DIR}/outcome-spec.v2.json`);
+    await Deno.remove(`${dir}/${B_DIR}/change-plan.v2.md`);
+    for (const held of [true, false]) {
+      if (!held) await Deno.remove(`${dir}/${B_DIR}`, { recursive: true });
+      const before = await snapshot(dir);
+      const refused = await assertRejects(
+        async () => run(ctx, { outcomeSpec: await requestB() }),
+        Error,
+        `already has version 2 of request ${B_ID}'s spec, on record`,
+      );
+      assertStringIncludes(refused.message, "this is version 1");
+      assertStringIncludes(refused.message, "puddleworks-factory-revise");
+      assertEquals(await snapshot(dir), before);
+      assertEquals(requests(ctx), record);
+    }
   });
 });

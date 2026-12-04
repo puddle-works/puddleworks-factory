@@ -709,6 +709,8 @@ Deno.test("revise: refuses a request id the Factory's records would not keep as 
     );
     assertStringIncludes(refused.message, "token=(hidden)");
     assertEquals(refused.message.includes("ab12cd34ef"), false);
+    // What the builder can do about it.
+    assertStringIncludes(refused.message, "exported again under an id");
     assertEquals(
       [...Deno.readDirSync(`${dir}/spec`)].map((e) => e.name).sort(),
       ["app-spec.json", "outcome-spec.v1.json"],
@@ -781,5 +783,85 @@ Deno.test("revise: a run that only turns to a request still finishes a part-way 
     );
     // Only turned: the draft is not recorded again.
     assertEquals(ctx.store.get(NAME), draft);
+  });
+});
+
+// round, readiness and result refuse a checkout that holds a later request
+// never published, for any other request. revise says so before it writes
+// there, as extend does.
+Deno.test("revise: refuses a checkout that holds another later request never published, before it writes", async () => {
+  await withApp(async (dir, ctx) => {
+    await extend(ctx, await requestB(1));
+    const listing = (at: string) =>
+      [...Deno.readDirSync(`${dir}/${at}`)].map((e) => e.name).sort();
+    const before = [listing("spec"), listing(A_DIR)];
+    const record = structuredClone(requestsRecord(ctx));
+    // B is open, so the turn is refused for that first.
+    await assertRejects(
+      () => run(ctx, { outcomeSpec: v2() }),
+      Error,
+      "is not finished",
+    );
+    const refused = await assertRejects(
+      () => run(ctx, { outcomeSpec: v2(), leave: true }),
+      Error,
+      `holds request ${B_ID}`,
+    );
+    assertStringIncludes(refused.message, "has not been published");
+    assertStringIncludes(refused.message, "can't be built in this checkout");
+    assertStringIncludes(refused.message, "a branch from main");
+    assertEquals([listing("spec"), listing(A_DIR)], before);
+    assertEquals(requestsRecord(ctx), record);
+    // In a checkout without B's work, request A is revised and B left.
+    await Deno.remove(`${dir}/spec/requests/${B_ID}`, { recursive: true });
+    await run(ctx, { outcomeSpec: v2(), leave: true });
+    assertEquals(requestsRecord(ctx).building, null);
+    assertEquals(requestsRecord(ctx).left!.map((l) => l.request), [B_ID]);
+    assertEquals(listing(A_DIR).includes("outcome-spec.v2.json"), true);
+  });
+});
+
+// An app with no later request has no record that holds its request's id, so
+// an id the redactor would change is no reason to refuse a revision: such an
+// app could be revised before requests had folders, and still can.
+Deno.test("revise: an app with no later request is revised whatever its request's id", async () => {
+  await withApp(async (dir, ctx) => {
+    const a = structuredClone(OUTCOME);
+    a.request.id = "https://tracker.example.com/r/7#v2";
+    a.agreement.specHash = await outcomeSpecHash(a);
+    await Deno.writeTextFile(
+      `${dir}/spec/outcome-spec.v1.json`,
+      JSON.stringify(a),
+    );
+    const next = structuredClone(a);
+    next.specification.version = 2;
+    next.agreement.specHash = await outcomeSpecHash(next);
+    await run(ctx, { outcomeSpec: JSON.stringify(next) });
+    const folders = [...Deno.readDirSync(`${dir}/spec/requests`)].map((e) =>
+      e.name
+    );
+    assertEquals(folders.length, 1);
+    assertEquals(
+      [...Deno.readDirSync(`${dir}/spec/requests/${folders[0]}`)].map((e) =>
+        e.name
+      ).sort(),
+      ["change-plan.v2.md", "outcome-spec.v1.json", "outcome-spec.v2.json"],
+    );
+    // No record holds the id, changed or not.
+    assertEquals(ctx.store.has(`requests-${NAME}`), false);
+    assertEquals(JSON.stringify([...ctx.store]).includes("r/7"), false);
+    assertEquals(
+      (ctx.store.get(NAME) as { source: { version: number } }).source.version,
+      2,
+    );
+    // And again, from the folder.
+    const v3 = structuredClone(next);
+    v3.specification.version = 3;
+    v3.agreement.specHash = await outcomeSpecHash(v3);
+    await run(ctx, { outcomeSpec: JSON.stringify(v3) });
+    assertEquals(
+      (ctx.store.get(NAME) as { source: { version: number } }).source.version,
+      3,
+    );
   });
 });

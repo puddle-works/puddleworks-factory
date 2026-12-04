@@ -439,6 +439,41 @@ Deno.test("round: a change that only bumps the version carries the review over",
   });
 });
 
+// Carrying a review over needs a copy of the checkout. A file that can't be
+// copied, such as one a tool left unreadable in an ignored folder, means no
+// review is carried: not an OS error, and no copy left in the temp folder.
+Deno.test("round: a checkout that can't be copied carries no review, and leaves no copy behind", async () => {
+  await withDraft(async (w, ctx, registry) => {
+    await round(ctx);
+    await publish(w, ctx, registry);
+    await Deno.writeTextFile(`${w.dir}/.gitignore`, "cache/\n");
+    await bump(w.dir, "2099.1.1.1");
+    await w.commit("Release 2099.1.1.1");
+    await Deno.mkdir(`${w.dir}/cache`);
+    const locked = `${w.dir}/cache/locked`;
+    await Deno.writeTextFile(locked, "x");
+    await Deno.chmod(locked, 0o000);
+    const temp = w.dir.slice(0, w.dir.lastIndexOf("/"));
+    const copies = () =>
+      [...Deno.readDirSync(temp)].map((e) => e.name).filter((n) =>
+        n.startsWith("factory-carry-")
+      ).sort();
+    const before = copies();
+    // As root every file can be read, and there is nothing to show.
+    const readable = await Deno.readTextFile(locked).then(
+      () => true,
+      () => false,
+    );
+    try {
+      await round(ctx);
+      if (!readable) assertEquals(record(ctx).latest.kind === "carried", false);
+      assertEquals(copies(), before);
+    } finally {
+      await Deno.chmod(locked, 0o600);
+    }
+  });
+});
+
 Deno.test("round: a bump with any other change that ships is a new build's round 1", async () => {
   await withDraft(async (w, ctx, registry) => {
     await round(ctx);

@@ -802,8 +802,19 @@ Deno.test("extend end to end: a later request's unpublished checkout is not file
         )
       );
     await assertRejects(() => turn(false), Error, "is not finished");
+    // And not in this checkout, which holds B's work: revise refuses it.
+    await assertRejects(
+      () => turn(true),
+      Error,
+      "can't be built in this checkout",
+    );
     assertEquals(store.get(`requests-${NAME}`)!.building, B_ID);
+    // The turn is made in a checkout without B's work, such as main's.
+    const away = await Deno.makeTempDir({ prefix: "factory-b-away-" });
+    await Deno.rename(`${dir}/${B_DIR}`, `${away}/b`);
     await turn(true);
+    await Deno.rename(`${away}/b`, `${dir}/${B_DIR}`);
+    await Deno.remove(away, { recursive: true });
     assertEquals(store.get(`requests-${NAME}`)!.building, null);
     assertEquals(
       (store.get(`requests-${NAME}`)!.left as Array<{ request: string }>).map(

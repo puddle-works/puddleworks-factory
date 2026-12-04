@@ -193,7 +193,8 @@ Below:
   ids never share a folder, even on a disk that ignores case; Capture's ids
   need none. An id the Factory would hide part of in its records, such as a
   link with a fragment or text that looks like a secret, is refused by the
-  revise and extend workflows. An app
+  extend workflow, and by the revise workflow once the app has a later
+  request. An app
   built before requests had folders keeps these files in `spec/` itself until
   `revise` or `extend` moves them, and there `RQ` is `spec`. Step 10's round
   record says which it is, as `specDir`.
@@ -1483,12 +1484,12 @@ manifest or docs. On `failed`:
 | Message contains                              | Meaning                                                | What unblocks it                                                |
 | --------------------------------------------- | ------------------------------------------------------ | --------------------------------------------------------------- |
 | `which NAME was built for`                    | The export is for the request the app was built for    | Follow **Revising an app that is already built**                |
-| `already has version`                         | The app has this request at another version            | A newer one is a revision: run the revise workflow with it      |
+| `already has version`                         | The app has this request at another version            | That is a revision: run the revise workflow, as the message says |
 | `is already being changed for request`        | An earlier run did this; nothing is left to do         | Carry on from the change plan                                   |
 | `is not finished`                             | The build in hand is open, and the message says why    | Record its publish (step 12's result), or leave it: see below   |
 | `is for request` … `can't be moved`           | A file left in `W/spec/` is another request's          | Move it to that request's folder, or remove it                  |
 | `can't be built in this checkout`             | `W` holds another request's unpublished work           | Start on a branch from the app's `main`, without that work      |
-| `request.id` … `can't be used as it is`       | The Factory would hide part of the id in its records   | Ask for an export whose id it keeps whole                       |
+| `request.id` … `can't be used as it is`       | The Factory would hide part of the id in its records   | A new export, or an app of its own: the message says which      |
 | `Rename it (git mv`                           | The first request's folder isn't named from its id     | Rename it as the message says, commit, run it again             |
 | `No draft`                                    | This swamp repo's model didn't build the app           | Run it from the one that did                                    |
 | `spec/app-spec.json` (missing, or not valid)  | The app's own spec can't be read or brought up to date | Fix it in `W`, then run it again                                |
@@ -1562,10 +1563,10 @@ what it can tell is wrong:
   same `--input leave=true` on the user's yes, when it would turn to another
   request than the one being built while that build is open. Revising the
   request being built is never refused for this.
-- `extend` refuses, with `leave=true` too, a `W` that holds a later request
-  that `has not been published`: the new request `can't be built in this
-  checkout`, where round, readiness and result would refuse. Start it on a
-  branch from the app's `main`.
+- `extend` and the revise workflow refuse, with `leave=true` too, a `W` that
+  holds another later request that `has not been published`: the request
+  `can't be built in this checkout`, where round, readiness and result would
+  refuse. Use a branch from the app's `main` without that request's work.
 - Round and result refuse, and readiness blocks, when the request being built
   is a later one and `W` doesn't hold its outcome spec at the version and hash
   recorded (`has no outcome spec of it`, `holds version`, `is not the one

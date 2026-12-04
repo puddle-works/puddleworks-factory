@@ -2089,7 +2089,7 @@ function heldUnpublished(
  * redactor leaves it, so an id the redactor changes would have a folder no
  * record names, and two such ids could share one record.
  */
-function keptId(id: string, where: string): void {
+function keptId(id: string, where: string, advice = NEW_ID): void {
   const kept = safeText(id);
   if (kept === id) return;
   throw new Error(
@@ -2097,8 +2097,60 @@ function keptId(id: string, where: string): void {
       "it records it (what looks like a secret, or the part of a link a " +
       `secret may be pasted into), so its records would hold "${kept}" ` +
       "while the request's folder is named from the id as given, and the " +
-      "two would not match. Nothing was written. Use an id the records keep " +
-      "whole: letters, digits, hyphens and underscores always are.",
+      `two would not match. Nothing was written. ${advice}`,
+  );
+}
+
+/** What to do about a request whose id `keptId` refuses, before it is built. */
+const NEW_ID = "Ask for the request to be exported again under an id the " +
+  "records keep whole (letters, digits, hyphens and underscores always " +
+  "are), then run this again with that export.";
+
+/**
+ * Refuse the id of the request an app was built for, found at `at`, when a
+ * record is about to hold it. That request is built and its id can't change,
+ * so the advice is what can still be done with the app.
+ */
+function keptFirstId(
+  name: string,
+  first: { spec: OutcomeSpec } | null,
+  at: string | null,
+  id: string,
+): void {
+  if (!first) return;
+  keptId(
+    first.spec.request.id,
+    `${at ?? "The outcome spec"}'s request.id, the id of the request ` +
+      `${name} was built for,`,
+    `${name} can still be revised for the request it was built for while ` +
+      "it has no other request, since no record then holds that id, but " +
+      `it can't be changed for another one. Build request ${id} as an app ` +
+      "of its own.",
+  );
+}
+
+/**
+ * Refuse a checkout that holds a later request never published, other than
+ * the one `to` (null for the request the app was built for) that is about to
+ * be the one being built: round, readiness and result refuse it there.
+ */
+function refuseHeld(
+  name: string,
+  files: RepoFile[],
+  recorded: RequestsRecord | null,
+  to: string | null,
+): void {
+  const other = heldUnpublished(files, recorded, to);
+  if (!other) return;
+  throw new Error(
+    `This checkout holds request ${other.id} ` +
+      `(${requestDir(other.id)}), which ${name} was being changed for and ` +
+      `which has not been published, so ${
+        to === null ? "the request the app was built for" : `request ${to}`
+      } can't be built in this checkout: round, readiness and result would ` +
+      "refuse what they find here. Nothing was written or recorded. Use a " +
+      "branch from main, in a checkout without that request's work, and " +
+      "run this again there.",
   );
 }
 
@@ -2226,6 +2278,8 @@ function firstRequest(
   recorded: RequestsRecord | null,
 ): {
   first: { path: string; spec: OutcomeSpec } | null;
+  /** Where the first request's outcome spec is now, before any move. */
+  at: string | null;
   moves: Array<[string, string]>;
   files: RepoFile[];
 } {
@@ -2233,7 +2287,6 @@ function firstRequest(
   if ("problem" in found) throw new Error(found.problem);
   const held = latestAgreed(files, found.dir);
   if (held) {
-    keptId(held.spec.request.id, `${held.path}'s request.id`);
     // A folder made by hand under the plain id, where the id is written
     // another way, is not the one this request's files are written to.
     const named = requestDir(held.spec.request.id);
@@ -2253,8 +2306,9 @@ function firstRequest(
   const left = flatFiles(files);
   const id = held?.spec.request.id ??
     (found.dir === FLAT_DIR ? null : recorded?.first ?? null);
+  const at = held?.path ?? null;
   if (id === null || !left.length) {
-    return { first: latestAgreed(files, found.dir), moves: [], files };
+    return { first: held, at, moves: [], files };
   }
   const dir = requestDir(id);
   for (const path of left) {
@@ -2280,7 +2334,7 @@ function firstRequest(
   ]);
   const to = new Map(moves);
   const moved = files.map((f) => ({ ...f, path: to.get(f.path) ?? f.path }));
-  return { first: latestAgreed(moved, dir), moves, files: moved };
+  return { first: latestAgreed(moved, dir), at, moves, files: moved };
 }
 
 /**
@@ -2408,8 +2462,11 @@ async function textAt(
   return out.code === 0 ? out.stdout : null;
 }
 
-/** Copy dir to a new temp directory, leaving out git, swamp data and dependencies. */
-async function copyCheckout(root: string): Promise<string> {
+/**
+ * Copy dir to a new temp directory, leaving out git, swamp data and
+ * dependencies. Null, with nothing left behind, when a file can't be copied.
+ */
+async function copyCheckout(root: string): Promise<string | null> {
   const to = await Deno.makeTempDir({ prefix: "factory-carry-" });
   const walk = async (rel: string) => {
     for await (const e of Deno.readDir(rel ? `${root}/${rel}` : root)) {
@@ -2423,7 +2480,12 @@ async function copyCheckout(root: string): Promise<string> {
       }
     }
   };
-  await walk("");
+  try {
+    await walk("");
+  } catch {
+    await Deno.remove(to, { recursive: true });
+    return null;
+  }
   return to;
 }
 
@@ -2461,7 +2523,10 @@ async function carriedReview(
     const changed =
       (await git(run, ["diff", "--name-only", since, "HEAD"], root))
         .split("\n").filter(Boolean);
+    // Without a copy nothing can show the content is the reviewed one, so
+    // there is no review to carry.
     const copy = await copyCheckout(root);
+    if (copy === null) return null;
     try {
       for (const path of changed) {
         const before = await textAt(run, root, since, path);
@@ -2834,11 +2899,15 @@ export const model = {
         "way when it would turn to another request than the one being " +
         "built. extend's and revise's optional leave, the user's yes, " +
         "leaves such a build, and the requests record keeps what was left " +
-        "in its optional left. extend also refuses a checkout that holds a " +
-        "later request never published. extend and revise refuse a request " +
-        "id the records would not keep as it is given, one the redactor " +
-        "changes, and a first request whose folder is not named as its id " +
-        "is written; the requests record lists a request once. render " +
+        "in its optional left. extend and revise also refuse a checkout " +
+        "that holds another later request never published, and extend a " +
+        "request the records hold at another version. extend, and revise " +
+        "once the app has a later request, refuse a request id the records " +
+        "would not keep as it is given, one the redactor changes; both " +
+        "refuse a first request whose folder is not named as its id is " +
+        "written; the requests record lists a request once. round carries " +
+        "no review, and leaves no copy in the temp folder, when the " +
+        "checkout can't be copied. render " +
         "refuses an app name starting requests-. No data migration " +
         "required: records written before are read as before.",
       upgradeAttributes: (old: Record<string, unknown>) => old,
@@ -3462,8 +3531,9 @@ export const model = {
         "requests and in the requests record. That request is then the one being built: " +
         "when that turns away from another request's build that the records say is open, " +
         "it refuses as extend does, and leave=true, the user's yes, leaves that build and " +
-        "records it. Refuses a request id the records would not keep as it is given, and " +
-        "a first request whose folder is not named as its id is written. It " +
+        "records it. Refuses a checkout that holds another later request never published, " +
+        "a first request whose folder is not named as its id is written and, once the app " +
+        "has a later request, a request id the records would not keep as it is given. It " +
         "never touches the app's code, tests, manifest or docs: the builder works from the plan.",
       arguments: ReviseArgsSchema,
       execute: method(async (args: ReviseArgs, context: MethodContext) => {
@@ -3495,12 +3565,11 @@ export const model = {
           io,
         );
         const id = now.request.id;
-        keptId(id, "The outcome spec's request.id");
         const entry = recorded?.requests.find((r) => r.id === id) ?? null;
         const root = (known ?? entry?.targetDir ?? draft.data.targetDir)
           .replace(/\/+$/, "");
         if (known === undefined) await checkDraftTarget(root, draft.data);
-        const { first, moves, files } = firstRequest(
+        const { first, at, moves, files } = firstRequest(
           args.name,
           await specFiles(root),
           recorded,
@@ -3508,6 +3577,12 @@ export const model = {
         const firstId = first?.spec.request.id ?? recorded?.first ?? null;
         // The request the app was built for, or a later one extend recorded.
         const later = firstId !== id;
+        // An app with no later request has no record that holds a request
+        // id, so there any id will do, as it did before requests had folders.
+        if (later || recorded) {
+          keptId(id, "The outcome spec's request.id");
+          keptFirstId(args.name, first, at, id);
+        }
         const dir = requestDir(id);
         const old = later ? latestAgreed(files, dir) : first;
         if (!old) {
@@ -3563,6 +3638,7 @@ export const model = {
           later ? id : null,
           args.leave,
         );
+        refuseHeld(args.name, files, recorded, later ? id : null);
         const { path: appSpecPath, value: appSpec } = await appSpecObject(
           root,
           "revise",
@@ -3706,9 +3782,10 @@ export const model = {
         "drafted or revised since, or a later request not published), since round, " +
         "readiness and result file what they find under the request being built; " +
         "leave=true, the user's yes, leaves that build and records it. Refuses a " +
-        "checkout that holds a later request never published, a request id the " +
-        "records would not keep as it is given, and a first request whose folder " +
-        "is not named as its id is written. It never touches the app's code, " +
+        "checkout that holds a later request never published, a request the records " +
+        "hold at another version, a request id the records would not keep as it is " +
+        "given, and a first request whose folder is not named as its id is written. " +
+        "It never touches the app's code, " +
         "tests, manifest or docs: the builder works from the plan.",
       arguments: ExtendArgsSchema,
       execute: method(async (args: ExtendArgs, context: MethodContext) => {
@@ -3740,11 +3817,12 @@ export const model = {
         const dir = requestDir(id);
         const to = now.specification.version;
         const recorded = await requestsOf(context, args.name);
-        const { first, moves, files } = firstRequest(
+        const { first, at, moves, files } = firstRequest(
           args.name,
           await specFiles(root),
           recorded,
         );
+        keptFirstId(args.name, first, at, id);
         const firstId = first?.spec.request.id ?? recorded?.first ?? null;
         if (firstId === id) {
           throw new Error(
@@ -3769,6 +3847,22 @@ export const model = {
               "@puddleworks/puddleworks-factory-revise.",
           );
         }
+        // The version on record changes only by a revision, which writes
+        // what changed: this would set the record to another, older or newer.
+        if (entry && entry.source.version !== to) {
+          throw new Error(
+            `${args.name} already has version ${entry.source.version} of ` +
+              `request ${id}'s spec, on record${
+                old
+                  ? `, though ${dir} in this checkout holds version ${from}`
+                  : ""
+              }; this is version ${to}. A request's version changes only by ` +
+              `a revision: on the branch that holds version ` +
+              `${entry.source.version}, run ` +
+              "@puddleworks/puddleworks-factory-revise with the version to " +
+              "build.",
+          );
+        }
         const met = entry?.source.version === to;
         if (old && met && recorded?.building === id) {
           throw new Error(
@@ -3789,21 +3883,7 @@ export const model = {
           id,
           args.leave,
         );
-        // And a checkout that holds a later request never published is that
-        // request's work: round, readiness and result refuse it for another.
-        const others = heldUnpublished(files, recorded, id);
-        if (others) {
-          throw new Error(
-            `This checkout holds request ${others.id} ` +
-              `(${requestDir(others.id)}), which ${args.name} was being ` +
-              "changed for and which has not been published, so request " +
-              `${id} can't be built in this checkout: round, readiness and ` +
-              "result would refuse what they find here. Nothing was written " +
-              `or recorded. Start request ${id} on a branch from main, in a ` +
-              "checkout without that request's work, and run this again " +
-              "there.",
-          );
-        }
+        refuseHeld(args.name, files, recorded, id);
         const { path: appSpecPath, value: appSpec } = await appSpecObject(
           root,
           "extend",

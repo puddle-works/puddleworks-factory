@@ -251,8 +251,13 @@ echo "==> a second request changes the app: extend, never generate"
 key=fb-2
 : > "$work/expect"
 w start factory=fb || fail "start $key"
-outcome="$factory/docs/contracts/outcome-spec.v1.example.json"
-request=$(jq -r .request.id "$outcome")
+# The request's id is one whose folder and records are not named by the id
+# alone: every character but a lower-case letter, digit, hyphen or underscore
+# is written as ~ and its bytes in hex.
+outcome="$work/outcome-spec.json"
+jq '.request.id = "REQ-7"' "$factory/docs/contracts/outcome-spec.v1.example.json" > "$outcome"
+request=REQ-7
+rkey='~52~45~51-7'
 record artifact assessment '{"verdict":"extend-our-extension","reason":"add what the request asks to the app","chosen":{"extension":"@puddleworks/obsidian-puddle-scanner","type":null,"method":null}}' || fail assessment
 refused "must decline" advance transition=build
 record evidence reuse-choice '{"answer":"extend"}' || fail reuse-choice
@@ -291,7 +296,7 @@ swamp data query 'behavior("puddleworks-factory") && name == "requests-obsidian-
   jq -e --arg r "$request" '.results[0] | .building == $r and (.left | length == 1) and .left[0].request == null and .left[0].for == $r' > /dev/null ||
   fail "the requests record does not say which build was left"
 for f in outcome-spec.v1.json change-plan.v1.md; do
-  test -f "$app/spec/requests/$request/$f" || fail "extend did not write spec/requests/$request/$f"
+  test -f "$app/spec/requests/$rkey/$f" || fail "extend did not write spec/requests/$rkey/$f"
 done
 jq -e --arg r "$request" '.requests | length == 1 and .[0].id == $r' "$app/spec/app-spec.json" > /dev/null ||
   fail "spec/app-spec.json does not list the request"
@@ -300,15 +305,24 @@ if extend; then fail "extend ran twice for the same request"; fi
 grep -q "already being changed for request $request" "$work/extend.out" || { cat "$work/extend.out" >&2; fail "extend's refusal"; }
 # The request being built is a pointer on the model, so a round checks the
 # checkout is that request's before it files anything under it.
-mv "$app/spec/requests/$request" "$work/request-away"
+mv "$app/spec/requests/$rkey" "$work/request-away"
 if swamp behavior run puddleworks-factory round --input name=obsidian-puddle-scanner \
   --input "targetDir=$app" --json > "$work/round.out" 2>&1; then
   fail "a round started in a checkout without the request being built"
 fi
-grep -q "spec/requests/$request has no outcome spec of it" "$work/round.out" ||
+grep -q "spec/requests/$rkey has no outcome spec of it" "$work/round.out" ||
   { cat "$work/round.out" >&2; fail "the round's refusal"; }
-mv "$work/request-away" "$app/spec/requests/$request"
-record evidence extended "{\"name\":\"obsidian-puddle-scanner\",\"request\":\"$request\",\"specDir\":\"spec/requests/$request\"}" || fail extended
+mv "$work/request-away" "$app/spec/requests/$rkey"
+# A later request's records are named NAME.KEY. readiness stores one through
+# swamp itself, dot and tildes in its name, and it is read back by that name.
+swamp behavior run puddleworks-factory readiness --input name=obsidian-puddle-scanner \
+  --input "targetDir=$app" --input review=swamp-extension-review/none.json --json > "$work/readiness.out" 2>&1 ||
+  { cat "$work/readiness.out" >&2; fail "readiness for the second request"; }
+swamp data query "behavior(\"puddleworks-factory\") && name == \"readiness-obsidian-puddle-scanner.$rkey\"" \
+  --select content --json 2> /dev/null |
+  jq -e --arg r "$request" '.results | length == 1 and .[0].request == $r and .[0].ready == false' > /dev/null ||
+  fail "the second request's readiness record was not stored under its own name"
+record evidence extended "{\"name\":\"obsidian-puddle-scanner\",\"request\":\"$request\",\"specDir\":\"spec/requests/$rkey\"}" || fail extended
 w advance transition=existing-extend || fail existing-extend
 stage plan
 
