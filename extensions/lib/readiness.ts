@@ -90,6 +90,11 @@ export interface ReadinessFacts {
    * where an app built before requests had folders keeps them.
    */
   specDir?: string;
+  /**
+   * Why the request's folder can't be told (lib/requests.ts `specDirOf`).
+   * It blocks, and no criteria are read.
+   */
+  specProblem?: string;
   /** The review report from the publish dry run, or null when it could not be read. */
   review: { path: string; text: string } | null;
   /**
@@ -684,13 +689,10 @@ export function assessReadiness(facts: ReadinessFacts): Readiness {
   const rounds = roundCheck(facts.rounds, version, hash);
   if (rounds.blocker) blockers.push(rounds.blocker);
   const specDir = facts.specDir ?? FLAT_DIR;
-  const { criteria, outcomePath } = checkCriteria(
-    facts.files,
-    run,
-    blockers,
-    version,
-    specDir,
-  );
+  if (facts.specProblem) blockers.push(facts.specProblem);
+  const { criteria, outcomePath } = facts.specProblem
+    ? { criteria: [], outcomePath: null }
+    : checkCriteria(facts.files, run, blockers, version, specDir);
 
   const given = manifest?.visibility;
   const checked = facts.visibility === "outdated" ? null : facts.visibility;

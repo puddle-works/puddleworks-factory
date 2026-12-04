@@ -4,6 +4,11 @@
  * check. The build
  * result is a puddleworks.dev/build-result/v1 (contracts/build_result_v1.ts).
  *
+ * An app changed by a later request (the `extend` method) has one `requests`
+ * record saying which request is being built. That request's plan review,
+ * visibility, review rounds, readiness and build result are records of their
+ * own, beside the first request's (lib/requests.ts).
+ *
  * The draft model writes them and the viewer reads them, so both use these
  * schemas.
  *
@@ -115,6 +120,14 @@ export const ReviewRoundSchema = z.object({
 export const ReviewRoundsSchema = z.object({
   name: z.string(),
   targetDir: z.string(),
+  /** The later request these rounds are of; absent for the app's first. */
+  request: z.string().optional(),
+  /**
+   * The folder, in the checkout, of the request's outcome spec, where the
+   * reviewer writes its acceptance map. Absent on records before requests
+   * had folders: `spec`.
+   */
+  specDir: z.string().optional(),
   rounds: z.array(ReviewRoundSchema),
   /**
    * The version last published, which `result` records here: the build in
@@ -134,6 +147,8 @@ export const ReviewRoundsSchema = z.object({
 export const ReadinessSchema = z.object({
   name: z.string(),
   targetDir: z.string(),
+  /** The later request this check is of; absent for the app's first. */
+  request: z.string().optional(),
   /** No blockers: the review is complete and every acceptance criterion is checked. */
   ready: z.boolean(),
   package: z.string().nullable(),
@@ -231,6 +246,45 @@ export const AssessmentSchema = z.object({
   reason: z.string(),
   assessedAt: z.iso.datetime(),
 });
+
+/** A later request that changes an app, as extend or revise last recorded it. */
+export const LaterRequestSchema = z.object({
+  /** The request's id where it was agreed. */
+  id: z.string().min(1),
+  /** Where it was agreed, with the version and hash the app is built to. */
+  source: SpecSourceSchema,
+  /** The phrases it agreed. */
+  examples: z.array(z.string()),
+  /** The names of its recipe's pieces. */
+  pieces: z.array(z.string()),
+  /** The checkout it was recorded in. */
+  targetDir: z.string(),
+  /** When it was recorded: a readiness check from before is of another version. */
+  recordedAt: z.iso.datetime(),
+});
+
+/** The requests that changed an app after it was built, and the one being built. */
+export const RequestsSchema = z.object({
+  name: z.string(),
+  /**
+   * The id of the request the app was first built for, whose records keep
+   * the app's own names; null when it was built from an app spec alone.
+   */
+  first: z.string().nullable(),
+  /**
+   * The later request being built: round, readiness, result, visibility and
+   * planReview read and write its records. Null once the first request is
+   * being revised again.
+   */
+  building: z.string().nullable(),
+  /** Each later request, oldest first. */
+  requests: z.array(LaterRequestSchema),
+});
+
+/** A later request, as the requests record holds it. */
+export type LaterRequest = z.infer<typeof LaterRequestSchema>;
+/** An app's requests record: its later requests and the one being built. */
+export type RequestsRecord = z.infer<typeof RequestsSchema>;
 
 /** An assessment record: what needs building, and the evidence. */
 export type AssessmentRecord = z.infer<typeof AssessmentSchema>;

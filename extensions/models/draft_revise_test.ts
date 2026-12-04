@@ -44,6 +44,9 @@ function makeContext() {
   };
 }
 
+/** The folder of the request the app was built for, where revise keeps its files. */
+const A_DIR = `spec/requests/${OUTCOME.request.id}`;
+
 /** A built app: a draft, both specs at v1 in spec/, and code of its own. */
 async function withApp(
   fn: (dir: string, ctx: ReturnType<typeof makeContext>) => Promise<void>,
@@ -113,13 +116,13 @@ Deno.test("revise: writes v2 and its plan, and never touches the app's code", as
     assertEquals(await Deno.readTextFile(code), before);
     assertEquals(await Deno.readTextFile(`${dir}/manifest.yaml`), manifest);
     const saved = JSON.parse(
-      await Deno.readTextFile(`${dir}/spec/outcome-spec.v2.json`),
+      await Deno.readTextFile(`${dir}/${A_DIR}/outcome-spec.v2.json`),
     );
     assertEquals(
       saved.specification.changeSummary,
       "Orders go to suppliers now.",
     );
-    const plan = await Deno.readTextFile(`${dir}/spec/change-plan.v2.md`);
+    const plan = await Deno.readTextFile(`${dir}/${A_DIR}/change-plan.v2.md`);
     assertStringIncludes(
       plan,
       "- scope.in, added: Sending orders to suppliers",
@@ -130,7 +133,7 @@ Deno.test("revise: writes v2 and its plan, and never touches the app's code", as
 
 // The app repo may be public one day (#145). specHash covers only the
 // specification, which is kept whole, so the copy still matches its hash.
-Deno.test("revise: keeps v2 in spec/ without anyone's email, names and hash as agreed", async () => {
+Deno.test("revise: keeps v2 in the repo without anyone's email, names and hash as agreed", async () => {
   await withApp(async (dir, ctx) => {
     const outcome = v2((n) => {
       const next = n as typeof OUTCOME;
@@ -139,7 +142,9 @@ Deno.test("revise: keeps v2 in spec/ without anyone's email, names and hash as a
       next.request.url = "https://priya:Hunter2pw@capture.acme.io/requests/1";
     });
     await run(ctx, { outcomeSpec: outcome });
-    const text = await Deno.readTextFile(`${dir}/spec/outcome-spec.v2.json`);
+    const text = await Deno.readTextFile(
+      `${dir}/${A_DIR}/outcome-spec.v2.json`,
+    );
     assertEquals(text.includes("@"), false, text);
     const saved = JSON.parse(text);
     assertEquals(saved.agreement.agreedBy, { name: "Priya Shah", email: "" });
@@ -261,7 +266,7 @@ Deno.test("revise: a run stopped before its record can be run again to finish", 
     const draft = ctx.store.get(NAME) as { source: { version: number } };
     assertEquals(draft.source.version, 2);
     assertStringIncludes(
-      await Deno.readTextFile(`${dir}/spec/change-plan.v2.md`),
+      await Deno.readTextFile(`${dir}/${A_DIR}/change-plan.v2.md`),
       "- scope.in, added: Sending orders to suppliers",
     );
     // Once recorded, the same version is refused again.
@@ -311,7 +316,7 @@ Deno.test("revise: a draft rendered without a source can finish a stopped run to
       "already meets version 2",
     );
     assertStringIncludes(
-      await Deno.readTextFile(`${dir}/spec/change-plan.v2.md`),
+      await Deno.readTextFile(`${dir}/${A_DIR}/change-plan.v2.md`),
       "- scope.in, added: Sending orders to suppliers",
     );
   });
@@ -392,5 +397,164 @@ Deno.test("revise: refuses an app spec that isn't valid once revised, and writes
       (ctx.store.get(NAME) as { source?: unknown }).source,
       undefined,
     );
+  });
+});
+
+// Each request's files are in a folder of its own (spec/requests/<id>/). An
+// app built before that keeps them in spec/, and revise moves them.
+Deno.test("revise: moves an old-layout app's files into the request's folder, as plain renames", async () => {
+  await withApp(async (dir, ctx) => {
+    await Deno.writeTextFile(`${dir}/spec/acceptance.json`, '{"criteria":[]}');
+    await Deno.writeTextFile(`${dir}/spec/notes.md`, "kept where it is");
+    const v1 = await Deno.readTextFile(`${dir}/spec/outcome-spec.v1.json`);
+    await run(ctx, { outcomeSpec: v2() });
+    assertEquals(
+      [...Deno.readDirSync(`${dir}/spec`)].map((e) => e.name).sort(),
+      ["app-spec.json", "notes.md", "requests"],
+    );
+    assertEquals(
+      [...Deno.readDirSync(`${dir}/${A_DIR}`)].map((e) => e.name).sort(),
+      [
+        "acceptance.json",
+        "change-plan.v2.md",
+        "outcome-spec.v1.json",
+        "outcome-spec.v2.json",
+      ],
+    );
+    assertEquals(
+      await Deno.readTextFile(`${dir}/${A_DIR}/outcome-spec.v1.json`),
+      v1,
+    );
+    // No later request has changed the app, so nothing says which is built.
+    assertEquals([...ctx.store.keys()], [NAME]);
+  });
+});
+
+Deno.test("revise: an app whose request already has its folder is revised there", async () => {
+  await withApp(async (dir, ctx) => {
+    await Deno.mkdir(`${dir}/${A_DIR}`, { recursive: true });
+    await Deno.rename(
+      `${dir}/spec/outcome-spec.v1.json`,
+      `${dir}/${A_DIR}/outcome-spec.v1.json`,
+    );
+    await run(ctx, { outcomeSpec: v2() });
+    assertEquals(
+      [...Deno.readDirSync(`${dir}/${A_DIR}`)].map((e) => e.name).sort(),
+      ["change-plan.v2.md", "outcome-spec.v1.json", "outcome-spec.v2.json"],
+    );
+    assertEquals(
+      (ctx.store.get(NAME) as { source: { version: number } }).source.version,
+      2,
+    );
+  });
+});
+
+Deno.test("revise: another request is refused, and told to use extend", async () => {
+  await withApp(async (_dir, ctx) => {
+    await assertRejects(
+      () =>
+        run(ctx, {
+          outcomeSpec: v2((s) => {
+            (s.request as { id: string }).id = "other-request";
+          }),
+        }),
+      Error,
+      "puddleworks-factory-extend",
+    );
+  });
+});
+
+/** Another request, B, that extend recorded as changing the app. */
+const B_ID = "e2d6574b-9005-4253-874e-33c44647f0e5";
+async function requestB(version: number): Promise<string> {
+  const b = structuredClone(OUTCOME);
+  b.request.id = B_ID;
+  b.request.url = `https://capture.example.com/requests/${B_ID}`;
+  b.specification.version = version;
+  b.specification.scope.out = [`Out at version ${version}`];
+  b.specification.recipe = {
+    examples: [{ phrase: `send orders v${version}`, answer: "Who got one." }],
+    pieces: [],
+    whenEmpty: "",
+  };
+  b.agreement.specHash = await outcomeSpecHash(b);
+  return JSON.stringify(b);
+}
+const extend = (ctx: ReturnType<typeof makeContext>, outcomeSpec: string) =>
+  model.methods.extend.execute(
+    model.methods.extend.arguments.parse({ name: NAME, outcomeSpec }),
+    ctx,
+  );
+const requestsRecord = (ctx: ReturnType<typeof makeContext>) =>
+  ctx.store.get(`requests-${NAME}`) as {
+    building: string | null;
+    requests: Array<{
+      id: string;
+      source: { version: number };
+      examples: string[];
+    }>;
+  };
+
+Deno.test("revise: a later request's new version goes to its own folder, entry and record, not the draft's", async () => {
+  await withApp(async (dir, ctx) => {
+    await extend(ctx, await requestB(1));
+    const draft = structuredClone(ctx.store.get(NAME));
+    const appBefore = JSON.parse(
+      await Deno.readTextFile(`${dir}/spec/app-spec.json`),
+    );
+    await run(ctx, { outcomeSpec: await requestB(2) });
+    const b = `${dir}/spec/requests/${B_ID}`;
+    assertEquals(
+      [...Deno.readDirSync(b)].map((e) => e.name).sort(),
+      [
+        "change-plan.v1.md",
+        "change-plan.v2.md",
+        "outcome-spec.v1.json",
+        "outcome-spec.v2.json",
+      ],
+    );
+    assertStringIncludes(
+      await Deno.readTextFile(`${b}/change-plan.v2.md`),
+      "spec version 1 to 2",
+    );
+    const app = JSON.parse(
+      await Deno.readTextFile(`${dir}/spec/app-spec.json`),
+    );
+    assertEquals(app.requests.length, 1);
+    assertEquals(app.requests[0].version, 2);
+    // The app's own source, scope and phrases are the first request's.
+    assertEquals({ ...app, requests: null }, { ...appBefore, requests: null });
+    assertEquals(ctx.store.get(NAME), draft);
+    const recorded = requestsRecord(ctx);
+    assertEquals(recorded.building, B_ID);
+    assertEquals(recorded.requests[0].source.version, 2);
+    assertEquals(recorded.requests[0].examples, ["send orders v2"]);
+    await assertRejects(
+      () => requestB(2).then((b2) => run(ctx, { outcomeSpec: b2 })),
+      Error,
+      "already meets version 2",
+    );
+  });
+});
+
+Deno.test("revise: the first request revised after a later one is the request being built again", async () => {
+  await withApp(async (dir, ctx) => {
+    await extend(ctx, await requestB(1));
+    assertEquals(requestsRecord(ctx).building, B_ID);
+    await run(ctx, { outcomeSpec: v2() });
+    assertEquals(requestsRecord(ctx).building, null);
+    assertEquals(requestsRecord(ctx).requests.map((r) => r.id), [B_ID]);
+    assertEquals(
+      (ctx.store.get(NAME) as { source: { version: number } }).source.version,
+      2,
+    );
+    const app = JSON.parse(
+      await Deno.readTextFile(`${dir}/spec/app-spec.json`),
+    );
+    assertEquals(app.source.version, 2);
+    assertEquals(app.requests.map((r: { id: string }) => r.id), [B_ID]);
+    // And back to B, at the version it has, without a new one.
+    await run(ctx, { outcomeSpec: await requestB(1) });
+    assertEquals(requestsRecord(ctx).building, B_ID);
   });
 });

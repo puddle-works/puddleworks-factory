@@ -1,0 +1,416 @@
+/**
+ * Tests for the draft model's `extend` method: change an app that one
+ * request built for another request, without drafting a skeleton and without
+ * touching its code.
+ *
+ * Run with:
+ *   ~/.swamp/deno/deno test -A extensions/models/draft_extend_test.ts
+ *
+ * @module
+ */
+import {
+  assertEquals,
+  assertRejects,
+  assertStringIncludes,
+} from "jsr:@std/assert@1.0.19";
+import { model } from "./draft.ts";
+import { appCheckout, approved } from "../lib/target_testing.ts";
+import { outcomeSpecHash } from "../lib/spec_source.ts";
+
+const APP_SPEC = await Deno.readTextFile(
+  new URL("../../docs/contracts/app-spec.v1.example.json", import.meta.url),
+);
+/** Request A, which the app was built for. */
+const A = JSON.parse(
+  await Deno.readTextFile(
+    new URL(
+      "../../docs/contracts/outcome-spec.v1.example.json",
+      import.meta.url,
+    ),
+  ),
+);
+const NAME = JSON.parse(APP_SPEC).name as string;
+const REPO = `https://github.com/example/${NAME}`;
+const A_ID = A.request.id as string;
+const B_ID = "e2d6574b-9005-4253-874e-33c44647f0e5";
+const B_DIR = `spec/requests/${B_ID}`;
+
+/** Request B, agreed later, which changes the same app. */
+async function requestB(
+  edit: (s: typeof A) => void = () => {},
+): Promise<string> {
+  const b = structuredClone(A);
+  b.request.id = B_ID;
+  b.request.title = "Send the reorder list to suppliers";
+  b.request.url = `https://capture.example.com/requests/${B_ID}`;
+  b.specification.version = 1;
+  b.specification.desiredOutcome = "Suppliers get the reorder list.";
+  b.specification.scope.in = ["A sendOrders method"];
+  b.specification.acceptanceCriteria = [
+    { id: "L1", text: "An order is sent to each supplier" },
+  ];
+  b.specification.recipe = {
+    examples: [{ phrase: "send this week's orders", answer: "Who got one." }],
+    pieces: [],
+    whenEmpty: "Nothing to order.",
+  };
+  b.agreement.agreedBy.email = "priya.shah@acme-stores.co.uk";
+  edit(b);
+  b.agreement.specHash = await outcomeSpecHash(b);
+  return JSON.stringify(b);
+}
+
+function makeContext() {
+  const store = new Map<string, Record<string, unknown>>();
+  return {
+    globalArgs: { typeScope: "@puddleworks" },
+    logger: { debug: () => {}, info: () => {}, warning: () => {} },
+    writeResource(_spec: string, name: string, data: Record<string, unknown>) {
+      store.set(name, structuredClone(data));
+      return Promise.resolve({ name });
+    },
+    readResource: (name: string) =>
+      Promise.resolve(structuredClone(store.get(name) ?? null)),
+    store,
+  };
+}
+
+type Ctx = ReturnType<typeof makeContext>;
+
+/** Every file under dir, relative to it, with its text, but for .git. */
+async function snapshot(dir: string): Promise<Record<string, string>> {
+  const out: Record<string, string> = {};
+  const walk = async (at: string) => {
+    for await (const e of Deno.readDir(at ? `${dir}/${at}` : dir)) {
+      const rel = at ? `${at}/${e.name}` : e.name;
+      if (rel === ".git") continue;
+      if (e.isDirectory) await walk(rel);
+      else out[rel] = await Deno.readTextFile(`${dir}/${rel}`);
+    }
+  };
+  await walk("");
+  return out;
+}
+
+/**
+ * An app built for request A. `layout` is where A's files are: `flat`, in
+ * spec/ itself, as every app was built before requests had folders;
+ * `folders`, in spec/requests/<A>/; or `none`, built from an app spec alone.
+ */
+async function withApp(
+  layout: "flat" | "folders" | "none",
+  fn: (dir: string, ctx: Ctx) => Promise<void>,
+) {
+  const dir = await appCheckout(REPO, "factory-extend-");
+  try {
+    const ctx = makeContext();
+    await model.methods.render.execute(
+      model.methods.render.arguments.parse(
+        await approved({ spec: APP_SPEC, targetDir: dir, repository: REPO }),
+      ),
+      ctx,
+    );
+    const at = layout === "folders" ? `spec/requests/${A_ID}` : "spec";
+    await Deno.mkdir(`${dir}/${at}`, { recursive: true });
+    await Deno.writeTextFile(`${dir}/spec/app-spec.json`, APP_SPEC);
+    if (layout !== "none") {
+      await Deno.writeTextFile(
+        `${dir}/${at}/outcome-spec.v1.json`,
+        JSON.stringify(A),
+      );
+      await Deno.writeTextFile(
+        `${dir}/${at}/acceptance.json`,
+        '{"criteria":[]}',
+      );
+    }
+    await fn(dir, ctx);
+  } finally {
+    await Deno.remove(dir, { recursive: true });
+  }
+}
+
+const run = (ctx: Ctx, args: object) =>
+  model.methods.extend.execute(
+    model.methods.extend.arguments.parse({ name: NAME, ...args }),
+    ctx,
+  );
+
+const requests = (ctx: Ctx) =>
+  ctx.store.get(`requests-${NAME}`) as {
+    first: string | null;
+    building: string | null;
+    requests: Array<{
+      id: string;
+      source: { url: string; version: number; specHash: string };
+      examples: string[];
+      targetDir: string;
+    }>;
+  };
+
+Deno.test("extend: writes the request's spec and plan in its own folder, and never touches the app's code", async () => {
+  await withApp("flat", async (dir, ctx) => {
+    const before = await snapshot(dir);
+    await run(ctx, { outcomeSpec: await requestB() });
+    const after = await snapshot(dir);
+    for (const [path, text] of Object.entries(before)) {
+      if (path.startsWith("spec/")) continue;
+      assertEquals(after[path], text, path);
+    }
+    assertEquals(
+      Object.keys(after).filter((p) => !p.startsWith("spec/")).sort(),
+      Object.keys(before).filter((p) => !p.startsWith("spec/")).sort(),
+    );
+    const saved = JSON.parse(after[`${B_DIR}/outcome-spec.v1.json`]);
+    assertEquals(saved.request.id, B_ID);
+    // The repo may be public one day: names stay, addresses don't.
+    assertEquals(after[`${B_DIR}/outcome-spec.v1.json`].includes("@"), false);
+    assertEquals(saved.agreement.agreedBy, { name: "Priya Shah", email: "" });
+    assertEquals(await outcomeSpecHash(saved), saved.agreement.specHash);
+    const plan = after[`${B_DIR}/change-plan.v1.md`];
+    assertStringIncludes(plan, "Send the reorder list to suppliers");
+    assertStringIncludes(plan, "- L1: An order is sent to each supplier");
+    assertStringIncludes(plan, `${B_DIR}/acceptance.json`);
+  });
+});
+
+Deno.test("extend: moves an old-layout app's first request into its folder, as plain renames", async () => {
+  await withApp("flat", async (dir, ctx) => {
+    const before = await snapshot(dir);
+    await run(ctx, { outcomeSpec: await requestB() });
+    const after = await snapshot(dir);
+    const moved = `spec/requests/${A_ID}`;
+    for (const file of ["outcome-spec.v1.json", "acceptance.json"]) {
+      assertEquals(after[`spec/${file}`], undefined, file);
+      assertEquals(after[`${moved}/${file}`], before[`spec/${file}`], file);
+    }
+    assertEquals(
+      Object.keys(after).filter((p) => p.startsWith("spec/")).sort(),
+      [
+        "spec/app-spec.json",
+        `${moved}/acceptance.json`,
+        `${moved}/outcome-spec.v1.json`,
+        `${B_DIR}/change-plan.v1.md`,
+        `${B_DIR}/outcome-spec.v1.json`,
+      ].sort(),
+    );
+  });
+});
+
+Deno.test("extend: an app whose first request already has its folder is left where it is", async () => {
+  await withApp("folders", async (dir, ctx) => {
+    const before = await snapshot(dir);
+    await run(ctx, { outcomeSpec: await requestB() });
+    const after = await snapshot(dir);
+    const mine = `spec/requests/${A_ID}`;
+    assertEquals(
+      after[`${mine}/outcome-spec.v1.json`],
+      before[`${mine}/outcome-spec.v1.json`],
+    );
+    assertEquals(requests(ctx).first, A_ID);
+  });
+});
+
+Deno.test("extend: the app spec lists the request, and keeps the first request's source and everything else", async () => {
+  await withApp("flat", async (dir, ctx) => {
+    const b = JSON.parse(await requestB());
+    await run(ctx, { outcomeSpec: JSON.stringify(b) });
+    const app = JSON.parse(
+      await Deno.readTextFile(`${dir}/spec/app-spec.json`),
+    );
+    assertEquals(app.requests, [{
+      id: B_ID,
+      url: b.request.url,
+      version: 1,
+      specHash: b.agreement.specHash,
+    }]);
+    const { requests: _r, ...rest } = app;
+    assertEquals(rest, JSON.parse(APP_SPEC));
+  });
+});
+
+Deno.test("extend: records the request as the one being built, and leaves the first request's records as they were", async () => {
+  await withApp("flat", async (dir, ctx) => {
+    const draft = structuredClone(ctx.store.get(NAME));
+    const b = JSON.parse(await requestB());
+    await run(ctx, { outcomeSpec: JSON.stringify(b) });
+    assertEquals(ctx.store.get(NAME), draft);
+    assertEquals([...ctx.store.keys()].sort(), [NAME, `requests-${NAME}`]);
+    const recorded = requests(ctx);
+    assertEquals(recorded.first, A_ID);
+    assertEquals(recorded.building, B_ID);
+    assertEquals(recorded.requests.length, 1);
+    assertEquals(recorded.requests[0].id, B_ID);
+    assertEquals(recorded.requests[0].source, {
+      url: b.request.url,
+      version: 1,
+      specHash: b.agreement.specHash,
+    });
+    assertEquals(recorded.requests[0].examples, ["send this week's orders"]);
+    assertEquals(recorded.requests[0].targetDir, dir);
+  });
+});
+
+Deno.test("extend: an app built from an app spec alone has no first request to move", async () => {
+  await withApp("none", async (dir, ctx) => {
+    await run(ctx, { outcomeSpec: await requestB() });
+    assertEquals(requests(ctx).first, null);
+    assertEquals(requests(ctx).building, B_ID);
+    assertEquals(
+      Object.keys(await snapshot(dir)).filter((p) => p.startsWith("spec/"))
+        .sort(),
+      [
+        "spec/app-spec.json",
+        `${B_DIR}/change-plan.v1.md`,
+        `${B_DIR}/outcome-spec.v1.json`,
+      ],
+    );
+  });
+});
+
+Deno.test("extend: refuses the request the app was built for, which is a revision, and writes nothing", async () => {
+  for (const layout of ["flat", "folders"] as const) {
+    await withApp(layout, async (dir, ctx) => {
+      const before = await snapshot(dir);
+      const v2 = structuredClone(A);
+      v2.specification.version = 2;
+      v2.agreement.specHash = await outcomeSpecHash(v2);
+      await assertRejects(
+        () => run(ctx, { outcomeSpec: JSON.stringify(v2) }),
+        Error,
+        "puddleworks-factory-revise",
+      );
+      assertEquals(await snapshot(dir), before);
+      assertEquals(ctx.store.has(`requests-${NAME}`), false);
+    });
+  }
+});
+
+Deno.test("extend: the same request again is refused, and a newer version of it is a revision", async () => {
+  await withApp("flat", async (dir, ctx) => {
+    await run(ctx, { outcomeSpec: await requestB() });
+    const before = await snapshot(dir);
+    await assertRejects(
+      () => requestB().then((b) => run(ctx, { outcomeSpec: b })),
+      Error,
+      "already being changed for request",
+    );
+    await assertRejects(
+      () =>
+        requestB((b) => {
+          b.specification.version = 2;
+        }).then((b) => run(ctx, { outcomeSpec: b })),
+      Error,
+      "puddleworks-factory-revise",
+    );
+    assertEquals(await snapshot(dir), before);
+  });
+});
+
+Deno.test("extend: a run stopped before its record can be run again to finish", async () => {
+  await withApp("flat", async (dir, ctx) => {
+    const write = ctx.writeResource;
+    ctx.writeResource = () => Promise.reject(new Error("store went away"));
+    await assertRejects(
+      () => requestB().then((b) => run(ctx, { outcomeSpec: b })),
+      Error,
+      "store went away",
+    );
+    assertEquals(ctx.store.has(`requests-${NAME}`), false);
+    const written = await snapshot(dir);
+    ctx.writeResource = write;
+    await run(ctx, { outcomeSpec: await requestB() });
+    assertEquals(requests(ctx).building, B_ID);
+    assertEquals(requests(ctx).first, A_ID);
+    assertEquals(await snapshot(dir), written);
+  });
+});
+
+Deno.test("extend: names spec/app-spec.json when it is missing, isn't JSON or isn't a spec, and writes nothing", async () => {
+  const cases: Array<[string | null, string]> = [
+    [null, "spec/app-spec.json: it does not exist"],
+    ["{ not json", "spec/app-spec.json is not valid JSON"],
+    ["null", "spec/app-spec.json is not a JSON object"],
+    [JSON.stringify({ name: NAME }), "is not a valid app spec"],
+  ];
+  for (const [text, says] of cases) {
+    await withApp("flat", async (dir, ctx) => {
+      if (text === null) await Deno.remove(`${dir}/spec/app-spec.json`);
+      else await Deno.writeTextFile(`${dir}/spec/app-spec.json`, text);
+      const before = await snapshot(dir);
+      await assertRejects(
+        () => requestB().then((b) => run(ctx, { outcomeSpec: b })),
+        Error,
+        says,
+      );
+      assertEquals(await snapshot(dir), before);
+      assertEquals(ctx.store.has(`requests-${NAME}`), false);
+    });
+  }
+});
+
+Deno.test("extend: refuses a spec/ that is a symlink, and writes nothing through it", async () => {
+  await withApp("flat", async (dir, ctx) => {
+    const outside = await Deno.realPath(
+      await Deno.makeTempDir({ prefix: "outside-" }),
+    );
+    try {
+      for (const e of Deno.readDirSync(`${dir}/spec`)) {
+        await Deno.copyFile(`${dir}/spec/${e.name}`, `${outside}/${e.name}`);
+      }
+      await Deno.remove(`${dir}/spec`, { recursive: true });
+      await Deno.symlink(outside, `${dir}/spec`);
+      const before = [...Deno.readDirSync(outside)].map((e) => e.name).sort();
+      await assertRejects(
+        () => requestB().then((b) => run(ctx, { outcomeSpec: b })),
+        Error,
+        "spec in the checkout is a symlink",
+      );
+      assertEquals(
+        [...Deno.readDirSync(outside)].map((e) => e.name).sort(),
+        before,
+      );
+      assertEquals(ctx.store.has(`requests-${NAME}`), false);
+    } finally {
+      await Deno.remove(outside, { recursive: true });
+    }
+  });
+});
+
+Deno.test("extend: refuses an app with no draft on this model", async () => {
+  const ctx = makeContext();
+  await assertRejects(
+    () => requestB().then((b) => run(ctx, { outcomeSpec: b })),
+    Error,
+    `No draft of "${NAME}" has been rendered`,
+  );
+});
+
+Deno.test("extend: a second later request is listed after the first, which stays recorded", async () => {
+  await withApp("flat", async (dir, ctx) => {
+    await run(ctx, { outcomeSpec: await requestB() });
+    const c = await requestB((s) => {
+      s.request.id = "req c/1";
+      s.request.url = "https://capture.example.com/requests/c";
+    });
+    await run(ctx, { outcomeSpec: c });
+    const recorded = requests(ctx);
+    assertEquals(recorded.building, "req c/1");
+    assertEquals(recorded.requests.map((r) => r.id), [B_ID, "req c/1"]);
+    const app = JSON.parse(
+      await Deno.readTextFile(`${dir}/spec/app-spec.json`),
+    );
+    assertEquals(
+      app.requests.map((r: { id: string }) => r.id),
+      [B_ID, "req c/1"],
+    );
+    // An id that isn't a plain name still gets one folder of its own.
+    assertEquals(
+      JSON.parse(
+        await Deno.readTextFile(
+          `${dir}/spec/requests/req~20c~2f1/outcome-spec.v1.json`,
+        ),
+      ).request.id,
+      "req c/1",
+    );
+  });
+});

@@ -157,9 +157,8 @@ export function specDirOf(
       `${REQUESTS_DIR}/ holds ${own.length} requests (${
         own.sort().join(", ")
       }) ` +
-      "and nothing here records which one the app was built for: run " +
-      "@puddleworks/puddleworks-factory-extend or " +
-      "@puddleworks/puddleworks-factory-revise on this model for the request " +
-      "being built, so its files can be told from the others'.",
+      "and nothing here records which one the app was built for. List each " +
+      "later request in spec/app-spec.json's requests, by its id, so the " +
+      "first can be told from them.",
   };
 }

@@ -899,3 +899,16 @@ Deno.test("readiness: a check after publishing is read from the request's own ma
   assertEquals(r.blockers, []);
   assertEquals(r.afterPublish, ["L1"]);
 });
+
+Deno.test("readiness: not knowing which request's files to read blocks, and says why", () => {
+  const r = assessReadiness(facts({
+    specProblem:
+      "spec/requests/ holds 2 requests (a, b) and nothing says which.",
+  }));
+  assertEquals(r.ready, false);
+  assertStringIncludes(
+    r.blockers.join("\n"),
+    "spec/requests/ holds 2 requests",
+  );
+  assertEquals(r.criteria, []);
+});

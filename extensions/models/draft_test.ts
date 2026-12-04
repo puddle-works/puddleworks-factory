@@ -1484,6 +1484,7 @@ Deno.test("check draft-rendered: a policy check before result, visibility, round
   assertEquals(check.appliesTo, [
     "result",
     "revise",
+    "extend",
     "planReview",
     "visibility",
     "round",
