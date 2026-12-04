@@ -380,3 +380,71 @@ Deno.test("publication: swamp giving no answer is a problem, recorded, not a los
     assertEquals(record(ctx).problems.length, 1);
   });
 });
+
+// The build result's published.visibility is who can see the package once
+// the build is done, which the publication record holds as `after`. A
+// result run by hand can't say otherwise.
+const result = (ctx: ReturnType<typeof context>, visibility: string) =>
+  model.methods.result.execute(
+    model.methods.result.arguments.parse({
+      name: NAME,
+      buildRef: "c5aaad329c9ceb4edc0504a98ff5d6e5528ac8fd",
+      publishedVersion: "2026.12.04.1",
+      publishedVisibility: visibility,
+    }),
+    ctx,
+  );
+const published = (ctx: ReturnType<typeof context>) =>
+  (ctx.store.get(`build-result-${NAME}`) as {
+    published?: { visibility: string };
+  } | undefined)?.published?.visibility;
+
+Deno.test("result: refuses a publishedVisibility the publication record doesn't hold", async () => {
+  const registry = { ...PRIVATE };
+  await withDraft(
+    registry,
+    () => registry.visibility === "public" ? 200 : 404,
+    async (ctx) => {
+      // No publication record yet: as before, what is given is recorded.
+      await result(ctx, "private");
+      assertEquals(published(ctx), "private");
+
+      await run(ctx, { decision: "public", approvedBy: "Priya Shah" });
+      const refused = await assertRejects(
+        () => result(ctx, "private"),
+        Error,
+        "publishedVisibility is private",
+      );
+      assertStringIncludes(refused.message, `publication-${NAME}`);
+      assertStringIncludes(refused.message, `${PKG} is public`);
+      assertStringIncludes(refused.message, "publishedVisibility=public");
+      assertStringIncludes(refused.message, "publication again");
+      assertEquals(published(ctx), "private");
+      await result(ctx, "public");
+      assertEquals(published(ctx), "public");
+    },
+  );
+});
+
+Deno.test("result: a private record refuses public, and a record with no answer from swamp decides nothing", async () => {
+  await withDraft({ ...PRIVATE }, () => 404, async (ctx) => {
+    await run(ctx, { decision: "private" });
+    const refused = await assertRejects(
+      () => result(ctx, "public"),
+      Error,
+      "publishedVisibility is public",
+    );
+    assertStringIncludes(refused.message, `${PKG} is private`);
+    assertStringIncludes(refused.message, "publishedVisibility=private");
+    await result(ctx, "private");
+    assertEquals(published(ctx), "private");
+
+    // swamp gave no answer: the record's after is null.
+    ctx.runSwamp = () =>
+      Promise.resolve({ code: 1, stdout: "", stderr: "not signed in" });
+    await assertRejects(() => run(ctx, { decision: "private" }));
+    assertEquals(record(ctx).after, null);
+    await result(ctx, "public");
+    assertEquals(published(ctx), "public");
+  });
+});

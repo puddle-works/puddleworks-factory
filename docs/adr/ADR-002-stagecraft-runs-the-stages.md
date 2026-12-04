@@ -188,6 +188,13 @@ with ADR 0004's `publication`, the same 1 warning and 15 of 15 saved scenarios
 `.github/scripts/stagecraft-drive.sh` drives a second work item down the route
 with the real `extend` method.
 
+A later version of a package that is already public is pushed public, by the
+amendment to ADR 0004: the visibility stage records `package-visibility`, and
+the release stage has a third exit, `released-public`, that the gates take only
+for such a package. `validate` then gives 21 stages, the same 1 warning and 17
+of 17 saved scenarios (`public-package-later-version` and
+`public-push-needs-a-public-package` are new).
+
 ## Consequences
 
 - Users pull `@swamp/stagecraft` alongside Factory, and the factory-build skill

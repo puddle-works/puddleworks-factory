@@ -61,7 +61,8 @@ flowchart LR
    then build the behaviour test-first.
 4. **Validate**: format, tests, contracts, guardrails and quality all pass.
 5. **Decide visibility**: Factory recommends public or private, and the outcome
-   owner decides. Every package is still pushed private first.
+   owner decides. Every package is still pushed private first, except a later
+   version of one that is already public.
 6. **Independent review**: a reviewer that didn't build it checks it against the
    spec, and readiness checks that nothing is left.
 7. **PR and publication**: a pull request to the app's repo, then a private push
@@ -412,13 +413,27 @@ is the visibility to give the build result. Where a package is shared privately,
 sharing means adding someone to the collective, and a copy someone already
 pulled keeps working after they leave it.
 
+A later version of a package that is already public is the one case that is not
+pushed private first. The registry refuses a private push of a public package,
+and a push never changes a package's visibility, so such a version is pushed
+public: it is public the moment it is pushed. The skill reads the package's
+visibility with `swamp extension visibility <package> --json` before it asks
+about visibility, tells you then, and has the manifest and `ci.yml` say
+`visibility: public` before the review, because the review is of the content
+hash and the manifest's visibility is part of it. The publication step then only
+checks. A new package, and one that is private, are pushed private first as
+above.
+
 Factory's Stagecraft definition (`docs/stagecraft/factory-build.yaml`, run by
 the Swamp team's `@swamp/stagecraft` extension) follows the same order. Its
 visibility stage keeps the manifest private whatever the choice, its release
 stage always pushes private and never makes the GitHub repo public, and for a
 public decision a `publication` stage after the release asks the person again,
 records their name, and passes only when Factory's `publication` workflow ran
-with that name and the registry shows the package public.
+with that name and the registry shows the package public. For a package that was
+public before the build, recorded as `package-visibility`, the manifest says
+public and the release takes its `released-public` exit; without that record no
+gate takes a public push.
 
 The last step is to record the file against the request, in the tool the spec
 came from. Factory doesn't call that tool; the builder runs the tool's own
@@ -469,9 +484,9 @@ a first build. That includes `NAME.app-definition.json`: it is the app's, so the
 plan tells the builder to keep it in step with the settings, and to write it for
 an app built before Factory wrote one, which readiness otherwise blocks. The
 package keeps the visibility it has, so a new version of a public package is
-public whatever is decided for it. `extend` refuses the request the app was
-built for, and a newer version of a request it already has: those are revisions.
-`revise` refuses a request the app doesn't have.
+public, and is pushed so, as said above. `extend` refuses the request the app
+was built for, and a newer version of a request it already has: those are
+revisions. `revise` refuses a request the app doesn't have.
 
 `extend` records its request as the one being built, and that request then has
 records of its own: `round`, `readiness`, `result`, `visibility` and

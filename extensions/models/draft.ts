@@ -1318,7 +1318,10 @@ const ResultArgsSchema = z.object({
   out: optional(z.string()),
   /** The version pushed to the registry, once it is published. Give it with publishedVisibility. */
   publishedVersion: optional(z.string().min(1)),
-  /** The visibility it was pushed with. Give it with publishedVersion. */
+  /**
+   * Who can see the package once the build is done, which is not how it was
+   * pushed: the publication record's `after`. Give it with publishedVersion.
+   */
   publishedVisibility: optional(z.enum(["public", "private"])),
   /** How each of the spec's recipe examples went, once they have been checked. */
   examples: optional(BuildExamplesV2Schema),
@@ -3093,7 +3096,12 @@ export const model = {
         "public. Its optional targetDir is the folder swamp runs in, the " +
         "build's checkout when left out, and a folder that is gone is " +
         "refused before anything is set. A build result's " +
-        "published.visibility is who can see the package after that step. " +
+        "published.visibility is who can see the package after that step: " +
+        "result refuses a publishedVisibility that differs from the after " +
+        "of the build's publication record, when there is one. A later " +
+        "version of a package that is already public is the one case not " +
+        "pushed private first, since the registry refuses that: the " +
+        "factory-build skill and the Stagecraft definition push it public. " +
         "An app built before this release has no app definition: " +
         "readiness blocks its next build until one is written and listed in " +
         "additionalFiles, as revise's and extend's change plans say. " +
@@ -3132,7 +3140,8 @@ export const model = {
         "that holds another later request never published, and a request " +
         "given at another version or spec hash than the records hold: " +
         "extend always, revise when it only turns to that request; revise " +
-        "also refuses a version below the one on record. A " +
+        "also refuses a version below the one on record, and another spec " +
+        "at that version. A " +
         "request's folder and records are named from its id, 120 characters " +
         "at most as a name, where a character other than a lower-case " +
         "letter, digit, hyphen or underscore counts three for each byte. " +
@@ -3565,8 +3574,10 @@ export const model = {
         "next build's two rounds count from there. When the app is being changed for " +
         "a later request (extend), the result is that request's: its source, the " +
         "recipes that answer its phrases, and a record of its own, and its " +
-        "publishedVersion is kept on the requests record. Refuses a checkout that is " +
-        "not the request's being built, as round does.",
+        "publishedVersion is kept on the requests record. publishedVisibility is who " +
+        "can see the package once the build is done, not how it was pushed: one that " +
+        "differs from what the build's publication record holds as after is refused. " +
+        "Refuses a checkout that is not the request's being built, as round does.",
       arguments: ResultArgsSchema,
       execute: method(async (args: ResultArgs, context: MethodContext) => {
         context.logger.info("Recording the build result for {name}", {
@@ -3591,6 +3602,34 @@ export const model = {
         // later one extend recorded, with records of its own.
         const build = await buildOf(context, draft.data);
         const built = build.draft;
+        // published.visibility is who can see the package once the build is
+        // done. The publication step asked swamp that: what it was told is
+        // not contradicted here. A record where swamp gave no answer, or no
+        // record at all, decides nothing.
+        if (args.publishedVisibility) {
+          const publication = PublicationSchema.safeParse(
+            await context.readResource?.(
+              build.record(RESOURCE_PREFIX.publication),
+            ),
+          );
+          const seen = publication.success ? publication.data.after : null;
+          if (
+            (seen === "public" || seen === "private") &&
+            seen !== args.publishedVisibility
+          ) {
+            throw new Error(
+              `publishedVisibility is ${args.publishedVisibility}, but ` +
+                `${build.record(RESOURCE_PREFIX.publication)} says ` +
+                `${draft.data.modelType} is ${seen}, as swamp answered at ` +
+                `${publication.data!.checkedAt}. A build result's ` +
+                "published.visibility is who can see the package once the " +
+                "build is done, not how it was pushed: pass " +
+                `publishedVisibility=${seen}. If the package has changed ` +
+                "since, run @puddleworks/puddleworks-factory-publication " +
+                "again first. Nothing was recorded.",
+            );
+          }
+        }
         const repository = args.repository ?? draft.data.repository;
         if (!repository) {
           throw new Error(
@@ -3794,7 +3833,7 @@ export const model = {
         "it refuses as extend does, and leave=true, the user's yes, leaves that build and " +
         "records it. Refuses a checkout that holds another later request never published, " +
         "a turn to a request at another version or spec hash than the records hold, " +
-        "a version below the one on record, " +
+        "a version below the one on record and another spec at that version, " +
         "a first request whose folder is not named as its id is written and, once the app " +
         "has a later request, a request id too long to name a folder (120 characters as a " +
         "name) or that the records would not keep as it is given. It " +
@@ -3897,9 +3936,10 @@ export const model = {
         // Turning says this request is being built again, as the records
         // hold it: not at whatever version this checkout happens to hold.
         // And a revision is to a newer version than the records hold, which
-        // a checkout that holds an older one can't tell.
+        // a checkout that holds an older one can't tell: at the version on
+        // record only the spec on record is taken, and below it none.
         const held = later ? entry?.source : draft.data.source;
-        if (turning || (held?.version ?? 0) > to) {
+        if (turning || (held?.version ?? 0) >= to) {
           asRecorded(
             args.name,
             id,

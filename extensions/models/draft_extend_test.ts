@@ -951,6 +951,26 @@ Deno.test("extend: a later request's publication is its own record, run from its
     assertEquals(calls.at(-1)![1], dir);
     // The first request's publication is as it was.
     assertEquals(ctx.store.get(`publication-${NAME}`), first);
+    // The later request's build result is checked against its own record,
+    // not the first request's.
+    const result = (publishedVisibility: string) =>
+      model.methods.result.execute(
+        model.methods.result.arguments.parse({
+          name: NAME,
+          buildRef: "c5aaad329c9ceb4edc0504a98ff5d6e5528ac8fd",
+          publishedVersion: "2026.12.04.2",
+          publishedVisibility,
+        }),
+        ctx,
+      );
+    ctx.store.set(`publication-${NAME}`, { ...first, after: "public" });
+    const refused = await assertRejects(
+      () => result("public"),
+      Error,
+      "publishedVisibility is public",
+    );
+    assertStringIncludes(refused.message, `publication-${NAME}.${B_ID}`);
+    await result("private");
   });
 });
 

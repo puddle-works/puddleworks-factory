@@ -58,3 +58,33 @@ they have tried the published version. swamp now has
   needs the registry to answer 200. `@swamp/stagecraft` itself is unchanged.
 - Readiness now starts swamp to load the type for every app, not only apps with
   a recipe.
+
+## Amendment (2026-12-04): a later version of a public package
+
+Decision 4 holds for a new package and for one that is private. It can't hold
+for a package that is already public: swamp's publishing reference says the
+registry answers a private push of one with a conflict, and the client ends a
+push that asked for private and was not confirmed private in an error. A push
+never changes a package's visibility either, so nothing is gained by trying.
+This rests on the reference and the client's code: it was not seen on a real
+push.
+
+So a later version of a package that is already public (a revision, or another
+request's change, of a public app) is pushed with public intent:
+
+- The skill reads `swamp extension visibility <package> --json` before it asks
+  about visibility. On `public` it tells the person, before the review rounds,
+  that this version is public the moment it is pushed and that private is not on
+  offer, and the manifest and `ci.yml` say `visibility: public` from then on. It
+  has to be then: the review is bound to the content hash, and the manifest's
+  visibility is part of it.
+- The push is `make publish VISIBILITY=public`. `publication` then runs with the
+  public decision and the name of the person who approved publishing; it sets
+  nothing and checks the registry from outside.
+- The Stagecraft definition records what the registry said as
+  `package-visibility`. Only when that says public do its gates take a manifest
+  that says public and a release pushed public, by a new exit,
+  `released-public`, which goes to `record`. Without it every gate is as before.
+
+Nothing is public sooner than a person agreed to: the package already was, and
+the person is told before they approve the version.
