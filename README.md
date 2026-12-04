@@ -114,7 +114,9 @@ swamp model create @puddleworks/puddleworks-factory/draft puddleworks-factory --
 `typeScope` is the collective each app is published under: it starts the app's
 model type, manifest name and workflow name. It defaults to `@puddleworks`, and
 `swamp extension push` refuses a package named for a collective you are not a
-member of.
+member of. `assess` counts an extension as one of our own, to write a recipe in
+its repo or to extend it, when its collective is one of `@puddleworks`,
+`@mesgme` and the model's `typeScope`.
 
 ### From an outcome spec
 
@@ -349,16 +351,19 @@ publishing against it.
 
 Write the build result once the draft is pushed. Add `pullRequest` once the pull
 request is open, and `publishedVersion` with `publishedVisibility` once it is
-published. Then `buildRef` is the commit it was published from, not the branch,
-which can move or go once the pull request is merged. When the spec has a
-recipe, readiness has already sent each phrase through the recipe engine, in a
-throwaway swamp repo so your checkout stays as it is, and the result reports how
-each went. To do that it starts `swamp` as a subprocess, without a shell, and
-needs network access. It shows a phrase reaches the app, and that the method the
-recipe calls exists. It runs the app only if the manifest says `effects-read`,
-to block a recipe slower than 10 s; any other app isn't run, and the summary
-says its speed wasn't timed. If you have checked the answers too, pass your own,
-for example
+published. Every first push is private, so `publishedVisibility` is not how it
+was pushed: it is who can see the package once the publication step below has
+run, `public` after a public decision is carried out or for a package that was
+already public. Write the published result after that step. Then `buildRef` is
+the commit it was published from, not the branch, which can move or go once the
+pull request is merged. When the spec has a recipe, readiness has already sent
+each phrase through the recipe engine, in a throwaway swamp repo so your
+checkout stays as it is, and the result reports how each went. To do that it
+starts `swamp` as a subprocess, without a shell, and needs network access. It
+shows a phrase reaches the app, and that the method the recipe calls exists. It
+runs the app only if the manifest says `effects-read`, to block a recipe slower
+than 10 s; any other app isn't run, and the summary says its speed wasn't timed.
+If you have checked the answers too, pass your own, for example
 `--input 'examples:json=[{"phrase":"which notes need a request","passed":true}]'`:
 
 ```bash
@@ -397,8 +402,15 @@ swamp workflow run @puddleworks/puddleworks-factory-publication \
 It runs `swamp extension visibility <package> --set public --yes`, then asks
 `https://swamp-club.com/api/v1/extensions/<package>` with no login: 200 means
 public, 404 private. A package public without a public decision fails the run.
-Where a package is shared privately, sharing means adding someone to the
-collective, and a copy someone already pulled keeps working after they leave it.
+The registry has 30 seconds to answer. If it doesn't, or swamp doesn't finish,
+the run fails with a problem that says whether the package may already be
+public, and the record is still written; running it again is safe. swamp runs in
+the checkout of the build. When that is gone, as after its pull request is
+merged, the run refuses before anything is set: pass `targetDir`, any folder
+that exists, since swamp only asks the registry from there. The record's `after`
+is the visibility to give the build result. Where a package is shared privately,
+sharing means adding someone to the collective, and a copy someone already
+pulled keeps working after they leave it.
 
 Factory's Stagecraft definition (`docs/stagecraft/factory-build.yaml`, run by
 the Swamp team's `@swamp/stagecraft` extension) follows the same order. Its
@@ -495,12 +507,14 @@ with `leave=true`: the user's yes to leaving it, kept under `left` in
 when it would turn to another request than the one being built. Both refuse a
 checkout that holds another later request never published, and a request given
 at another version or spec hash than the records hold: `extend` always, `revise`
-when it only turns to that request. `round` and `result` refuse, and `readiness`
-blocks, a checkout that doesn't hold the outcome spec of the later request being
-built, at the version and hash recorded, and one that holds a later request
-never published that isn't the one being built. What they can't tell, such as a
-patch built in a checkout that also holds the request last built, is for the
-builder to check: the factory-build skill says how.
+when it only turns to that request. `revise` also refuses a version below the
+one on record, which a checkout that holds an older version can't tell. `round`
+and `result` refuse, and `readiness` blocks, a checkout that doesn't hold the
+outcome spec of the later request being built, at the version and hash recorded,
+and one that holds a later request never published that isn't the one being
+built. What they can't tell, such as a patch built in a checkout that also holds
+the request last built, is for the builder to check: the factory-build skill
+says how.
 
 A move into the first request's folder that stopped part way, with some of its
 files in the folder and some still in `spec/`, is finished the next time

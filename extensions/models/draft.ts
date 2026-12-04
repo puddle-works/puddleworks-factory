@@ -59,7 +59,12 @@ import {
   type SpecIo,
 } from "../lib/spec_source.ts";
 import { prefillAppSpec, slugFrom } from "../lib/prefill.ts";
-import { assess, CandidateSchema, MatchSchema } from "../lib/assess.ts";
+import {
+  assess,
+  CandidateSchema,
+  MatchSchema,
+  OUR_COLLECTIVES,
+} from "../lib/assess.ts";
 import { changePlan, extensionPlan, specChanges } from "../lib/revision.ts";
 import {
   firstDirOf,
@@ -1346,7 +1351,8 @@ const AssessArgsSchema = z.object({
    * One of our own extensions the request asks to change, e.g.
    * `@puddleworks/stock-count`, when the builder knows it is for an app that
    * is already built. With no exact fit the verdict is then
-   * extend-our-extension, not build-functionality.
+   * extend-our-extension, not build-functionality. Ours are those of
+   * `@puddleworks`, `@mesgme` and the model's own `typeScope`.
    */
   extend: optional(z.string().regex(/^@[\w.-]+\/[\w.-]+$/)),
 });
@@ -1459,6 +1465,13 @@ const PublicationArgsSchema = z.object({
    * decision: it changes the package's visibility, which can't be undone.
    */
   approvedBy: optional(z.string().trim().min(1)),
+  /**
+   * The folder to run swamp in. Defaults to the checkout of the build, which
+   * may be gone once its pull request is merged. swamp only asks the
+   * registry from there, so any folder that exists will do: nothing in it is
+   * read or changed.
+   */
+  targetDir: optional(z.string().min(1)),
 }).refine((a) => a.decision === "private" || a.approvedBy !== undefined, {
   path: ["approvedBy"],
   message:
@@ -1470,6 +1483,8 @@ type PublicationArgs = z.infer<typeof PublicationArgsSchema>;
 
 /** Where the registry says, to anyone not signed in, whether a package is there. */
 const REGISTRY_API = "https://swamp-club.com/api/v1/extensions/";
+/** How long the registry API has to answer. */
+const REGISTRY_SECONDS = 30;
 
 const PublicationSchema = z.object({
   name: z.string(),
@@ -2286,21 +2301,24 @@ function asRecorded(
   held: { version?: number; specHash?: string } | undefined,
   given: { version: number; specHash: string },
   checkout: { dir: string; version: number } | null,
+  /** Where the record of it is, for the message. */
+  where?: string,
 ): void {
   if (held?.version === undefined) return;
   const version = held.version !== given.version;
   if (!version && (held.specHash ?? given.specHash) === given.specHash) return;
   throw new Error(
     `${name} already has version ${held.version} of request ${id}'s spec, ` +
-      `on record${
+      `on record${where ? ` (${where})` : ""}${
         checkout
           ? `, though ${checkout.dir} in this checkout holds version ` +
             `${checkout.version}`
           : ""
       }; this is ${
         version ? `version ${given.version}` : "another spec at that version"
-      }. A request's spec changes only by a revision, to a newer version: ` +
-      `on the branch that holds version ${held.version} as recorded, run ` +
+      }. A request's spec changes only by a revision, to a newer version ` +
+      `than the one on record: on the branch that holds version ` +
+      `${held.version} as recorded, run ` +
       "@puddleworks/puddleworks-factory-revise with the version to build.",
   );
 }
@@ -2323,8 +2341,8 @@ async function leftOnTurning(
   const inHand = recorded?.building ?? null;
   const open = inHand === to ? null : await openBuild(context, draft, recorded);
   if (!open) return recorded?.left;
+  const of = inHand ?? first?.spec.request.id ?? recorded?.first ?? null;
   if (!leave) {
-    const of = inHand ?? first?.spec.request.id ?? recorded?.first ?? null;
     throw new Error(
       `${draft.name}'s build${of === null ? "" : ` for request ${of}`} ` +
         `is not finished: ${open.why}. ${method} makes ${
@@ -2349,6 +2367,27 @@ async function leftOnTurning(
     for: to,
     leftAt: new Date().toISOString(),
   }];
+}
+
+/** Say that a build was left, once the record that says so is written. */
+function logLeft(
+  context: MethodContext,
+  name: string,
+  before: RequestsRecord["left"],
+  after: RequestsRecord["left"],
+): void {
+  const entry = after?.at(-1);
+  if (!entry || (after?.length ?? 0) <= (before?.length ?? 0)) return;
+  context.logger.info(
+    "Left {name}'s build for {request}, on leave=true: {why}",
+    {
+      name,
+      request: entry.request === null
+        ? "the request it was built for"
+        : `request ${entry.request}`,
+      why: entry.why,
+    },
+  );
 }
 
 /**
@@ -3037,6 +3076,8 @@ export const model = {
     {
       toVersion: "2026.12.04.2",
       description:
+        "assess counts this model's typeScope among our collectives, with " +
+        "@puddleworks and @mesgme. " +
         "Every build ships an app definition, and the first push is always " +
         "private (ADR 0004). render writes <name>.app-definition.json, a " +
         "puddleworks.dev/app-definition/v1 of the spec's settings, and lists " +
@@ -3047,7 +3088,13 @@ export const model = {
         "writes a copy beside out. Adds the publication method, workflow and " +
         "resource (publication-<name>): after the private push it makes the " +
         "package public only with approvedBy, then asks the registry with no " +
-        "login. An app built before this release has no app definition: " +
+        "login, which has 30 seconds to answer; a step that gave no answer " +
+        "is a recorded problem that says whether the package may already be " +
+        "public. Its optional targetDir is the folder swamp runs in, the " +
+        "build's checkout when left out, and a folder that is gone is " +
+        "refused before anything is set. A build result's " +
+        "published.visibility is who can see the package after that step. " +
+        "An app built before this release has no app definition: " +
         "readiness blocks its next build until one is written and listed in " +
         "additionalFiles, as revise's and extend's change plans say. " +
         "A new request can change an app another request built. Adds the " +
@@ -3084,7 +3131,8 @@ export const model = {
         "in its optional left. extend and revise also refuse a checkout " +
         "that holds another later request never published, and a request " +
         "given at another version or spec hash than the records hold: " +
-        "extend always, revise when it only turns to that request. A " +
+        "extend always, revise when it only turns to that request; revise " +
+        "also refuses a version below the one on record. A " +
         "request's folder and records are named from its id, 120 characters " +
         "at most as a name, where a character other than a lower-case " +
         "letter, digit, hyphen or underscore counts three for each byte. " +
@@ -3097,7 +3145,7 @@ export const model = {
         "written; the requests record lists a request once. round carries " +
         "no review, and leaves no copy in the temp folder, when the " +
         "checkout can't be copied. render " +
-        "refuses an app name starting requests-. No data migration " +
+        "refuses an app name starting requests- or publication-. No data migration " +
         "required: records written before are read as before.",
       upgradeAttributes: (old: Record<string, unknown>) => old,
     },
@@ -3223,7 +3271,8 @@ export const model = {
         "whether one fits an agreed outcome spec exactly: a recipe (or, for a schedule, a " +
         "workflow) in our own extension's repo or in an external pack or app repo. When " +
         "none fits, the verdict is extend-our-extension if extend names one of our own " +
-        "extensions that the request changes, and build-functionality if not. Changes " +
+        "extensions that the request changes, and build-functionality if not. Our own " +
+        "are those of @puddleworks, @mesgme and this model's typeScope. Changes " +
         "nothing; records the assessment resource.",
       arguments: AssessArgsSchema,
       execute: method(async (args: AssessArgs, context: MethodContext) => {
@@ -3254,11 +3303,13 @@ export const model = {
           );
         }
         const name = args.name ?? slugFrom(outcome.request.title);
+        // The collective this model publishes under is ours too: the README
+        // has each user set it to their own.
         const assessment = assess(
           candidates,
           args.delivery,
           matches,
-          undefined,
+          [...new Set([...OUR_COLLECTIVES, context.globalArgs.typeScope])],
           args.extend,
         );
         const record = checkedResource("assessment", {
@@ -3743,6 +3794,7 @@ export const model = {
         "it refuses as extend does, and leave=true, the user's yes, leaves that build and " +
         "records it. Refuses a checkout that holds another later request never published, " +
         "a turn to a request at another version or spec hash than the records hold, " +
+        "a version below the one on record, " +
         "a first request whose folder is not named as its id is written and, once the app " +
         "has a later request, a request id too long to name a folder (120 characters as a " +
         "name) or that the records would not keep as it is given. It " +
@@ -3844,13 +3896,17 @@ export const model = {
         }
         // Turning says this request is being built again, as the records
         // hold it: not at whatever version this checkout happens to hold.
-        if (turning) {
+        // And a revision is to a newer version than the records hold, which
+        // a checkout that holds an older one can't tell.
+        const held = later ? entry?.source : draft.data.source;
+        if (turning || (held?.version ?? 0) > to) {
           asRecorded(
             args.name,
             id,
-            later ? entry?.source : draft.data.source,
+            held,
             { version: to, specHash: now.agreement.specHash },
             { dir, version: from },
+            later ? `recorded in ${entry?.targetDir}` : "the draft's record",
           );
         }
         // Turning to another request than the one in hand leaves that
@@ -3982,6 +4038,7 @@ export const model = {
             ),
           );
         }
+        logLeft(context, args.name, recorded?.left, left);
         context.logger.info(
           turning
             ? "{name} is being built for request {id} again, at version {to}"
@@ -4180,6 +4237,7 @@ export const model = {
           `${RESOURCE_PREFIX.requests}${args.name}`,
           record,
         );
+        logLeft(context, args.name, recorded?.left, left);
         context.logger.info(
           old
             ? "Recorded {name} as being changed for request {id}, whose files are in {dir}"
@@ -4721,9 +4779,14 @@ export const model = {
         "make the package public with swamp extension visibility --set public --yes; " +
         "for private, change nothing. Then check from outside: the registry API, " +
         "asked with no login, must answer 200 for public and 404 for private, so a " +
-        "package that is public without a public decision is flagged. Records the " +
+        "package that is public without a public decision is flagged. The registry " +
+        "has 30 seconds to answer. Records the " +
         "publication resource, one for each request the app is built or changed " +
-        "for, and fails on any problem.",
+        "for, and fails on any problem; one from a step that gave no answer says " +
+        "whether the package may already be public, and running this again is " +
+        "safe. swamp runs in targetDir, or in the build's checkout when that is " +
+        "left out: any folder that exists will do, and one that is gone is refused " +
+        "before anything is set.",
       arguments: PublicationArgsSchema,
       execute: method(async (args: PublicationArgs, context: MethodContext) => {
         context.logger.info("Checking the publication of {name}: {decision}", {
@@ -4744,16 +4807,57 @@ export const model = {
         // record of its own, in that build's checkout.
         const build = await buildOf(context, draft.data);
         const pkg = draft.data.modelType;
+        // swamp needs a folder to start in, and the build's checkout may be
+        // gone: say so before anything is asked or set.
+        const cwd = (args.targetDir ?? build.draft.targetDir).replace(
+          /\/+$/,
+          "",
+        );
+        const there = await Deno.stat(cwd).then(
+          (s) => s.isDirectory,
+          () => false,
+        );
+        if (!there) {
+          throw new Error(
+            (args.targetDir !== undefined
+              ? `targetDir ${cwd} is not a folder that exists. `
+              : `${cwd}, the checkout ${args.name} was last built in${
+                build.later ? ` for request ${build.later.id}` : ""
+              }, is not there any more, and swamp needs a folder to run ` +
+                "in. ") +
+              "Nothing was changed or recorded. Run this again with " +
+              "targetDir, any folder that exists: swamp only asks the " +
+              "registry from there, and reads and changes nothing in it.",
+          );
+        }
         const problems: string[] = [];
         const swamp = context.runSwamp ?? realSwamp;
         const set = args.decision === "public"
           ? ["--set", "public", "--yes"]
           : [];
+        // What a step that gave no answer may have left, and what to do.
+        const again = (set.length
+          ? `${pkg} may already be public, since swamp was asked to make it ` +
+            "so first. "
+          : "Nothing was set. ") +
+          "Running publication again is safe: it sets nothing that is " +
+          "already set, and asks again.";
         const cmd = ["extension", "visibility", pkg, ...set, "--json"];
-        const out = await swamp(cmd, build.draft.targetDir);
+        // A swamp that gives no answer in its time limit throws: the record
+        // is still written, with what the registry says.
+        const out = await swamp(cmd, cwd).catch((e: unknown) => {
+          problems.push(
+            `swamp ${cmd.join(" ")} did not finish: ${
+              safeText(e instanceof Error ? e.message : String(e))
+            }. ${again}`,
+          );
+          return null;
+        });
         let before: string | null = null;
         let after: string | null = null;
-        if (out.code !== 0) {
+        if (out === null) {
+          // Said above.
+        } else if (out.code !== 0) {
           problems.push(failure(cmd, out));
         } else {
           try {
@@ -4777,14 +4881,18 @@ export const model = {
           // No login: what anyone outside the collective sees.
           const res = await io.fetch(`${REGISTRY_API}${pkg}`, {
             redirect: "manual",
+            signal: AbortSignal.timeout(REGISTRY_SECONDS * 1000),
           });
           await res.body?.cancel();
           registryStatus = res.status;
         } catch (e) {
           problems.push(
-            `The registry API could not be asked about ${pkg}: ${
-              (e as Error).message
-            }`,
+            ((e as Error).name === "TimeoutError"
+              ? `The registry API did not answer about ${pkg} within ` +
+                `${REGISTRY_SECONDS} seconds.`
+              : `The registry API could not be asked about ${pkg}: ${
+                safeText((e as Error).message)
+              }.`) + ` ${again}`,
           );
         }
         if (registryStatus !== null && registryStatus !== expected) {

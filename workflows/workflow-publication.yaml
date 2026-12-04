@@ -28,6 +28,14 @@ inputs:
         The name of the person who said yes to making it public, asked just
         before this run. Required for public; ignored for private.
       default: ""
+    targetDir:
+      type: string
+      description: >-
+        The folder to run swamp in. Leave blank for the checkout of the build.
+        When that is gone, as after its pull request is merged, pass any
+        folder that exists: swamp only asks the registry from there, and
+        reads and changes nothing in it.
+      default: ""
   required:
     - name
     - decision
@@ -53,3 +61,4 @@ jobs:
             name: ${{ inputs.name }}
             decision: ${{ inputs.decision }}
             approvedBy: ${{ inputs.approvedBy }}
+            targetDir: ${{ inputs.targetDir }}

@@ -39,7 +39,7 @@ Do the steps in this order. The stages are those of
 | 9    | Decide visibility       | Recommend public or private                                                   | Always: public or private              |
 | 10   | Independent review      | A fresh agent reviews it, two rounds at most; readiness checks nothing is left | A third round                         |
 | 11   | PR and publication      | Open the PR to the app repo                                                   |                                        |
-| 12   | PR and publication      | Publish, and write the build result with what was published                   | Confirm the summary; the version changed |
+| 12   | PR and publication      | Publish private, carry out the decision, and write the build result with who can see it | Confirm the summary; the version changed |
 | 13   | Record                  | Record the build result in the tool the spec came from, and report            |                                        |
 
 Three other paths replace part of this run: **Reusing an existing extension**
@@ -310,7 +310,8 @@ examples, a phrase with no line in it stops the run. When the request is to
 change one of our own extensions that is already built, add
 `--input extend=$COLLECTIVE/NAME`, with `NAME` that app's name: if nothing
 existing fits exactly, the verdict is then `extend-our-extension` rather than
-`build-functionality`. An extension outside our collectives is refused. Show the user the verdict,
+`build-functionality`. An extension outside our collectives (`@puddleworks`,
+`@mesgme` and `$COLLECTIVE`) is refused. Show the user the verdict,
 its reason, the recipe each phrase matched and each candidate with the checks it
 failed, and ask with `AskUserQuestion` whether to act on it; choosing someone
 else's extension over a new build is their call.
@@ -1111,18 +1112,13 @@ is merged. Then ask with `AskUserQuestion`; on yes, run this from the swamp repo
 1. `VERSION` is the version in the summary:
 
 ```bash
-(cd W && make publish VISIBILITY=private) &&
-swamp workflow run @puddleworks/puddleworks-factory-result --input name=NAME \
-  --input buildRef=$(git -C W rev-parse HEAD) --input pullRequest=PR_URL \
-  --input publishedVersion=VERSION --input publishedVisibility=private \
-  --input out=SP/NAME.build-result.json --json | jq -r .status
+(cd W && make publish VISIBILITY=private)
 ```
 
-Expect `published $COLLECTIVE/NAME@VERSION (HASH)`, then `succeeded`. The
-build result is part of the publish command so it is never forgotten, and its
-`buildRef` is the commit that was reviewed and published, not `draft/NAME`,
-which can move or go once the PR is merged. It names the app definition
-(`appDefinition`), and `SP/NAME.app-definition.json` is written beside it.
+Expect `published $COLLECTIVE/NAME@VERSION (HASH)`. The push is private
+whatever was decided, and it leaves a package that is already public as it is.
+Do the next two parts straight away, in this order: the build result comes
+last, so that it says who can see the package.
 
 **Then carry out the decision.** For `D` = `private`, just check it:
 
@@ -1144,15 +1140,45 @@ swamp workflow run @puddleworks/puddleworks-factory-publication --input name=NAM
 Expect `succeeded`. The workflow runs
 `swamp extension visibility $COLLECTIVE/NAME --set public --yes`, then asks
 `https://swamp-club.com/api/v1/extensions/$COLLECTIVE/NAME` with no login,
-expecting 200 for public and 404 for private. On `failed`, read its record
+expecting 200 for public and 404 for private; the registry has 30 seconds to
+answer. On `failed`, read its record
 (`swamp data query 'behavior("puddleworks-factory") && name == "publication-NAME"'
 --select content --json`) and tell the user each problem. A package that is
-public without a public decision is one of them: stop, and tell them.
+public without a public decision is one of them: stop, and tell them. A
+problem that says the registry did not answer or could not be asked, or that
+swamp did not finish, also says whether the package may already be public: run
+the workflow again, which is safe. `is not there any more` means `W` is gone,
+and nothing was set: run it again with `--input targetDir=DIR`, any folder that
+exists, since swamp only asks the registry from there.
+
+**Then write the build result**, with the visibility the package now has,
+which the publication record holds as `after`:
+
+```bash
+V=$(swamp data query 'behavior("puddleworks-factory") && name == "publication-NAME"' \
+  --select content --json | jq -r '.results[0].after')
+swamp workflow run @puddleworks/puddleworks-factory-result --input name=NAME \
+  --input buildRef=$(git -C W rev-parse HEAD) --input pullRequest=PR_URL \
+  --input publishedVersion=VERSION --input publishedVisibility=$V \
+  --input out=SP/NAME.build-result.json --json | jq -r .status
+```
+
+Expect `succeeded`. Write it whether the publication workflow succeeded or
+failed: the version is in the registry either way, and the result's
+`published.visibility` is who can see the package now, not how it was pushed.
+So it is `public` after a public publication, and for a package that was
+already public (a revision, or another request, of a public app): never record
+`private` for a package that is public. If `V` is `null`, swamp gave no answer
+about the package, and the result refuses it: run the publication workflow
+again first. The result's `buildRef` is the commit that was reviewed and
+published, not `draft/NAME`, which can move or go once the PR is merged. It
+names the app definition (`appDefinition`), and `SP/NAME.app-definition.json`
+is written beside it.
 
 When readiness listed criteria under `After publishing:`, the result refuses
 until they have run, naming them: the package is published, and nothing is
 recorded yet. `jq -r .status` shows only `failed`; to see the names, run the
-`swamp workflow run` command again ending
+result's `swamp workflow run` command again ending
 `| jq -r '.status + " " + ([.jobs[].steps[] | select(.status=="failed") | .error] | join(" | "))'`.
 Run each check on the published version as its `check` says. Then have a fresh
 agent that didn't build it (with `REVIEWERS` at `herdr`, a fresh Herdr
@@ -1161,7 +1187,7 @@ entry with `"passed": true` or `false`, a `check` saying what was run and seen,
 a `by` and `"version"` the version published, keeping `"after": "publish"`;
 tell it to write a path under your home with ~, as in step 10. Write its
 entries into `W/RQ/acceptance.json` exactly as given, and don't commit them
-yet. On all passed, run only the `swamp workflow run` command again, with
+yet. On all passed, run only the result's two commands again, with
 `buildRef` the published commit: the result checks every criterion readiness
 listed for that version, so an entry that is gone, says `false`, lacks `check`
 or `by`, or names another version still refuses. Once it is written, commit
@@ -1178,8 +1204,8 @@ step 10 refuses a third without the user's yes. A version that is already
 published needs a new `version:` in the manifest; if nothing else that ships
 changed, step 10 carries the review over instead of starting a round. If the publish
 worked but the result did not (`Pass publishedVersion and publishedVisibility
-together` means one was left out), run only the `swamp workflow run` command
-again, before committing anything in `W`.
+together` means one was left out), run only the result's two commands again,
+before committing anything in `W`.
 
 ## Step 13: Report
 
@@ -1358,6 +1384,13 @@ decided. Don't touch the GitHub repo's visibility here. Never pass
 what `record` checks against the approval, and `visibility` must be `private`.
 For `D` = `private`, take `released`. For `D` = `public`, take `make-public`.
 
+**Record.** Write step 12's build result with `publishedVisibility`
+`publish-request`'s `visibility`, which the `recorded` gate checks; after a
+public publication that is the record's `after`. For `D` = `private` there was
+no `publication` stage, so run step 12's private check first: if it fails
+because the package is public, stop and tell the user (`rework`, manual),
+rather than record `private` for a package that is public.
+
 **Publication.** Only for a public decision. Making it public can't be undone,
 so ask the user again with `AskUserQuestion`, naming the package. Only on yes,
 record their name as `public-go-ahead` (`{"by": "PERSON"}`) and `approve`
@@ -1501,7 +1534,10 @@ write them:
   `swamp extension visibility $COLLECTIVE/NAME --json | jq -r .after`. On
   `public`, tell the user that this version will be public too and that
   Private is no longer on offer for this package, and ask whether to go on;
-  step 12's check with `decision=private` fails for such a package.
+  step 12's check with `decision=private` fails for such a package. `D` is
+  then `public`: step 12 runs the publication workflow with `decision=public`
+  and the name of the person who said to go on, which changes nothing, and
+  the build result records `public`.
 
 ### Proposing a revision from the build side
 

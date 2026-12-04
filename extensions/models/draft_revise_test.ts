@@ -959,3 +959,100 @@ Deno.test("revise: refuses to turn to a request at a version or hash the records
     assertEquals(requestsRecord(ctx), again);
   });
 });
+
+// A request's spec only moves to a newer version. A stale checkout, one
+// that holds an older version than the records, would otherwise take the
+// record back to a version in between.
+Deno.test("revise: refuses a version below the one on record, for a later request and the first", async () => {
+  await withApp(async (dir, ctx) => {
+    await extend(ctx, await requestB(1));
+    await run(ctx, { outcomeSpec: await requestB(3) });
+    assertEquals(requestsRecord(ctx).requests[0].source.version, 3);
+    // This checkout holds B at version 1 only, as a stale one does.
+    const b = `${dir}/spec/requests/${B_ID}`;
+    await Deno.remove(`${b}/outcome-spec.v3.json`);
+    await Deno.remove(`${b}/change-plan.v3.md`);
+    const record = structuredClone(requestsRecord(ctx));
+    const refused = await assertRejects(
+      async () => run(ctx, { outcomeSpec: await requestB(2) }),
+      Error,
+      `already has version 3 of request ${B_ID}'s spec, on record`,
+    );
+    assertStringIncludes(refused.message, `recorded in ${dir}`);
+    assertStringIncludes(refused.message, "holds version 1");
+    assertStringIncludes(refused.message, "this is version 2");
+    assertEquals(requestsRecord(ctx), record);
+    assertEquals(
+      [...Deno.readDirSync(b)].map((e) => e.name).sort(),
+      ["change-plan.v1.md", "outcome-spec.v1.json"],
+    );
+  });
+  // The request the app was built for: the draft holds its version.
+  await withApp(async (dir, ctx) => {
+    const at = async (version: number) => {
+      const next = structuredClone(V2);
+      next.specification.version = version;
+      next.agreement.specHash = await outcomeSpecHash(next);
+      return JSON.stringify(next);
+    };
+    await run(ctx, { outcomeSpec: await at(3) });
+    await Deno.remove(`${dir}/${A_DIR}/outcome-spec.v3.json`);
+    await Deno.remove(`${dir}/${A_DIR}/change-plan.v3.md`);
+    const draft = structuredClone(ctx.store.get(NAME));
+    const refused = await assertRejects(
+      async () => run(ctx, { outcomeSpec: await at(2) }),
+      Error,
+      `already has version 3 of request ${OUTCOME.request.id}'s spec, on record`,
+    );
+    assertStringIncludes(refused.message, "the draft's record");
+    assertStringIncludes(refused.message, "holds version 1");
+    assertStringIncludes(refused.message, "this is version 2");
+    assertEquals(ctx.store.get(NAME), draft);
+    assertEquals(
+      [...Deno.readDirSync(`${dir}/${A_DIR}`)].map((e) => e.name).sort(),
+      ["outcome-spec.v1.json"],
+    );
+    // The version on record, and a newer one, are still taken.
+    await run(ctx, { outcomeSpec: await at(4) });
+    assertEquals(
+      (ctx.store.get(NAME) as { source: { version: number } }).source.version,
+      4,
+    );
+  });
+});
+
+Deno.test("leave=true: the build that is left is logged, by extend and by revise", async () => {
+  await withApp(async (_dir, ctx) => {
+    const logged: string[] = [];
+    (ctx.logger as { info: unknown }).info = (
+      msg: string,
+      props: Record<string, unknown> = {},
+    ) => logged.push(msg.replace(/\{(\w+)\}/g, (_, k) => String(props[k])));
+    const left = () => logged.filter((l) => l.startsWith("Left "));
+    // The first build is open: nothing says it was published.
+    await model.methods.extend.execute(
+      model.methods.extend.arguments.parse({
+        name: NAME,
+        outcomeSpec: await requestB(1),
+        leave: true,
+      }),
+      ctx,
+    );
+    const why = requestsRecord(ctx).left![0].why;
+    assertEquals(left(), [
+      `Left ${NAME}'s build for the request it was built for, on leave=true: ${why}`,
+    ]);
+    // A turn that is refused leaves nothing, and logs nothing: B is open
+    // and held here, so the checkout can't be turned to the first request.
+    await assertRejects(
+      () => run(ctx, { outcomeSpec: v2(), leave: true }),
+      Error,
+      "This checkout holds request",
+    );
+    assertEquals(left().length, 1);
+    // Nor does one that leaves nothing.
+    await publish(ctx);
+    await run(ctx, { outcomeSpec: v2() });
+    assertEquals(left().length, 1);
+  });
+});

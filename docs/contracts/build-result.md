@@ -91,7 +91,11 @@ is by design: there is no agreed request to record it against.
 | `builtAt`       | yes      | ISO 8601 timestamp of when the result was written                                                                                               |
 
 A private publish is still published: `published` says the version is in the
-registry, and `visibility` says who can see it.
+registry, and `visibility` says who can see it. Factory pushes every version
+private first and carries out a public decision afterwards, so `visibility` is
+not how the version was pushed: it is who can see the package once the
+publication step has run. The published result is written after that step, and
+is `public` for a package that was already public.
 
 Each entry in `examples`:
 

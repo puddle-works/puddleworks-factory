@@ -7,17 +7,21 @@
  *
  * @module
  */
-import { assertEquals, assertRejects } from "jsr:@std/assert@1.0.19";
+import {
+  assertEquals,
+  assertRejects,
+  assertStringIncludes,
+} from "jsr:@std/assert@1.0.19";
 import { model } from "./draft.ts";
 
 const OUTCOME = await Deno.readTextFile(
   new URL("../../docs/contracts/outcome-spec.v1.example.json", import.meta.url),
 );
 
-function makeContext() {
+function makeContext(typeScope = "@puddleworks") {
   const writes: Array<{ specName: string; name: string; data: unknown }> = [];
   return {
-    globalArgs: { typeScope: "@puddleworks" },
+    globalArgs: { typeScope },
     logger: { debug: () => {}, info: () => {}, warning: () => {} },
     writeResource(specName: string, name: string, data: unknown) {
       writes.push({ specName, name, data });
@@ -177,5 +181,70 @@ Deno.test("assess: refuses to extend an extension that isn't ours, and records n
       "not in one of our collectives",
     );
     assertEquals(ctx.writes, []);
+  });
+});
+
+// The README has a user set the model's typeScope to their own collective,
+// and the skill passes extend=$COLLECTIVE/NAME: that collective is ours too.
+Deno.test("assess: the model's own collective is ours, for extend and for a candidate", async () => {
+  await withCandidates("[]", async (file, matches) => {
+    const ctx = makeContext("@acme");
+    await run(ctx, { candidates: file, matches, extend: "@acme/stock-count" });
+    const data = ctx.writes[0].data as Record<string, unknown>;
+    assertEquals(data.verdict, "extend-our-extension");
+    assertEquals(data.chosen, {
+      extension: "@acme/stock-count",
+      type: null,
+      method: null,
+    });
+    // The collectives the package ships with still are.
+    const ours = makeContext("@acme");
+    await run(ours, {
+      candidates: file,
+      matches,
+      extend: "@puddleworks/stock-count",
+    });
+    assertEquals(
+      (ours.writes[0].data as Record<string, unknown>).verdict,
+      "extend-our-extension",
+    );
+    // Another one is refused, by a message that names each one counted.
+    const other = makeContext("@acme");
+    const refused = await assertRejects(
+      () =>
+        run(other, { candidates: file, matches, extend: "@webframp/github" }),
+      Error,
+      "not in one of our collectives",
+    );
+    assertStringIncludes(refused.message, "(@puddleworks, @mesgme, @acme)");
+    assertEquals(other.writes, []);
+  });
+  // A candidate that fits, in the model's collective, is our own extension.
+  const fits = JSON.stringify([{
+    extension: "@acme/stock",
+    type: "@acme/stock",
+    method: "low",
+    checks: {
+      wholeJob: true,
+      readOnly: true,
+      inputs: true,
+      settings: true,
+      output: true,
+    },
+  }]);
+  await withCandidates(fits, async (file, matches) => {
+    const ctx = makeContext("@acme");
+    await run(ctx, { candidates: file, matches });
+    assertEquals(
+      (ctx.writes[0].data as Record<string, unknown>).verdict,
+      "recipe-in-our-extension",
+    );
+    // To a model of another collective it is someone else's.
+    const theirs = makeContext();
+    await run(theirs, { candidates: file, matches });
+    assertEquals(
+      (theirs.writes[0].data as Record<string, unknown>).verdict,
+      "recipe-in-pack",
+    );
   });
 });

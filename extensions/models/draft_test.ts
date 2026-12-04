@@ -740,6 +740,8 @@ const RESERVED = [
   "plan-review-",
   "assessment-",
   "review-rounds-",
+  "requests-",
+  "publication-",
 ];
 
 Deno.test("render: refuses an app name that starts with a reserved prefix", () => {

@@ -974,3 +974,84 @@ Deno.test("package: Driving Stagecraft covers the extend route, and counts the d
       `${definition.scenarios.length} saved scenario(s) passed`,
   );
 });
+
+// Every first push is private, so how it was pushed says nothing. The build
+// result's published.visibility is who can see the package once the build is
+// done, which Capture reads: written after the publication step, by both
+// engines.
+Deno.test("package: the build result is written after publication, with the visibility the package then has", async () => {
+  const skill = await Deno.readTextFile(
+    new URL(".claude/skills/factory-build/SKILL.md", ROOT),
+  );
+  // No step records private for a package whatever it then is.
+  assertEquals(skill.includes("publishedVisibility=private"), false);
+  const publish = skill.slice(
+    skill.indexOf("## Step 12"),
+    skill.indexOf("## Step 13"),
+  );
+  const order = [
+    "make publish VISIBILITY=private",
+    "puddleworks-factory-publication --input name=NAME",
+    "jq -r '.results[0].after'",
+    "puddleworks-factory-result --input name=NAME",
+    "--input publishedVisibility=$V",
+  ].map((text) => publish.indexOf(text));
+  assertEquals(order.includes(-1), false, String(order));
+  assertEquals(order, [...order].sort((a, b) => a - b));
+  const flat = publish.replace(/\s+/g, " ");
+  for (
+    const want of [
+      "who can see the package now, not how it was pushed",
+      "never record `private` for a package that is public",
+      // What a failed publication leaves, and the folder it runs in.
+      "run the workflow again, which is safe",
+      "--input targetDir=",
+    ]
+  ) assertStringIncludes(flat, want);
+  // The table of steps, the Stagecraft record stage and a revision agree.
+  assertStringIncludes(
+    (await section("The run at a glance")).replace(/\s+/g, " "),
+    "carry out the decision, and write the build result with who can see it",
+  );
+  const stagecraft = (await section("Driving Stagecraft")).replace(/\s+/g, " ");
+  assertStringIncludes(stagecraft, "**Record.**");
+  assertStringIncludes(
+    stagecraft,
+    "rather than record `private` for a package that is public",
+  );
+  assertStringIncludes(
+    (await section("Revising an app that is already built")).replace(
+      /\s+/g,
+      " ",
+    ),
+    "the build result records `public`",
+  );
+  for (
+    const [doc, want] of [
+      ["README.md", "who can see the package once the publication step"],
+      [
+        "docs/contracts/build-result.md",
+        "who can see the package once the publication step",
+      ],
+    ]
+  ) {
+    assertStringIncludes(
+      (await Deno.readTextFile(new URL(doc, ROOT))).replace(/\s+/g, " "),
+      want,
+      doc,
+    );
+  }
+});
+
+Deno.test("package: the docs say which collectives are ours, and what publication and revise refuse", async () => {
+  const skill = (await Deno.readTextFile(
+    new URL(".claude/skills/factory-build/SKILL.md", ROOT),
+  )).replace(/\s+/g, " ");
+  const readme = (await Deno.readTextFile(new URL("README.md", ROOT)))
+    .replace(/\s+/g, " ");
+  assertStringIncludes(skill, "`@puddleworks`, `@mesgme` and `$COLLECTIVE`");
+  assertStringIncludes(readme, "`@puddleworks`, `@mesgme` and the model's");
+  assertStringIncludes(readme, "a version below the one on record");
+  assertStringIncludes(readme, "`targetDir`, any folder that exists");
+  assertStringIncludes(readme, "30 seconds");
+});
