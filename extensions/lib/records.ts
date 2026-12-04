@@ -261,6 +261,13 @@ export const LaterRequestSchema = z.object({
   targetDir: z.string(),
   /** When it was recorded: a readiness check from before is of another version. */
   recordedAt: z.iso.datetime(),
+  /**
+   * The app version `result` recorded as published for the request at this
+   * version of its spec. Absent until then: extend and revise record a new
+   * version of the request without it. A checkout that holds a request never
+   * published is that request's work, whatever is being built.
+   */
+  published: z.string().optional(),
 });
 
 /** The requests that changed an app after it was built, and the one being built. */

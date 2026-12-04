@@ -288,6 +288,16 @@ jq -e --arg r "$request" '.requests | length == 1 and .[0].id == $r' "$app/spec/
 [ "$(code)" = "$was" ] || fail "extend changed files outside spec/"
 if extend; then fail "extend ran twice for the same request"; fi
 grep -q "already being changed for request $request" "$work/extend.out" || { cat "$work/extend.out" >&2; fail "extend's refusal"; }
+# The request being built is a pointer on the model, so a round checks the
+# checkout is that request's before it files anything under it.
+mv "$app/spec/requests/$request" "$work/request-away"
+if swamp behavior run puddleworks-factory round --input name=obsidian-puddle-scanner \
+  --input "targetDir=$app" --json > "$work/round.out" 2>&1; then
+  fail "a round started in a checkout without the request being built"
+fi
+grep -q "spec/requests/$request has no outcome spec of it" "$work/round.out" ||
+  { cat "$work/round.out" >&2; fail "the round's refusal"; }
+mv "$work/request-away" "$app/spec/requests/$request"
 record evidence extended "{\"name\":\"obsidian-puddle-scanner\",\"request\":\"$request\",\"specDir\":\"spec/requests/$request\"}" || fail extended
 w advance transition=existing-extend || fail existing-extend
 stage plan

@@ -62,8 +62,9 @@ import { prefillAppSpec, slugFrom } from "../lib/prefill.ts";
 import { assess, CandidateSchema, MatchSchema } from "../lib/assess.ts";
 import { changePlan, extensionPlan, specChanges } from "../lib/revision.ts";
 import {
+  firstDirOf,
   FLAT_DIR,
-  FLAT_FILE,
+  flatFiles,
   recordName,
   requestDir,
   REQUESTS_DIR,
@@ -1987,6 +1988,127 @@ function specDirFor(
 }
 
 /**
+ * Why a checkout is not the one to build the request in hand in, or null when
+ * nothing says so. Which request is being built is a pointer on the model,
+ * and round, readiness and result take only the app's name, so each asks this
+ * before it files anything under that request.
+ *
+ * A later request's checkout holds its outcome spec, at the version and hash
+ * recorded: extend and revise always write it. And a checkout that holds
+ * another later request never published is that request's work, since a
+ * request's files reach other branches only once it is published and merged.
+ */
+function checkoutProblem(
+  name: string,
+  files: RepoFile[],
+  build: { later: LaterRequest | null; recorded: RequestsRecord | null },
+): string | null {
+  const turn = `If this checkout is for another request of ${name}, run ` +
+    "@puddleworks/puddleworks-factory-revise with that request's outcome " +
+    "spec first, which makes it the one being built.";
+  const later = build.later;
+  if (later) {
+    const dir = requestDir(later.id);
+    const held = latestAgreed(files, dir);
+    const what = `${name} is being changed for request ${later.id}, at ` +
+      `version ${later.source.version} of its spec, and what is found here ` +
+      "would be filed under that request";
+    if (!held || held.spec.request.id !== later.id) {
+      return `${what}, but ${dir} has no outcome spec of it in this ` +
+        "checkout, so this is not that request's work. Check out the " +
+        `branch it is being changed on. ${turn}`;
+    }
+    if (held.spec.specification.version !== later.source.version) {
+      return `${what}, but ${dir} holds version ` +
+        `${held.spec.specification.version} of its outcome spec in this ` +
+        "checkout. Check out the branch with the version recorded; a newer " +
+        "agreed version is taken up with " +
+        `@puddleworks/puddleworks-factory-revise. ${turn}`;
+    }
+    if (held.spec.agreement.specHash !== later.source.specHash) {
+      return `${what}, but ${held.path} is not the one recorded for that ` +
+        "version: its specHash differs. Put back the agreed outcome spec, " +
+        "or take up the changed one with " +
+        `@puddleworks/puddleworks-factory-revise. ${turn}`;
+    }
+  }
+  for (const other of build.recorded?.requests ?? []) {
+    if (other.id === later?.id || other.published !== undefined) continue;
+    const dir = requestDir(other.id);
+    const held = latestAgreed(files, dir);
+    if (
+      held?.spec.request.id !== other.id ||
+      held.spec.specification.version !== other.source.version ||
+      held.spec.agreement.specHash !== other.source.specHash
+    ) continue;
+    return `This checkout holds request ${other.id} (${dir}), which ${name} ` +
+      "was being changed for and which has not been published, but the " +
+      `request being built is ${
+        later ? later.id : "the one the app was built for"
+      }: what is found here would be filed under the wrong request. To ` +
+      `build request ${other.id} here, run ` +
+      "@puddleworks/puddleworks-factory-revise with its outcome spec, which " +
+      "makes it the one being built again. Otherwise use a checkout " +
+      "without that request's work.";
+  }
+  return null;
+}
+
+/**
+ * The request an app was built for, as extend and revise find it: its folder,
+ * its newest agreed outcome spec, and the moves that put every file of it
+ * still in spec/ into that folder. `files` is the checkout's spec files as
+ * they will be once moved.
+ *
+ * An app built before requests had folders has all of them in spec/. A move
+ * that stopped part way has left some there, beside the folder; they are the
+ * first request's too, and an outcome spec among them may be its newest.
+ */
+function firstRequest(
+  name: string,
+  files: RepoFile[],
+  recorded: RequestsRecord | null,
+): {
+  first: { path: string; spec: OutcomeSpec } | null;
+  moves: Array<[string, string]>;
+  files: RepoFile[];
+} {
+  const found = firstDirOf(files, recorded ? recorded.first : undefined);
+  if ("problem" in found) throw new Error(found.problem);
+  const left = flatFiles(files);
+  const id = latestAgreed(files, found.dir)?.spec.request.id ??
+    (found.dir === FLAT_DIR ? null : recorded?.first ?? null);
+  if (id === null || !left.length) {
+    return { first: latestAgreed(files, found.dir), moves: [], files };
+  }
+  const dir = requestDir(id);
+  for (const path of left) {
+    let other: unknown;
+    try {
+      other = JSON.parse(files.find((f) => f.path === path)!.text);
+    } catch {
+      continue;
+    }
+    const parsed = path.endsWith(".json") ? parseOutcomeSpec(other) : null;
+    if (parsed?.ok && parsed.spec.request.id !== id) {
+      throw new Error(
+        `${path} is for request ${parsed.spec.request.id}, not request ` +
+          `${id}, which ${name} was built for, so it can't be moved into ` +
+          `${dir} with that request's files. Move it to its own request's ` +
+          `folder under ${REQUESTS_DIR}/, or remove it, then run this again.`,
+      );
+    }
+  }
+  const moves = left.map((path): [string, string] => [
+    path,
+    `${dir}/${path.slice(FLAT_DIR.length + 1)}`,
+  ]);
+  const to = new Map(moves);
+  const moved = files.map((f) => ({ ...f, path: to.get(f.path) ?? f.path }));
+  return { first: latestAgreed(moved, dir), moves, files: moved };
+}
+
+/**
  * An app spec's `requests` with one request's entry brought up to its
  * source: in its place when it is listed, at the end when it is not.
  */
@@ -2042,20 +2164,6 @@ async function appSpecObject(
     );
   }
   return { path, value };
-}
-
-/**
- * Where the files of an old-layout app's first request go: each file of
- * spec/ that belongs to a request, to the same name in that request's folder.
- */
-function flatMoves(files: RepoFile[], id: string): Array<[string, string]> {
-  const dir = requestDir(id);
-  return files.flatMap((f): Array<[string, string]> => {
-    const name = f.path.startsWith(`${FLAT_DIR}/`)
-      ? f.path.slice(FLAT_DIR.length + 1)
-      : "";
-    return FLAT_FILE.test(name) ? [[f.path, `${dir}/${name}`]] : [];
-  });
 }
 
 /**
@@ -2924,7 +3032,9 @@ export const model = {
         "it also records that version on the app's review rounds, if it has any: the " +
         "next build's two rounds count from there. When the app is being changed for " +
         "a later request (extend), the result is that request's: its source, the " +
-        "recipes that answer its phrases, and a record of its own.",
+        "recipes that answer its phrases, and a record of its own, and its " +
+        "publishedVersion is kept on the requests record. Refuses a checkout that is " +
+        "not the request's being built, as round does.",
       arguments: ResultArgsSchema,
       execute: method(async (args: ResultArgs, context: MethodContext) => {
         context.logger.info("Recording the build result for {name}", {
@@ -2976,12 +3086,22 @@ export const model = {
         const checkout = checkedNow
           ? readiness.data!.targetDir
           : built.targetDir;
+        // A result is filed under the request being built, so the checkout
+        // it is of must be that request's.
+        const specs = build.recorded ? await specFiles(checkout) : [];
+        const wrong = checkoutProblem(args.name, specs, build);
+        if (wrong) throw new Error(wrong);
         // A published version is recorded only once each check that could
         // only run on it has passed: each one readiness listed, and each one
         // the map still marks for after publishing.
         if (args.publishedVersion) {
           const mapPath = `${checkout}/${
-            acceptancePath(specDirFor(await specFiles(checkout), build))
+            acceptancePath(
+              specDirFor(
+                build.recorded ? specs : await specFiles(checkout),
+                build,
+              ),
+            )
           }`;
           const map = await Deno.readTextFile(mapPath).catch(() => null);
           // What readiness listed for this version, from before a render too.
@@ -3095,6 +3215,23 @@ export const model = {
             ),
           );
         }
+        // A later request is published at this version of its spec: a
+        // checkout that holds it may from now on be another request's.
+        if (args.publishedVersion && build.later && build.recorded) {
+          handles.push(
+            await context.writeResource(
+              "requests",
+              `${RESOURCE_PREFIX.requests}${args.name}`,
+              checkedResource("requests", {
+                ...build.recorded,
+                requests: withRequest(build.recorded.requests, {
+                  ...build.later,
+                  published: args.publishedVersion,
+                }),
+              }),
+            ),
+          );
+        }
         return { dataHandles: handles };
       }),
     },
@@ -3143,9 +3280,11 @@ export const model = {
         const root = (known ?? entry?.targetDir ?? draft.data.targetDir)
           .replace(/\/+$/, "");
         if (known === undefined) await checkDraftTarget(root, draft.data);
-        const files = await specFiles(root);
-        const firstDir = specDirFor(files, { later: null, recorded });
-        const first = latestAgreed(files, firstDir);
+        const { first, moves, files } = firstRequest(
+          args.name,
+          await specFiles(root),
+          recorded,
+        );
         const firstId = first?.spec.request.id ?? recorded?.first ?? null;
         // The request the app was built for, or a later one extend recorded.
         const later = firstId !== id;
@@ -3276,9 +3415,6 @@ export const model = {
           "spec/app-spec.json",
           JSON.stringify(revised, null, 2) + "\n",
         ];
-        const moves = first && firstDir === FLAT_DIR
-          ? flatMoves(files, first.spec.request.id)
-          : [];
         const writes: Array<[string, string]> = turning
           ? []
           : finishing
@@ -3287,14 +3423,14 @@ export const model = {
             appSpecFile,
             [
               `${dir}/change-plan.v${to}.md`,
-              changePlan(args.name, old.spec, now, changes),
+              changePlan(args.name, old.spec, now, changes, { later }),
             ],
             [
               `${dir}/outcome-spec.v${to}.json`,
               JSON.stringify(withoutEmails(agreed), null, 2) + "\n",
             ],
           ];
-        await writeSpec(root, turning ? [] : moves, writes);
+        await writeSpec(root, moves, writes);
         const handles = [];
         if (draftRecord) {
           handles.push(
@@ -3332,7 +3468,9 @@ export const model = {
         "its own for it. An app built before requests had folders has its first " +
         "request's files moved from spec/ into that request's folder. Refuses the " +
         "request the app was built for, and a newer version of a request it already " +
-        "has: that is revise. It never touches the app's code, tests, manifest or " +
+        "has: that is revise. Refuses while the build in hand has review rounds and " +
+        "is not published, since round, readiness and result file what they find " +
+        "under the request being built. It never touches the app's code, tests, manifest or " +
         "docs: the builder works from the plan.",
       arguments: ExtendArgsSchema,
       execute: method(async (args: ExtendArgs, context: MethodContext) => {
@@ -3362,10 +3500,12 @@ export const model = {
         const id = now.request.id;
         const dir = requestDir(id);
         const to = now.specification.version;
-        const files = await specFiles(root);
         const recorded = await requestsOf(context, args.name);
-        const firstDir = specDirFor(files, { later: null, recorded });
-        const first = latestAgreed(files, firstDir);
+        const { first, moves, files } = firstRequest(
+          args.name,
+          await specFiles(root),
+          recorded,
+        );
         const firstId = first?.spec.request.id ?? recorded?.first ?? null;
         if (firstId === id) {
           throw new Error(
@@ -3395,6 +3535,30 @@ export const model = {
           throw new Error(
             `${args.name} is already being changed for request ${id}, at version ` +
               `${to} of its spec. Carry on from ${dir}/change-plan.v${to}.md.`,
+          );
+        }
+        // One request is built at a time, and round, readiness and result
+        // file what they find under it. A build under review that this
+        // turned away from would have its next round filed under this
+        // request, so it is finished first.
+        const inHand = recorded?.building ?? null;
+        const open = await reviewRounds(
+          context,
+          recordName(RESOURCE_PREFIX.reviewRounds, args.name, inHand),
+        );
+        const under = open
+          ? buildRounds(open.rounds, open.published ?? null).length
+          : 0;
+        if (under) {
+          const of = inHand ?? firstId;
+          throw new Error(
+            `${args.name}'s build${of === null ? "" : ` for request ${of}`} ` +
+              `has ${under} review round${under === 1 ? "" : "s"} and is not ` +
+              `published yet. extend makes request ${id} the one being ` +
+              "built, and that build's next round, readiness and result " +
+              "would be filed under it. Publish that build and record it " +
+              "first (@puddleworks/puddleworks-factory-result with " +
+              "publishedVersion), then run this again.",
           );
         }
         const { path: appSpecPath, value: appSpec } = await appSpecObject(
@@ -3460,13 +3624,7 @@ export const model = {
             JSON.stringify(withoutEmails(agreed), null, 2) + "\n",
           ]);
         }
-        await writeSpec(
-          root,
-          first && firstDir === FLAT_DIR
-            ? flatMoves(files, first.spec.request.id)
-            : [],
-          writes,
-        );
+        await writeSpec(root, moves, writes);
         const handle = await context.writeResource(
           "requests",
           `${RESOURCE_PREFIX.requests}${args.name}`,
@@ -3626,7 +3784,10 @@ export const model = {
         "copy, is the one that review was for. Round 2 and later name the round " +
         "before, its report and the files changed since. Starts swamp and git. " +
         "Records the reviewRounds resource: one for the request the app was built " +
-        "for, and one of its own for each later request, with its own two rounds.",
+        "for, and one of its own for each later request, with its own two rounds. " +
+        "Refuses a checkout that is not the request's being built: one without a " +
+        "later request's outcome spec as recorded, or one that holds another later " +
+        "request never published.",
       arguments: RoundArgsSchema,
       execute: method(async (args: RoundArgs, context: MethodContext) => {
         context.logger.info(
@@ -3654,8 +3815,13 @@ export const model = {
         await checkDraftTarget(root, draft.data);
         const run = context.runGit ?? realGit;
         const swamp = context.runSwamp ?? realSwamp;
-        // Where this request's reviewer writes its acceptance map.
-        const specDir = specDirFor(await specFiles(root), build);
+        // A round is filed under the request being built, so the checkout
+        // must be that request's. Its reviewer writes its acceptance map in
+        // the request's folder.
+        const specs = await specFiles(root);
+        const wrong = checkoutProblem(args.name, specs, build);
+        if (wrong) throw new Error(wrong);
+        const specDir = specDirFor(specs, build);
 
         // A round is of one commit, so what it reviews can be shown later.
         const dirty = (await git(
@@ -3856,6 +4022,7 @@ export const model = {
         "manifest's visibility. If the spec has a recipe, each agreed phrase goes through the recipe " +
         "engine in a throwaway swamp repo, which needs swamp and network access, and " +
         "an app whose manifest says effects-read is run there to time it. " +
+        "A checkout that is not the request's being built blocks, as round refuses it. " +
         "Records the readiness resource with a one-screen summary.",
       arguments: ReadinessArgsSchema,
       execute: method(async (args: ReadinessArgs, context: MethodContext) => {
@@ -3928,6 +4095,10 @@ export const model = {
           build.recorded ? build.recorded.first : undefined,
         );
         const specDir = "dir" in where ? where.dir : undefined;
+        // And the checkout must be that request's, or nothing found here
+        // says anything about it.
+        const specProblem = checkoutProblem(args.name, files, build) ??
+          ("problem" in where ? where.problem : undefined);
         const recipe = await recipeReadiness(
           files,
           { ...build.draft, specDir },
@@ -3950,7 +4121,7 @@ export const model = {
         const readiness = assessReadiness({
           files,
           specDir,
-          ...("problem" in where ? { specProblem: where.problem } : {}),
+          ...(specProblem ? { specProblem } : {}),
           rounds,
           recipe,
           review: reviewText === null

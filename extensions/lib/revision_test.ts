@@ -99,6 +99,33 @@ Deno.test("revision: a missing reason is said, not left blank", () => {
   );
 });
 
+// revise brings spec/app-spec.json's out-of-scope list and phrases up to the
+// request the app was built for. A later request's it leaves alone, and the
+// plan must not say otherwise.
+Deno.test("revision: the plan for a later request's new version doesn't say the app spec follows it", () => {
+  const now = v2((s) => {
+    s.scope.out = ["Prices"];
+    s.recipe!.examples.push({ phrase: "what do we order", answer: "A list." });
+  });
+  const changes = specChanges(V1, now);
+  const first = changePlan("stock", V1, now, changes);
+  assertStringIncludes(first, "spec/app-spec.json's outOfScope now follows it");
+  assertStringIncludes(first, "spec/app-spec.json's recipe now follows it");
+  const later = changePlan("stock", V1, now, changes, { later: true });
+  assertEquals(later.includes("now follows it"), false, later);
+  assertStringIncludes(
+    later,
+    "- scope.out: spec/app-spec.json's outOfScope is the whole app's and was not changed.",
+  );
+  assertStringIncludes(
+    later,
+    "- recipe.examples: spec/app-spec.json's recipe holds the phrases of the request the app was built for and was not changed.",
+  );
+  assertStringIncludes(later, "its entry in spec/app-spec.json's requests");
+  // What the builder does about the code is the same.
+  assertStringIncludes(later, "readiness checks each phrase again");
+});
+
 // A later request changes an app that is already built: the plan says what
 // the request adds, beside what the app is today.
 Deno.test("revision: the plan for another request says what it asks and what the app is today", () => {

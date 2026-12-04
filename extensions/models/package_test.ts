@@ -907,6 +907,41 @@ Deno.test("package: the skill has a path for a request that changes an app anoth
   );
 });
 
+// Which request is being built is a pointer on the model. The skill says
+// what the Factory refuses on its own and what the builder has to check.
+Deno.test("package: the skill says what guards the request being built, and what the builder checks", async () => {
+  const flat = (await section("Changing an app for another request"))
+    .replace(/\s+/g, " ");
+  for (
+    const want of [
+      "One request is built at a time",
+      "review round",
+      "has no outcome spec of it",
+      "has not been published",
+      "The Factory can't tell",
+      "must print this branch's request",
+      "is filed under the request last built",
+    ]
+  ) assertStringIncludes(flat, want);
+  // What assess records for the verdict, as lib/assess.ts sets it.
+  const step2 = (await section("Step 2:")).replace(/\s+/g, " ");
+  assertStringIncludes(step2, "`chosen.method` is null");
+  assertStringIncludes(
+    step2,
+    "`chosen.type` is that extension's type when one of the candidates",
+  );
+  // A key is safe on a disk that ignores case.
+  const input = (await section("Input")).replace(/\s+/g, " ");
+  assertStringIncludes(input, "lower-case letter, digit, hyphen or underscore");
+  for (const doc of ["README.md", "docs/contracts/app-spec.md"]) {
+    assertStringIncludes(
+      (await Deno.readTextFile(new URL(doc, ROOT))).replace(/\s+/g, " "),
+      "lower-case letter",
+      doc,
+    );
+  }
+});
+
 Deno.test("package: Driving Stagecraft covers the extend route, and counts the definition's scenarios", async () => {
   const flat = (await section("Driving Stagecraft")).replace(/\s+/g, " ");
   for (const want of ["`extend-approval`", "`existing-extend`", "`extended`"]) {

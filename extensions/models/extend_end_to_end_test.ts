@@ -309,6 +309,51 @@ async function builtForA(
   }
 }
 
+/**
+ * Request A reviewed, ready and recorded as published at the manifest's
+ * version, which ends its build. Gives its rounds.
+ */
+async function publishA(dir: string, store: Store) {
+  const rounds = await review(dir, store, `review-rounds-${NAME}`);
+  await checkReady(dir, store, rounds.latest.file);
+  const manifest = await Deno.readTextFile(`${dir}/manifest.yaml`);
+  await run("result", {
+    name: NAME,
+    buildRef: COMMIT,
+    pullRequest: `${REPO}/pull/1`,
+    publishedVersion: manifest.match(/^version: "(.+)"$/m)![1],
+    publishedVisibility: "private",
+  }, contextOver(store, dir));
+  return rounds;
+}
+
+const setVersion = async (dir: string, version: string) => {
+  const manifest = await Deno.readTextFile(`${dir}/manifest.yaml`);
+  await Deno.writeTextFile(
+    `${dir}/manifest.yaml`,
+    manifest.replace(/^version: ".+"$/m, `version: "${version}"`),
+  );
+};
+
+/** Round, readiness and a published result, with the app's name only. */
+async function buildByName(dir: string, store: Store, reviewFile: string) {
+  await gitIn(dir, "add", "-A");
+  await gitIn(dir, "commit", "-q", "--allow-empty", "-m", "build");
+  const ctx = () => contextOver(store, dir);
+  const round = await run("round", { name: NAME }, ctx()).then(
+    () => "started",
+    (e: Error) => e.message,
+  );
+  await checkReady(dir, store, reviewFile);
+  const result = await run("result", {
+    name: NAME,
+    buildRef: COMMIT,
+    publishedVersion: "2026.12.05.1",
+    publishedVisibility: "private",
+  }, ctx()).then(() => "written", (e: Error) => e.message);
+  return { round, result };
+}
+
 /** A recipe workflow that answers request B's phrase with one method. */
 const B_RECIPE = `id: 4d6f1c2e-7a35-4b0e-9a51-2f1f6f3f8f10
 name: "${PKG}-send-orders"
@@ -352,20 +397,12 @@ async function implementB(dir: string) {
 Deno.test("extend end to end: request B changes the app request A built, with records of its own", async () => {
   await builtForA(A_DIR, async (dir, store) => {
     // Request A, to a recorded publish.
-    const roundsA = await review(dir, store, `review-rounds-${NAME}`);
-    await checkReady(dir, store, roundsA.latest.file);
+    await publishA(dir, store);
     assertEquals(
       store.get(`readiness-${NAME}`)!.ready,
       true,
       String(store.get(`readiness-${NAME}`)!.summary),
     );
-    await run("result", {
-      name: NAME,
-      buildRef: COMMIT,
-      pullRequest: `${REPO}/pull/1`,
-      publishedVersion: "2026.11.10.1",
-      publishedVisibility: "private",
-    }, contextOver(store, dir));
     const recordsOfA = structuredClone([...store].sort());
     assertEquals(recordsOfA.map(([name]) => name), [
       `build-result-${NAME}`,
@@ -483,8 +520,7 @@ Deno.test("extend end to end: request B changes the app request A built, with re
 
 Deno.test("extend end to end: request B is not ready on request A's criteria, map or review", async () => {
   await builtForA(A_DIR, async (dir, store) => {
-    const roundsA = await review(dir, store, `review-rounds-${NAME}`);
-    await checkReady(dir, store, roundsA.latest.file);
+    const roundsA = await publishA(dir, store);
     assertEquals(store.get(`readiness-${NAME}`)!.ready, true);
     await run(
       "extend",
@@ -638,5 +674,194 @@ Deno.test("old layout end to end: an app with its spec files in spec/ still pass
       `review-rounds-${NAME}`,
       `visibility-${NAME}`,
     ]);
+  });
+});
+
+// The request being built is a pointer on the model, and round, readiness and
+// result take only the app's name. So each checks the checkout is that
+// request's before it files anything under it.
+Deno.test("extend end to end: a checkout without the request being built gets no round, readiness or result for it", async () => {
+  await builtForA(A_DIR, async (dir, store) => {
+    const roundsA = await publishA(dir, store);
+    await gitIn(dir, "add", "-A");
+    await gitIn(dir, "commit", "-q", "-m", "request A, published");
+    // B has criteria and no phrases, so nothing else would block it.
+    const b = await requestB();
+    delete b.specification.recipe;
+    b.agreement.specHash = await outcomeSpecHash(b);
+    await run(
+      "extend",
+      { name: NAME, outcomeSpec: JSON.stringify(b) },
+      contextOver(store, dir),
+    );
+    // B's branch is dropped: the checkout is the app as A left it.
+    await gitIn(dir, "checkout", "-q", "--", "spec/app-spec.json");
+    await Deno.remove(`${dir}/${B_DIR}`, { recursive: true });
+    assertEquals(store.get(`requests-${NAME}`)!.building, B_ID);
+    // A patch build of the app, with nothing said about any request.
+    await implement(dir, "a fix");
+    await setVersion(dir, "2026.12.05.1");
+    const before = [...store.keys()].sort();
+    const { round, result } = await buildByName(
+      dir,
+      store,
+      roundsA.latest.file,
+    );
+    for (const refusal of [round, result]) {
+      assertStringIncludes(refusal, `being changed for request ${B_ID}`);
+      assertStringIncludes(refusal, `${B_DIR} has no outcome spec`);
+      assertStringIncludes(refusal, "puddleworks-factory-revise");
+    }
+    const ready = store.get(`readiness-${NAME}.${B_ID}`)! as {
+      ready: boolean;
+      blockers: string[];
+      criteria: unknown[];
+    };
+    assertEquals(ready.ready, false);
+    assertStringIncludes(
+      ready.blockers.join("\n"),
+      `${B_DIR} has no outcome spec`,
+    );
+    // Nothing else is filed under B, and A's records are as they were.
+    assertEquals(
+      [...store.keys()].sort(),
+      [...before, `readiness-${NAME}.${B_ID}`].sort(),
+    );
+  });
+});
+
+Deno.test("extend end to end: the request's outcome spec at another version than recorded is refused too", async () => {
+  await builtForA(A_DIR, async (dir, store) => {
+    const roundsA = await publishA(dir, store);
+    const b = await requestB();
+    await run(
+      "extend",
+      { name: NAME, outcomeSpec: JSON.stringify(b) },
+      contextOver(store, dir),
+    );
+    // The folder holds version 2, which no revise recorded.
+    const b2 = await outcome((s) => {
+      Object.assign(s, structuredClone(b));
+      s.specification.version = 2;
+    });
+    await writeJson(`${dir}/${B_DIR}/outcome-spec.v2.json`, b2);
+    const { round, result } = await buildByName(
+      dir,
+      store,
+      roundsA.latest.file,
+    );
+    for (const refusal of [round, result]) {
+      assertStringIncludes(
+        refusal,
+        `${B_DIR} holds version 2 of its outcome spec`,
+      );
+      assertStringIncludes(refusal, "version 1");
+    }
+    assertEquals(store.has(`review-rounds-${NAME}.${B_ID}`), false);
+    assertEquals(store.has(`build-result-${NAME}.${B_ID}`), false);
+    const ready = store.get(`readiness-${NAME}.${B_ID}`)!;
+    assertEquals(ready.ready, false);
+    // Another spec at the recorded version is not the agreed one either.
+    await Deno.remove(`${dir}/${B_DIR}/outcome-spec.v2.json`);
+    await writeJson(
+      `${dir}/${B_DIR}/outcome-spec.v1.json`,
+      await outcome((s) => {
+        Object.assign(s, structuredClone(b));
+        s.specification.desiredOutcome = "Something else.";
+      }),
+    );
+    const other = await buildByName(dir, store, roundsA.latest.file);
+    assertStringIncludes(other.round, "is not the one recorded");
+    assertStringIncludes(other.result, "is not the one recorded");
+  });
+});
+
+// revise can make an earlier request the one being built again. A checkout
+// that holds a later request never published is that request's work, not the
+// earlier one's.
+Deno.test("extend end to end: a later request's unpublished checkout is not filed under the request turned back to", async () => {
+  await builtForA(A_DIR, async (dir, store) => {
+    const roundsA = await publishA(dir, store);
+    const recordsOfA = structuredClone([...store].sort());
+    const b = await requestB();
+    await run(
+      "extend",
+      { name: NAME, outcomeSpec: JSON.stringify(b) },
+      contextOver(store, dir),
+    );
+    await implementB(dir);
+    // Back to request A, at the version it has.
+    await run(
+      "revise",
+      { name: NAME, outcomeSpec: JSON.stringify(await requestA()) },
+      contextOver(store, dir),
+    );
+    assertEquals(store.get(`requests-${NAME}`)!.building, null);
+    const { round, result } = await buildByName(
+      dir,
+      store,
+      roundsA.latest.file,
+    );
+    for (const refusal of [round, result]) {
+      assertStringIncludes(refusal, `holds request ${B_ID}`);
+      assertStringIncludes(refusal, "has not been published");
+      assertStringIncludes(refusal, "puddleworks-factory-revise");
+    }
+    const blocked = store.get(`readiness-${NAME}`)! as {
+      ready: boolean;
+      blockers: string[];
+    };
+    assertEquals(blocked.ready, false);
+    assertStringIncludes(
+      blocked.blockers.join("\n"),
+      `holds request ${B_ID}`,
+    );
+    // A's rounds and build result are as they were.
+    for (const [name, record] of recordsOfA) {
+      if (name !== `readiness-${NAME}`) {
+        assertEquals(store.get(name), record, name);
+      }
+    }
+
+    // Turned to B again, B is built and published from this checkout.
+    await run(
+      "revise",
+      { name: NAME, outcomeSpec: JSON.stringify(b) },
+      contextOver(store, dir),
+    );
+    assertEquals(store.get(`requests-${NAME}`)!.building, B_ID);
+    await run("visibility", {
+      name: NAME,
+      quality: 100,
+      repoVisibility: "private",
+    }, contextOver(store, dir));
+    const roundsB = await review(dir, store, `review-rounds-${NAME}.${B_ID}`);
+    await checkReady(dir, store, roundsB.latest.file);
+    await run("result", {
+      name: NAME,
+      buildRef: COMMIT,
+      publishedVersion: "2026.12.04.1",
+      publishedVisibility: "private",
+    }, contextOver(store, dir));
+    const entry = (store.get(`requests-${NAME}`)!.requests as Array<
+      { id: string; published?: string }
+    >)[0];
+    assertEquals([entry.id, entry.published], [B_ID, "2026.12.04.1"]);
+
+    // B is published and merged, so a checkout that holds it may be A's.
+    await run(
+      "revise",
+      { name: NAME, outcomeSpec: JSON.stringify(await requestA()) },
+      contextOver(store, dir),
+    );
+    await implement(dir, "a fix for A");
+    await setVersion(dir, "2026.12.05.1");
+    await gitIn(dir, "add", "-A");
+    await gitIn(dir, "commit", "-q", "-m", "patch");
+    await run("round", { name: NAME }, contextOver(store, dir));
+    assertEquals(
+      (store.get(`review-rounds-${NAME}`)!.rounds as unknown[]).length,
+      2,
+    );
   });
 });

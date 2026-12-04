@@ -10,8 +10,9 @@
  *
  * The first request's records keep the app's own instance names
  * (`readiness-<name>`). A later request's add its key after a dot
- * (`readiness-<name>.<key>`), which no app name can hold. Nothing here does
- * I/O.
+ * (`readiness-<name>.<key>`), which no app name can hold. A key has no
+ * upper-case letter, so two requests never share a folder or a record on a
+ * disk that ignores case. Nothing here does I/O.
  *
  * @module
  */
@@ -31,9 +32,10 @@ const MAX_KEY = 120;
 
 /**
  * A request's id as one plain folder name, and as the end of a record's name.
- * An id of letters, digits, hyphens and underscores is its own key. Any other
- * character is written as `~` and its UTF-8 bytes in hex, so no id can leave
- * the folder, and two ids never share a key.
+ * An id of lower-case letters, digits, hyphens and underscores is its own
+ * key. Any other character, an upper-case letter included, is written as `~`
+ * and its UTF-8 bytes in hex. So no id can leave the folder, and two ids
+ * never share a key, not even on a disk that ignores case.
  */
 export function requestKey(id: string): string {
   if (id === "") {
@@ -44,7 +46,7 @@ export function requestKey(id: string): string {
     );
   }
   const key = id.replace(
-    /[^A-Za-z0-9_-]/gu,
+    /[^a-z0-9_-]/gu,
     (c) =>
       Array.from(
         new TextEncoder().encode(c),
@@ -117,6 +119,16 @@ function laterKeys(appSpec: string | undefined): Set<string> {
   return keys;
 }
 
+/** The files of a request that are in `spec/` itself, as the old layout has them. */
+export function flatFiles(
+  files: ReadonlyArray<{ path: string }>,
+): string[] {
+  return files.map((f) => f.path).filter((p) =>
+    p.startsWith(`${FLAT_DIR}/`) &&
+    FLAT_FILE.test(p.slice(FLAT_DIR.length + 1))
+  );
+}
+
 /**
  * The folder that holds the files of the request a check is for, among the
  * checkout's files. `request` is the id of the later request being built, or
@@ -124,11 +136,9 @@ function laterKeys(appSpec: string | undefined): Set<string> {
  * id when it is recorded, null when the app is recorded as built from an app
  * spec alone, and left out when nothing is recorded.
  *
- * The first request's folder is the recorded one; with nothing recorded, the
- * one folder under `spec/requests/` that `spec/app-spec.json` does not list
- * as a later request. With no such folder its files are in `spec/` itself,
- * as in an app built before requests had folders. Several such folders is a
- * problem, since nothing says which request the app was built for.
+ * The first request's folder is as `firstDirOf` finds it. Files of a request
+ * still in `spec/` beside that folder are a problem: a move from the old
+ * layout stopped part way, and nothing would read them.
  */
 export function specDirOf(
   files: ReadonlyArray<{ path: string; text: string }>,
@@ -136,6 +146,35 @@ export function specDirOf(
   first?: string | null,
 ): { dir: string } | { problem: string } {
   if (request !== null) return { dir: requestDir(request) };
+  const found = firstDirOf(files, first);
+  if ("problem" in found || found.dir === FLAT_DIR) return found;
+  const left = flatFiles(files).sort();
+  if (!left.length) return found;
+  return {
+    problem:
+      `${left.join(", ")} ${left.length === 1 ? "is" : "are"} still in ` +
+      `${FLAT_DIR}/, beside ${found.dir}, which holds the request's other ` +
+      "files: a move into that folder stopped part way, and nothing reads " +
+      "what is left behind. Move it into that folder (git mv), then run " +
+      "this again. @puddleworks/puddleworks-factory-revise and " +
+      "@puddleworks/puddleworks-factory-extend finish the move when they run.",
+  };
+}
+
+/**
+ * The folder of the request the app was built for, wherever its files are.
+ * `first` is as for `specDirOf`.
+ *
+ * It is the recorded one; with nothing recorded, the one folder under
+ * `spec/requests/` that `spec/app-spec.json` does not list as a later
+ * request. With no such folder its files are in `spec/` itself, as in an app
+ * built before requests had folders. Several such folders is a problem, since
+ * nothing says which request the app was built for.
+ */
+export function firstDirOf(
+  files: ReadonlyArray<{ path: string; text: string }>,
+  first?: string | null,
+): { dir: string } | { problem: string } {
   if (first === null) return { dir: FLAT_DIR };
   const folders = new Set<string>();
   for (const f of files) {

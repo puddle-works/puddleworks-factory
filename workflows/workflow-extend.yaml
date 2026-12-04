@@ -8,7 +8,9 @@ description: >-
   puddleworks-factory model as the request being built, so its review rounds,
   readiness check and build result are its own. It changes no code, tests,
   manifest or docs: the builder works from the plan. A new version of a
-  request the app already has is @puddleworks/puddleworks-factory-revise.
+  request the app already has is @puddleworks/puddleworks-factory-revise. It
+  refuses while the build in hand has review rounds and is not published:
+  publish that one first.
 version: 1
 
 inputs:

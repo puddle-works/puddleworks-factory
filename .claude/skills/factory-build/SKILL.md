@@ -188,8 +188,10 @@ Below:
   `ID` the outcome spec's `request.id`. It holds that request's outcome spec,
   its acceptance map and its change plans; the app keeps one
   `spec/app-spec.json` for every request. A character in the id that isn't a
-  letter, digit, hyphen or underscore is written in the folder's name as `~`
-  and its bytes in hex (`a/b` is `a~2fb`); Capture's ids need none. An app
+  lower-case letter, digit, hyphen or underscore is written in the folder's
+  name as `~` and its bytes in hex (`a/b` is `a~2fb`, `Ab` is `~41b`), so two
+  ids never share a folder, even on a disk that ignores case; Capture's ids
+  need none. An app
   built before requests had folders keeps these files in `spec/` itself until
   `revise` or `extend` moves them, and there `RQ` is `spec`. Step 10's round
   record says which it is, as `specDir`.
@@ -312,9 +314,10 @@ else's extension over a new build is their call.
   `workflow-in-our-extension` or `workflow-app`: build no app. Follow
   **Reusing an existing extension** below instead of steps 3 to 12.
 - A yes to `extend-our-extension`: build no new app. `chosen.extension` is the
-  app to change, in its own repo; its `type` and `method` are null, since the
-  method doesn't exist yet. Follow **Changing an app for another request**
-  below instead of steps 3 to 5.
+  app to change, in its own repo. `chosen.method` is null, since the method
+  doesn't exist yet, and `chosen.type` is that extension's type when one of the
+  candidates was a method of it, and null when none was. Follow **Changing an
+  app for another request** below instead of steps 3 to 5.
 
 ## Step 3: Prefill an app spec from an outcome spec
 
@@ -1479,6 +1482,8 @@ manifest or docs. On `failed`:
 | `which NAME was built for`                    | The export is for the request the app was built for    | Follow **Revising an app that is already built**                |
 | `already has version`                         | The app has this request at another version            | A newer one is a revision: run the revise workflow with it      |
 | `is already being changed for request`        | An earlier run did this; nothing is left to do         | Carry on from the change plan                                   |
+| `review round` … `is not published yet`       | The build in hand is under review                      | Publish it and record the result (step 12), then run it again   |
+| `is for request` … `can't be moved`           | A file left in `W/spec/` is another request's          | Move it to that request's folder, or remove it                  |
 | `No draft`                                    | This swamp repo's model didn't build the app           | Run it from the one that did                                    |
 | `spec/app-spec.json` (missing, or not valid)  | The app's own spec can't be read or brought up to date | Fix it in `W`, then run it again                                |
 
@@ -1526,6 +1531,38 @@ To go back to a request the app already has, run
 `@puddleworks/puddleworks-factory-revise` with its export: at a newer version
 it revises, and at the version the app already meets it only makes that request
 the one being built again.
+
+**One request is built at a time.** The request being built is one pointer for
+the app, not something the checkout says, and round, readiness and result file
+what they find under it. So give each request a branch of its own from the
+app's `main`, in a worktree that holds no other request's unfinished work, and
+finish or set aside one build before turning to another. The Factory refuses
+what it can tell is wrong:
+
+- `extend` refuses while the build in hand has a review round and is not
+  published yet: publish it first.
+- Round and result refuse, and readiness blocks, when the request being built
+  is a later one and `W` doesn't hold its outcome spec at the version and hash
+  recorded (`has no outcome spec of it`, `holds version`, `is not the one
+  recorded`): `W` is another request's checkout, or the wrong branch.
+- They do the same when `W` holds a later request that `has not been
+  published` and isn't the one being built: `W` is that request's work, and the
+  pointer was turned away from it.
+
+Each message says how to turn to the right request with the revise workflow.
+
+The Factory can't tell the rest, so check it yourself. Before step 10's round,
+and again before step 12, the `requests-NAME` query above must print this
+branch's request (`null` for the request the app was built for). It can be
+wrong with nothing refused in two cases:
+
+- `extend` ran in a checkout where another build had started and had no review
+  round yet, such as a revision just begun. That build's work is then in this
+  request's branch: start again on a branch from `main`.
+- `W` is another build's checkout and also holds the request being built,
+  because that request was published and merged. A build with no request of its
+  own, such as a patch, is filed under the request last built; to file it under
+  another, turn to that one with the revise workflow first.
 
 With `ENGINE` at `stagecraft`, this is the `extend` exit from `intake` and the
 `existing-extend` exit from `target` in **Driving Stagecraft**.

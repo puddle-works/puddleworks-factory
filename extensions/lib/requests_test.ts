@@ -24,10 +24,23 @@ const outcome = (dir: string, version = 1) => ({
   text: "{}",
 });
 
-Deno.test("requests: an id of letters, digits, hyphens and underscores is its own key", () => {
+Deno.test("requests: an id of lower-case letters, digits, hyphens and underscores is its own key", () => {
   assertEquals(requestKey(ID), ID);
-  assertEquals(requestKey("REQ_12"), "REQ_12");
+  assertEquals(requestKey("req_12-b"), "req_12-b");
   assertEquals(requestDir(ID), `spec/requests/${ID}`);
+});
+
+// A disk that ignores case (macOS, Windows) would give `REQ-1` and `req-1` one
+// folder, and one record each.
+Deno.test("requests: ids that differ only in case never share a key, on any disk", () => {
+  assertEquals(requestKey("REQ_12"), "~52~45~51_12");
+  assertEquals(requestKey("Ab"), "~41b");
+  const keys = ["req-1", "REQ-1", "Req-1", "~52eq-1"].map(requestKey);
+  assertEquals(new Set(keys.map((k) => k.toLowerCase())).size, keys.length);
+  // A key has no upper-case letter at all.
+  for (const k of [...keys, requestKey("ÉA~Z")]) {
+    assertEquals(k, k.toLowerCase(), k);
+  }
 });
 
 Deno.test("requests: any other character in an id is written as its bytes, so the key is one plain folder name", () => {
@@ -93,6 +106,29 @@ Deno.test("requests: with nothing recorded, the first request is the one the app
   assertEquals(
     "problem" in unlisted && unlisted.problem.includes("spec/requests"),
     true,
+  );
+});
+
+// A move from the old layout that stopped part way leaves some of the first
+// request's files in spec/, where nothing reads them.
+Deno.test("requests: files of the first request left in spec/ beside its folder are a problem", () => {
+  const dir = `spec/requests/${ID}`;
+  for (const left of ["outcome-spec.v2.json", "acceptance.json"]) {
+    const files = [outcome(dir), { path: `spec/${left}`, text: "{}" }];
+    for (const found of [specDirOf(files, null), specDirOf(files, null, ID)]) {
+      assertEquals("problem" in found, true, left);
+      const problem = "problem" in found ? found.problem : "";
+      assertEquals(problem.includes(`spec/${left}`), true, problem);
+      assertEquals(problem.includes(dir), true, problem);
+      assertEquals(problem.includes("revise"), true, problem);
+    }
+    // A later request's own folder is not the first's to tidy.
+    assertEquals(specDirOf(files, "b"), { dir: "spec/requests/b" });
+  }
+  // The app spec, and anything else in spec/, is where it belongs.
+  assertEquals(
+    specDirOf([outcome(dir), { path: "spec/app-spec.json", text: "{}" }], null),
+    { dir },
   );
 });
 

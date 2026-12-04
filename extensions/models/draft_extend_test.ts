@@ -15,6 +15,7 @@ import {
 } from "jsr:@std/assert@1.0.19";
 import { model } from "./draft.ts";
 import { appCheckout, approved } from "../lib/target_testing.ts";
+import { roundRecord } from "../lib/evidence_testing.ts";
 import { outcomeSpecHash } from "../lib/spec_source.ts";
 
 const APP_SPEC = await Deno.readTextFile(
@@ -383,6 +384,104 @@ Deno.test("extend: refuses an app with no draft on this model", async () => {
     Error,
     `No draft of "${NAME}" has been rendered`,
   );
+});
+
+// A move that stopped part way: v1 is in the first request's folder and v2 is
+// still in spec/, where nothing reads it.
+Deno.test("extend: finishes an old-layout move that stopped part way, so the first request is read at its newest version", async () => {
+  await withApp("folders", async (dir, ctx) => {
+    const mine = `spec/requests/${A_ID}`;
+    const a2 = structuredClone(A);
+    a2.specification.version = 2;
+    a2.agreement.specHash = await outcomeSpecHash(a2);
+    await Deno.writeTextFile(
+      `${dir}/spec/outcome-spec.v2.json`,
+      JSON.stringify(a2),
+    );
+    await Deno.writeTextFile(`${dir}/spec/change-plan.v2.md`, "the v2 plan");
+    await run(ctx, { outcomeSpec: await requestB() });
+    const after = await snapshot(dir);
+    assertEquals(
+      Object.keys(after).filter((p) => p.startsWith("spec/")).sort(),
+      [
+        "spec/app-spec.json",
+        `${mine}/acceptance.json`,
+        `${mine}/change-plan.v2.md`,
+        `${mine}/outcome-spec.v1.json`,
+        `${mine}/outcome-spec.v2.json`,
+        `${B_DIR}/change-plan.v1.md`,
+        `${B_DIR}/outcome-spec.v1.json`,
+      ].sort(),
+    );
+    assertEquals(requests(ctx).first, A_ID);
+  });
+});
+
+Deno.test("extend: a file left in spec/ that is another request's is refused, and nothing is written", async () => {
+  await withApp("folders", async (dir, ctx) => {
+    await Deno.writeTextFile(
+      `${dir}/spec/outcome-spec.v1.json`,
+      await requestB(),
+    );
+    const before = await snapshot(dir);
+    await assertRejects(
+      async () => run(ctx, { outcomeSpec: await requestB() }),
+      Error,
+      `spec/outcome-spec.v1.json is for request ${B_ID}`,
+    );
+    assertEquals(await snapshot(dir), before);
+    assertEquals(ctx.store.has(`requests-${NAME}`), false);
+  });
+});
+
+// One request is built at a time: round, readiness and result take the app's
+// name and file what they find under the request being built. A build under
+// review that extend turned away from would be filed under the new request.
+Deno.test("extend: refuses while the build in hand has review rounds and is not published", async () => {
+  await withApp("folders", async (dir, ctx) => {
+    const rounds = roundRecord(NAME, `@puddleworks/${NAME}`, "2026.11.10.1");
+    ctx.store.set(`review-rounds-${NAME}`, rounds);
+    const before = await snapshot(dir);
+    const refused = await assertRejects(
+      async () => run(ctx, { outcomeSpec: await requestB() }),
+      Error,
+      "has 1 review round and is not published yet",
+    );
+    assertStringIncludes(refused.message, `request ${A_ID}`);
+    assertStringIncludes(refused.message, "publishedVersion");
+    assertEquals(await snapshot(dir), before);
+    assertEquals(ctx.store.has(`requests-${NAME}`), false);
+    // Published, the build is over, and the next request may start.
+    ctx.store.set(`review-rounds-${NAME}`, {
+      ...rounds,
+      published: "2026.11.10.1",
+    });
+    await run(ctx, { outcomeSpec: await requestB() });
+    assertEquals(requests(ctx).building, B_ID);
+
+    // The same holds for a later request's build.
+    const c = await requestB((s) => {
+      s.request.id = "c-1";
+      s.request.url = "https://capture.example.com/requests/c";
+    });
+    ctx.store.set(`review-rounds-${NAME}.${B_ID}`, {
+      ...roundRecord(NAME, `@puddleworks/${NAME}`, "2026.12.04.1"),
+      request: B_ID,
+    });
+    const again = await assertRejects(
+      () => run(ctx, { outcomeSpec: c }),
+      Error,
+      "has 1 review round and is not published yet",
+    );
+    assertStringIncludes(again.message, `request ${B_ID}`);
+    assertEquals(requests(ctx).building, B_ID);
+    ctx.store.set(`review-rounds-${NAME}.${B_ID}`, {
+      ...ctx.store.get(`review-rounds-${NAME}.${B_ID}`)!,
+      published: "2026.12.04.1",
+    });
+    await run(ctx, { outcomeSpec: c });
+    assertEquals(requests(ctx).building, "c-1");
+  });
 });
 
 Deno.test("extend: a second later request is listed after the first, which stays recorded", async () => {

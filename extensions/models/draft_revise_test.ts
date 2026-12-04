@@ -464,6 +464,69 @@ Deno.test("revise: another request is refused, and told to use extend", async ()
   });
 });
 
+// A move that stopped part way: v1 is in the request's folder, and a later
+// version, the map or a plan is still in spec/, where nothing reads it.
+Deno.test("revise: finishes an old-layout move that stopped part way, and revises from the newest version", async () => {
+  await withApp(async (dir, ctx) => {
+    await Deno.mkdir(`${dir}/${A_DIR}`, { recursive: true });
+    await Deno.rename(
+      `${dir}/spec/outcome-spec.v1.json`,
+      `${dir}/${A_DIR}/outcome-spec.v1.json`,
+    );
+    await Deno.writeTextFile(`${dir}/spec/outcome-spec.v2.json`, v2());
+    await Deno.writeTextFile(`${dir}/spec/change-plan.v2.md`, "the v2 plan");
+    await Deno.writeTextFile(`${dir}/spec/acceptance.json`, '{"criteria":[]}');
+    const v3 = JSON.parse(v2());
+    v3.specification.version = 3;
+    v3.specification.scope.out = ["Prices, invoices and returns"];
+    v3.agreement.specHash = await outcomeSpecHash(v3);
+    await run(ctx, { outcomeSpec: JSON.stringify(v3) });
+    assertEquals(
+      [...Deno.readDirSync(`${dir}/spec`)].map((e) => e.name).sort(),
+      ["app-spec.json", "requests"],
+    );
+    assertEquals(
+      [...Deno.readDirSync(`${dir}/${A_DIR}`)].map((e) => e.name).sort(),
+      [
+        "acceptance.json",
+        "change-plan.v2.md",
+        "change-plan.v3.md",
+        "outcome-spec.v1.json",
+        "outcome-spec.v2.json",
+        "outcome-spec.v3.json",
+      ],
+    );
+    // The plan is from version 2, the newest one the app had, not from 1.
+    assertStringIncludes(
+      await Deno.readTextFile(`${dir}/${A_DIR}/change-plan.v3.md`),
+      "spec version 2 to 3",
+    );
+  });
+});
+
+Deno.test("revise: a file left in spec/ that is another request's is refused, and nothing moves", async () => {
+  await withApp(async (dir, ctx) => {
+    await Deno.mkdir(`${dir}/${A_DIR}`, { recursive: true });
+    await Deno.rename(
+      `${dir}/spec/outcome-spec.v1.json`,
+      `${dir}/${A_DIR}/outcome-spec.v1.json`,
+    );
+    await Deno.writeTextFile(
+      `${dir}/spec/outcome-spec.v1.json`,
+      await requestB(1),
+    );
+    await assertRejects(
+      () => run(ctx, { outcomeSpec: v2() }),
+      Error,
+      `spec/outcome-spec.v1.json is for request ${B_ID}`,
+    );
+    assertEquals(
+      [...Deno.readDirSync(`${dir}/${A_DIR}`)].map((e) => e.name),
+      ["outcome-spec.v1.json"],
+    );
+  });
+});
+
 /** Another request, B, that extend recorded as changing the app. */
 const B_ID = "e2d6574b-9005-4253-874e-33c44647f0e5";
 async function requestB(version: number): Promise<string> {
@@ -513,10 +576,12 @@ Deno.test("revise: a later request's new version goes to its own folder, entry a
         "outcome-spec.v2.json",
       ],
     );
-    assertStringIncludes(
-      await Deno.readTextFile(`${b}/change-plan.v2.md`),
-      "spec version 1 to 2",
-    );
+    const plan = await Deno.readTextFile(`${b}/change-plan.v2.md`);
+    assertStringIncludes(plan, "spec version 1 to 2");
+    // The plan says what revise did: the app's own scope and phrases stand.
+    assertStringIncludes(plan, "- scope.out, added: Out at version 2");
+    assertEquals(plan.includes("now follows it"), false, plan);
+    assertStringIncludes(plan, "outOfScope is the whole app's");
     const app = JSON.parse(
       await Deno.readTextFile(`${dir}/spec/app-spec.json`),
     );

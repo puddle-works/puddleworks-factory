@@ -97,9 +97,10 @@ spec/requests/<request id>/change-plan.vN.md
   request updates it; a later request never replaces it.
 - `requests` lists each later request, oldest first, with its `id`. The
   Factory's `extend` adds a request to it, and a newer version of that request
-  updates its entry. A request id that is not letters, digits, hyphens and
-  underscores has every other character written as `~` and its bytes in hex in
-  the folder's name.
+  updates its entry. In the folder's name, any character of the request id that
+  isn't a lower-case letter, digit, hyphen or underscore is written as `~` and
+  its bytes in hex, so two ids never share a folder, even on a disk that ignores
+  case.
 - `specification` describes the app as a whole: its purpose, inputs, settings,
   output and what is out of scope. A later request that changes any of them has
   the change agreed and written here.

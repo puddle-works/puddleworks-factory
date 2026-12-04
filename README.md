@@ -424,13 +424,28 @@ records of its own: `round`, `readiness`, `result`, `visibility` and
 `planReview` read and write `review-rounds-NAME.REQUEST`,
 `readiness-NAME.REQUEST`, `build-result-NAME.REQUEST`, `visibility-NAME.REQUEST`
 and `plan-review-NAME.REQUEST`, where `REQUEST` is the request's id, with any
-character that isn't a letter, digit, hyphen or underscore written as `~` and
-its bytes in hex. It has its own two review rounds, readiness checks its
+character that isn't a lower-case letter, digit, hyphen or underscore written as
+`~` and its bytes in hex, so two ids never share a folder or a record, even on a
+disk that ignores case. It has its own two review rounds, readiness checks its
 acceptance criteria, its map and its phrases, and its build result names it as
 the `source` and carries the recipes that answer its phrases. The records of the
 request the app was built for keep the app's own names (`readiness-NAME`) and
 are not changed. Which request is being built is in `requests-NAME`; `revise`
 for another of the app's requests makes that one the request being built again.
+
+One request is built at a time, and `round`, `readiness` and `result` file what
+they find under it, so each request needs a branch and checkout of its own.
+`extend` refuses while the build in hand has a review round and is not
+published. `round` and `result` refuse, and `readiness` blocks, a checkout that
+doesn't hold the outcome spec of the later request being built, at the version
+and hash recorded, and one that holds a later request never published that isn't
+the one being built. What they can't tell, such as a patch built in a checkout
+that also holds the request last built, is for the builder to check: the
+factory-build skill says how.
+
+A file of the first request left in `spec/` beside its folder, by a move that
+stopped part way, is moved the next time `extend` or `revise` runs; until then
+`round` and `result` refuse and `readiness` blocks, naming it.
 
 An app built before requests had folders keeps its first request's files in
 `spec/` itself (`spec/outcome-spec.vN.json`, `spec/acceptance.json`). It is
