@@ -1,11 +1,13 @@
 /**
  * What changed between two agreed versions of one request's outcome spec, and
  * the change plan the builder works from to take an existing app to the new
- * version. Nothing here does I/O.
+ * version; and the plan for a later request that changes an app another
+ * request built. Nothing here does I/O.
  *
  * @module
  */
 import type { OutcomeSpec } from "../contracts/outcome_spec_v1.ts";
+import { requestDir } from "./requests.ts";
 
 /** One change between the versions, in the section it is in. */
 export interface SpecChange {
@@ -102,7 +104,7 @@ const WHAT_TO_DO: Record<string, string> = {
     "Check the code meets each constraint, and add tests where one can be tested.",
   assumptions: "Check the code doesn't rely on an assumption that was removed.",
   acceptanceCriteria:
-    "Write a test (or a manual check) for each added or changed criterion first, and drop the tests of a removed one. spec/acceptance.json is rewritten in review.",
+    "Write a test (or a manual check) for each added or changed criterion first, and drop the tests of a removed one. The acceptance map beside this request's outcome spec (acceptance.json) is rewritten in review.",
   "recipe.examples":
     "spec/app-spec.json's recipe now follows it. Widen or narrow the recipe workflow's pattern; readiness checks each phrase again.",
 };
@@ -151,5 +153,92 @@ export function changePlan(
     "- Bump the manifest's version.",
     "- Change the finished code only where this plan says; keep everything else as it is.",
   );
+  return lines.join("\n") + "\n";
+}
+
+const bullets = (items: string[], none: string): string[] =>
+  items.length ? items.map((i) => `- ${i}`) : [none];
+
+/**
+ * The plan, as Markdown, for a later request that changes an app another
+ * request built: what the request asks for, what the app is today, and what
+ * that means for the builder. `app` is the app's own spec as it stands.
+ */
+export function extensionPlan(
+  name: string,
+  app: { purpose: string; outOfScope: string[] },
+  now: OutcomeSpec,
+): string {
+  const s = now.specification;
+  const dir = requestDir(now.request.id);
+  const examples = s.recipe?.examples ?? [];
+  const whenEmpty = s.recipe?.whenEmpty?.trim();
+  const lines = [
+    `# Change plan: ${name}, for another request`,
+    "",
+    `Request: ${now.request.title} (version ${s.version})`,
+    "",
+    now.request.url,
+    "",
+    `${name} is already built. This request changes it; it does not replace ` +
+    "it, and everything the app does for the requests before this one must " +
+    "keep working.",
+    "",
+    "## What the request asks for",
+    "",
+    `Problem: ${s.problemStatement}`,
+    "",
+    `Desired outcome: ${s.desiredOutcome}`,
+    "",
+    "In scope:",
+    "",
+    ...bullets(s.scope.in, "Nothing is listed."),
+    "",
+    "Out of scope:",
+    "",
+    ...bullets(s.scope.out, "Nothing is listed."),
+    "",
+    "Constraints:",
+    "",
+    ...bullets(s.constraints, "None."),
+    "",
+    "Assumptions:",
+    "",
+    ...bullets(s.assumptions, "None."),
+    "",
+    "## Acceptance criteria",
+    "",
+    ...bullets(
+      s.acceptanceCriteria.map((c) => `${c.id}: ${c.text}`),
+      "No acceptance criteria were agreed.",
+    ),
+    "",
+    "## Phrases to answer",
+    "",
+    ...bullets(
+      examples.map((e) => `${JSON.stringify(e.phrase)}: ${e.answer}`),
+      "No phrases were agreed.",
+    ),
+    ...(examples.length && whenEmpty
+      ? ["", `With nothing to show, the answer is: ${whenEmpty}`]
+      : []),
+    "",
+    "## The app as it is",
+    "",
+    `Purpose: ${app.purpose}`,
+    "",
+    "Out of scope today:",
+    "",
+    ...bullets(app.outOfScope, "Nothing is listed."),
+    "",
+    "## What it affects",
+    "",
+    "- Agree with the user any change to the purpose, inputs, settings, output, out of scope or delivery in spec/app-spec.json; do not guess. Something this request puts in scope may be on the app's out-of-scope list today: agree taking it off.",
+    `- Write a test (or a manual check) for each acceptance criterion first. The reviewer maps them in ${dir}/acceptance.json; the requests before this one keep their own maps.`,
+    "- A phrase needs a recipe that answers it: a recipe workflow of its own for a new method, listed in the manifest, or a wider pattern on one that is there. Readiness checks this request's phrases, and its build result reports the recipes that answer them.",
+    "- Update the app's section of CLAUDE.md (purpose, inputs, settings, out of scope) and the README to match.",
+    "- Bump the manifest's version.",
+    "- Change the finished code only where this request needs it; keep everything else as it is.",
+  ];
   return lines.join("\n") + "\n";
 }

@@ -12,7 +12,7 @@ import {
   type OutcomeSpec,
   parseOutcomeSpec,
 } from "../contracts/outcome_spec_v1.ts";
-import { changePlan, specChanges } from "./revision.ts";
+import { changePlan, extensionPlan, specChanges } from "./revision.ts";
 
 const V1 = (() => {
   const p = parseOutcomeSpec(JSON.parse(Deno.readTextFileSync(
@@ -97,4 +97,46 @@ Deno.test("revision: a missing reason is said, not left blank", () => {
     changePlan("stock", V1, v2(() => {}), []),
     "Why it changed: (the export doesn't say)",
   );
+});
+
+// A later request changes an app that is already built: the plan says what
+// the request adds, beside what the app is today.
+Deno.test("revision: the plan for another request says what it asks and what the app is today", () => {
+  const b = structuredClone(V1);
+  b.request.id = "req-b";
+  b.request.title = "Start a lead for a handoff";
+  b.request.url = "https://capture.example.com/requests/req-b";
+  b.specification.scope.in = ["A startLead method"];
+  b.specification.acceptanceCriteria = [{ id: "L1", text: "A lead starts" }];
+  b.specification.recipe = {
+    examples: [{ phrase: "start a lead for 12", answer: "The lead's name." }],
+    pieces: [],
+    whenEmpty: "No handoff with that number.",
+  };
+  const plan = extensionPlan(
+    "stock",
+    { purpose: "Count the stock.", outOfScope: ["Sending orders"] },
+    b,
+  );
+  assertStringIncludes(plan, "# Change plan: stock, for another request");
+  assertStringIncludes(plan, "Start a lead for a handoff (version 1)");
+  assertStringIncludes(plan, "https://capture.example.com/requests/req-b");
+  assertStringIncludes(plan, "- A startLead method");
+  assertStringIncludes(plan, "- L1: A lead starts");
+  assertStringIncludes(plan, '- "start a lead for 12": The lead\'s name.');
+  assertStringIncludes(plan, "No handoff with that number.");
+  // The app as it is, so a clash with what it rules out is seen.
+  assertStringIncludes(plan, "Count the stock.");
+  assertStringIncludes(plan, "- Sending orders");
+  assertStringIncludes(plan, "spec/requests/req-b/acceptance.json");
+  assertStringIncludes(plan, "keep everything else as it is");
+});
+
+Deno.test("revision: a request with no phrases or criteria says so in its plan", () => {
+  const b = structuredClone(V1);
+  b.specification.acceptanceCriteria = [];
+  delete b.specification.recipe;
+  const plan = extensionPlan("stock", { purpose: "P", outOfScope: [] }, b);
+  assertStringIncludes(plan, "No acceptance criteria were agreed.");
+  assertStringIncludes(plan, "No phrases were agreed.");
 });
