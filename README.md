@@ -357,6 +357,15 @@ swamp workflow run @puddleworks/puddleworks-factory-result \
   --input out=$HOME/obsidian-puddle-scanner.build-result.json
 ```
 
+Once published, the result carries the recipe the build published, as its
+`puddlerouterRecipe` tag says (`recipe`: its `id`, its `empty` answer and the
+agreed phrases found answered). When the app publishes several recipe workflows,
+it carries `recipes` instead: each recipe with the agreed phrases its pattern
+matches, as puddlerouter matches them. If a phrase is matched by no recipe or by
+two, the result leaves the recipes out and logs why.
+[build-result-v2.md](https://github.com/puddle-works/puddleworks-factory/blob/main/docs/contracts/build-result-v2.md)
+says how.
+
 The last step is to record the file against the request, in the tool the spec
 came from. Factory doesn't call that tool; the builder runs the tool's own
 method for it. Record the first result too, written once the draft is pushed, so

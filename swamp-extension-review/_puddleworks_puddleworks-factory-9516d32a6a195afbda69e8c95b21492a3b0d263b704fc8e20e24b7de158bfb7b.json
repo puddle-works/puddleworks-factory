@@ -1,0 +1,82 @@
+{
+  "extension": "@puddleworks/puddleworks-factory",
+  "version": "2026.12.04.1",
+  "reviewedAt": "2026-12-04T08:46:39Z",
+  "dimensions": [
+    {
+      "id": "credentials-secrets",
+      "verdict": "pass",
+      "note": "git diff c39cdad..94bff72 adds no credential, env read, token or secret field. The new code reads only recipe workflow files from the checkout (draft.ts:1626-1642) and the example JSON uses example.com URLs."
+    },
+    {
+      "id": "logging-quality",
+      "verdict": "pass",
+      "note": "Every way the recipes are left out goes through the one existing leftOut warning (draft.ts:1619), with a reason that names the phrase and the recipe ids and paths involved (recipes.ts:401-458): no recipe matches, two match, duplicate ids, more than 20, unreadable file, tag without empty. Tests assert the warning text names the phrase and ids (draft_recipe_test.ts)."
+    },
+    {
+      "id": "error-handling",
+      "verdict": "pass",
+      "note": "publishedRecipes (recipes.ts:390) never throws: a bad pattern is caught and answers nothing, every other problem returns {error}, and the caller turns it into a warning and leaves recipe and recipes out, so result still writes a valid build result. Probed in scratch: a phrase matched by none or by two recipes, duplicate ids, 21 recipes, an invalid regex all leave the recipes out. Minor: puddlerouter squeezes spaces in a turn before matching (desk recipes.ts:159) and compiles the raw pattern first (config.ts:170); publishedRecipes does neither, so a phrase with an inner double space, or a pattern like 'x)|(?:show a', is judged differently. Both fail closed (recipes left out, or a phrase readiness could not pass), never a wrong recipe."
+    },
+    {
+      "id": "testing-completeness",
+      "verdict": "pass",
+      "note": "With swamp's deno 2.9.8, deno test -A --permit-no-files: 709 passed, 1 failed with the default /var TMPDIR (draft_test.ts:1266, a symlink-path assertion in a file this commit does not touch); with TMPDIR set to its real path, 710 passed, 0 failed. deno fmt --check: 117 files, clean. New tests: 4 contract tests (example with recipes parses, recipe+recipes refused, 2-20 and unique ids, doc wording), 7 model tests using the agent-exchange tags, 3 unit tests for publishedRecipes. I also ran publishedRecipes on the live draft-agent-exchange checkout, read only: it gives pick-up then hand, each with its one phrase and the unescaped empty."
+    },
+    {
+      "id": "idempotency-resilience",
+      "verdict": "pass",
+      "note": "publishedRecipes is pure and deterministic: recipes are ordered by the first agreed phrase each answers (recipes.ts:447-451), not by file or manifest order, and paths are de-duplicated with a Set (draft.ts:1626-1631). Rerunning result on the same draft and phrases gives the same recipes."
+    },
+    {
+      "id": "api-contracts",
+      "verdict": "pass",
+      "note": "build_result_v2.ts:47-66 adds optional recipes (2-20 BuildRecipeSchema, unique ids) and refuses recipe with recipes; AnyBuildResultSchema still reads v1 and v2. The writer never emits both (publishedRecipes returns {recipe} or {recipes} or an error) and lists only recipes with at least one phrase, each phrase in exactly one recipe. A single-recipe app's output is unchanged: one workflow still takes every passed phrase with no matching (recipes.ts:425-428). Low: when several recipe workflows exist but only one answers a passed phrase, it is written as recipe (doc line 81), while the recipes section (doc line 49) says recipe is for a build that published one recipe. Readers still refuse to release because the other agreed phrase is missing, so the outcome is right."
+    },
+    {
+      "id": "resource-management",
+      "verdict": "pass",
+      "note": "result reads each recipe workflow once with Deno.readTextFile (draft.ts:1637-1642), plus the manifest and listed workflows in listedRecipes as before. No process, server, timer or handle is added."
+    },
+    {
+      "id": "published-surface-hygiene",
+      "verdict": "pass",
+      "note": "SWAMP_EXTENSION_REVIEW_DIR=$PWD swamp extension push manifest.yaml --dry-run --json on 94bff72: exit 0, status dry_run, contentHash 9516d32a6a195afbda69e8c95b21492a3b0d263b704fc8e20e24b7de158bfb7b, only warning the missing review report. The new example JSON and the doc, README, manifest description, workflow-result.yaml and SKILL.md text describe recipe and recipes the way the code writes them."
+    },
+    {
+      "id": "schema-strictness",
+      "verdict": "pass",
+      "note": "BuildRecipesSchema is min(2).max(20) with a unique-id refine; the object-level refine refuses recipe and recipes together, path recipes. The contract test checks one recipe, none, 21, a duplicate id and a blank empty are each refused with one problem naming recipes, and that 20 parse."
+    },
+    {
+      "id": "lifetime-gc",
+      "verdict": "pass",
+      "note": "No resource spec, lifetime or garbageCollection setting changed. The build-result resource only gains the optional recipes field."
+    },
+    {
+      "id": "crud-completeness",
+      "verdict": "na",
+      "note": "Neither behavior manages the lifecycle of an external resource. This release changes only what result writes into the build result."
+    },
+    {
+      "id": "preflight-checks",
+      "verdict": "pass",
+      "note": "publishedRecipe runs only with publishedVersion (draft.ts:2708) and reads the checkout readiness last ran on, as before. Every refusal happens before the result is built and leaves the recipes out rather than failing the method, which is the existing behavior for one recipe."
+    },
+    {
+      "id": "instance-names",
+      "verdict": "pass",
+      "note": "MECHANICAL: no new writeResource call or instance name. result still writes build-result-<name>."
+    },
+    {
+      "id": "data-access",
+      "verdict": "pass",
+      "note": "Passed phrases come from the examples readiness recorded or the builder passed (draft.ts:1643), and recipe ids, patterns and empties from the workflows' puddlerouterRecipe tags via recipeAnswers and recipeFromWorkflow. Readiness records no per-phrase recipe id, so matching by pattern (^(?:pattern)$, case-insensitive, as droppedRecipes and puddlerouter do) is the agreed fallback."
+    },
+    {
+      "id": "version-upgrades",
+      "verdict": "pass",
+      "note": "manifest.yaml:3, draft.ts:1938 and web.ts:29 are all 2026.12.04.1, with identity upgradeAttributes entries at draft.ts:2231 and web.ts:92, and web_test.ts updated. The registry's latest was 2026.12.03.2 per the worker report; I did not query the registry myself."
+    }
+  ]
+}

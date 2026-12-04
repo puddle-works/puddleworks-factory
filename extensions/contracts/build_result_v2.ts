@@ -1,12 +1,13 @@
 /**
  * puddleworks.dev/build-result/v2 — what a build produced, where it is, and
- * the recipe it published.
+ * the recipe or recipes it published.
  *
  * v2 differs from v1 in two ways. Each example no longer carries `recipeId` or
  * `router`: the request's outcome owner tests the phrases through puddlerouter
  * and records that where the request lives, so a builder doesn't report it.
- * And the result carries the published `recipe`, so the reader can compare its
- * phrases and empty answer with the agreed spec, exactly.
+ * And the result carries the published `recipe` (or, when the build published
+ * several, `recipes`), so the reader can compare their phrases and empty
+ * answers with the agreed spec, exactly.
  *
  * Writers move to v2 once every reader accepts it; readers accept v1 and v2
  * until then. docs/contracts/build-result-v2.md describes the shape.
@@ -39,6 +40,16 @@ export const BuildRecipeSchema = z.object({
   empty: z.string().trim().min(1).max(2_000),
 });
 
+/**
+ * The recipes a build published when it published several: each with the
+ * agreed phrases it answers. 2 to 20, each id once.
+ */
+export const BuildRecipesSchema = z.array(BuildRecipeSchema).min(2).max(20)
+  .refine(
+    (recipes) => new Set(recipes.map((r) => r.id)).size === recipes.length,
+    { message: "each recipe's id must be different" },
+  );
+
 /** One build of one app spec. */
 export const BuildResultV2Schema = V1.omit({ examples: true }).extend({
   apiVersion: z.literal(BUILD_RESULT_V2),
@@ -46,6 +57,12 @@ export const BuildResultV2Schema = V1.omit({ examples: true }).extend({
   examples: BuildExamplesV2Schema.optional(),
   /** The recipe that was published, once there is one. */
   recipe: BuildRecipeSchema.optional(),
+  /** The recipes that were published, when there are several. Never with `recipe`. */
+  recipes: BuildRecipesSchema.optional(),
+}).refine((result) => !(result.recipe && result.recipes), {
+  path: ["recipes"],
+  message:
+    "recipe and recipes are never both given: recipe for one published recipe, recipes for several",
 });
 
 /** A parsed `puddleworks.dev/build-result/v2`. */

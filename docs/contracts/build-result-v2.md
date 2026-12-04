@@ -3,9 +3,9 @@
 v2 is [v1](build-result.md) with two changes, agreed for factory#78 and
 capture#27:
 
-- **The build result carries the recipe it published** (`recipe`), so the tool
-  the spec came from can compare the recipe's phrases and empty answer with the
-  agreed spec, exactly.
+- **The build result carries the recipe it published** (`recipe`, or `recipes`
+  when it published several), so the tool the spec came from can compare the
+  recipes' phrases and empty answers with the agreed spec, exactly.
 - **Router evidence is no longer in the build result.** v1's
   `examples[].recipeId` and `examples[].router` are gone. Whether a phrase is
   answered through puddlerouter is tested by the request's outcome owner, on
@@ -18,7 +18,9 @@ check, as readiness or the builder found it.
 
 - Schema and parser:
   [`extensions/contracts/build_result_v2.ts`](../../extensions/contracts/build_result_v2.ts)
-- Example: [`build-result.v2.example.json`](build-result.v2.example.json)
+- Example: [`build-result.v2.example.json`](build-result.v2.example.json), and
+  one with several recipes:
+  [`build-result.v2.recipes.example.json`](build-result.v2.recipes.example.json)
 
 ## `recipe`
 
@@ -37,6 +39,23 @@ must hold every phrase of the agreed recipe (it may hold more), and
 refused, so a recipe with nothing to say when it finds nothing can't be
 reported, and the agreed spec must say what that answer is.
 
+## `recipes`
+
+Optional, added to v2 for puddleworks-factory-szj (Capture #228): the recipes a
+build published when it published several, 2 to 20. Each is the same shape as
+`recipe` (`recipes[].id`, `recipes[].phrases`, `recipes[].empty`), and each id
+is in the list once.
+
+- `recipe` and `recipes` are never both present. A writer uses `recipe` when the
+  build published one recipe, so a reader older than `recipes` keeps working,
+  and `recipes` when it published several.
+- Each listed recipe's `phrases` are the agreed phrases that recipe answers,
+  exactly as in the spec. A recipe that answers no agreed phrase isn't listed.
+- A reader releases only when every agreed phrase is in some listed recipe's
+  `phrases`, and every listed recipe's `empty` equals the agreed `whenEmpty`.
+- An older reader drops `recipes` as an unknown field and reports the recipe as
+  missing, as it did before. There is no new `apiVersion`.
+
 ## Moving from v1
 
 Writers emit v2 once every reader accepts it, and readers accept v1 and v2 until
@@ -44,15 +63,25 @@ every writer has moved. A v1 result carries no `recipe`, so a reader that needs
 one can't release on it. Capture reads v2 from `@puddleworks/capture`
 2026.11.10.1, and Factory's `result` writes v2 from then on.
 
-## How Factory fills in `recipe`
+## How Factory fills in `recipe` or `recipes`
 
-The `@puddleworks/puddleworks-factory-result` workflow adds `recipe` only to a
-published result (`publishedVersion` given). It reads the recipe workflow in the
-checkout the latest readiness check ran on (the draft's, if none ran since the
-draft) and copies its tag's `id` and `empty`; `phrases` are the agreed phrases
-that check (or the examples passed in) found answered. The workflow is the one
-the draft wrote or, when the draft wrote none, the one tagged workflow the
-manifest lists. It leaves `recipe` out, and logs why, when there is no recipe
-file, the manifest lists several for a draft that wrote none, the tag has no
-`empty`, or no phrase was found answered. Readiness blocks a recipe whose tag
-has no `empty`.
+The `@puddleworks/puddleworks-factory-result` workflow adds them only to a
+published result (`publishedVersion` given). It reads the recipe workflows in
+the checkout the latest readiness check ran on (the draft's, if none ran since
+the draft): each workflow the manifest lists with a `puddlerouterRecipe` tag,
+and the one the draft wrote. Each recipe's `id` and `empty` are its tag's. The
+phrases are the agreed phrases that check (or the examples passed in) found
+answered.
+
+- **One recipe workflow:** it goes in `recipe`, with every phrase found
+  answered.
+- **Several:** each phrase found answered goes to the recipe whose tag's
+  `pattern` matches it the way puddlerouter does: the whole phrase, as
+  `^(?:pattern)$`, in any case. A recipe that matches no such phrase isn't
+  listed. The rest go in `recipes` or, if only one is left, in `recipe`.
+
+It leaves the recipe out, and logs why, when there is no recipe workflow, one
+can't be read or its tag has no `empty`, no phrase was found answered, two
+recipes have the same `id`, more than 20 recipes answer a phrase, or, with
+several recipes, a phrase found answered is matched by no recipe or by more than
+one. Readiness blocks a recipe whose tag has no `empty`.
