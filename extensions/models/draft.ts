@@ -1287,6 +1287,13 @@ const AssessArgsSchema = z.object({
   delivery: z.enum(["packaged_script", "scheduled_workflow"]),
   /** The name to file it under. Defaults to the request's title as a slug. */
   name: optional(z.string().regex(/^[a-z0-9][a-z0-9-]*$/)),
+  /**
+   * One of our own extensions the request asks to change, e.g.
+   * `@puddleworks/stock-count`, when the builder knows it is for an app that
+   * is already built. With no exact fit the verdict is then
+   * extend-our-extension, not build-functionality.
+   */
+  extend: optional(z.string().regex(/^@[\w.-]+\/[\w.-]+$/)),
 });
 
 type AssessArgs = z.infer<typeof AssessArgsSchema>;
@@ -2343,8 +2350,10 @@ export const model = {
       description:
         "Before anything is built, decide from the candidate methods the builder found " +
         "whether one fits an agreed outcome spec exactly: a recipe (or, for a schedule, a " +
-        "workflow) in our own extension's repo or in an external pack or app repo, or " +
-        "build-functionality when none fits. Changes nothing; records the assessment resource.",
+        "workflow) in our own extension's repo or in an external pack or app repo. When " +
+        "none fits, the verdict is extend-our-extension if extend names one of our own " +
+        "extensions that the request changes, and build-functionality if not. Changes " +
+        "nothing; records the assessment resource.",
       arguments: AssessArgsSchema,
       execute: method(async (args: AssessArgs, context: MethodContext) => {
         const from = sourceLabel(args.outcomeSpec);
@@ -2374,7 +2383,13 @@ export const model = {
           );
         }
         const name = args.name ?? slugFrom(outcome.request.title);
-        const assessment = assess(candidates, args.delivery, matches);
+        const assessment = assess(
+          candidates,
+          args.delivery,
+          matches,
+          undefined,
+          args.extend,
+        );
         const record = checkedResource("assessment", {
           name,
           specSource: from,

@@ -4,7 +4,9 @@ description: >-
   Before anything is built, decide whether an existing extension already does
   exactly what an agreed outcome spec asks, from the candidate methods the
   builder found and the fit checks each passed, and whether an existing
-  recipe already answers every example phrasing (then the verdict is done). The verdict, and every
+  recipe already answers every example phrasing (then the verdict is done).
+  When nothing fits and extend names one of our own extensions, the verdict is
+  to extend it rather than to build a new app. The verdict, and every
   candidate with whose it is and what it failed, are recorded as an
   assessment resource on the puddleworks-factory model. It changes nothing:
   the builder shows the verdict and asks before acting on it.
@@ -43,6 +45,14 @@ inputs:
         The name to file the assessment under. Leave blank for the request's
         title as a slug.
       default: ""
+    extend:
+      type: string
+      description: >-
+        One of our own extensions the request asks to change, e.g.
+        @puddleworks/stock-count, when it is for an app that is already
+        built. With no exact fit the verdict is then extend-our-extension.
+        Leave blank for a request that isn't about an existing app.
+      default: ""
   required:
     - outcomeSpec
     - candidates
@@ -72,3 +82,4 @@ jobs:
             matches: ${{ inputs.matches }}
             delivery: ${{ inputs.delivery }}
             name: ${{ inputs.name }}
+            extend: ${{ inputs.extend }}

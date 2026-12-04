@@ -142,3 +142,40 @@ Deno.test("assess: an existing recipe for every phrasing is done", async () => {
     assertEquals(data.matches.length, 2);
   }, both);
 });
+
+Deno.test("assess: with extend naming one of our extensions, the verdict is to extend it", async () => {
+  await withCandidates("[]", async (file, matches) => {
+    const ctx = makeContext();
+    await run(ctx, {
+      candidates: file,
+      matches,
+      extend: "@puddleworks/stock-count",
+    });
+    const data = ctx.writes[0].data as Record<string, unknown>;
+    assertEquals(data.verdict, "extend-our-extension");
+    assertEquals(data.chosen, {
+      extension: "@puddleworks/stock-count",
+      type: null,
+      method: null,
+    });
+    // Left blank, as a workflow passes it, it is as before.
+    const blank = makeContext();
+    await run(blank, { candidates: file, matches, extend: "" });
+    assertEquals(
+      (blank.writes[0].data as Record<string, unknown>).verdict,
+      "build-functionality",
+    );
+  });
+});
+
+Deno.test("assess: refuses to extend an extension that isn't ours, and records nothing", async () => {
+  await withCandidates("[]", async (file, matches) => {
+    const ctx = makeContext();
+    await assertRejects(
+      () => run(ctx, { candidates: file, matches, extend: "@webframp/github" }),
+      Error,
+      "not in one of our collectives",
+    );
+    assertEquals(ctx.writes, []);
+  });
+});

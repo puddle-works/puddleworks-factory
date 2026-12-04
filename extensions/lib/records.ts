@@ -210,11 +210,15 @@ export const AssessmentSchema = z.object({
   specSource: z.string(),
   delivery: z.enum(["packaged_script", "scheduled_workflow"]),
   verdict: z.enum(VERDICTS),
-  /** The candidate the verdict uses, when it uses one. */
+  /**
+   * What the verdict uses, when it uses something: an existing method, or
+   * for extend-our-extension the extension to add to, whose method is null
+   * (it doesn't exist yet), and whose type is null when none was looked at.
+   */
   chosen: z.object({
     extension: z.string(),
-    type: z.string(),
-    method: z.string(),
+    type: z.string().nullable(),
+    method: z.string().nullable(),
   }).nullable(),
   /** Every candidate looked at, whose it is, and the checks it failed. */
   candidates: z.array(CandidateSchema.extend({
