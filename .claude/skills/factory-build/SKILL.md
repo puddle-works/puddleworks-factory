@@ -191,10 +191,13 @@ Below:
   lower-case letter, digit, hyphen or underscore is written in the folder's
   name as `~` and its bytes in hex (`a/b` is `a~2fb`, `Ab` is `~41b`), so two
   ids never share a folder, even on a disk that ignores case; Capture's ids
-  need none. An id the Factory would hide part of in its records, such as a
-  link with a fragment or text that looks like a secret, is refused by the
-  extend workflow, and by the revise workflow once the app has a later
-  request. An app
+  need none. The name is 120 characters at most, and a character written as
+  `~` and hex counts three for each of its bytes. A longer id, and one the
+  Factory would hide part of in its records, such as a link with a fragment
+  or text that looks like a secret, is refused by the extend workflow, and by
+  the revise workflow once the app has a later request; an app with no later
+  request is revised whatever its id, and keeps these files in `spec/` when
+  the id is too long to name a folder. An app
   built before requests had folders keeps these files in `spec/` itself until
   `revise` or `extend` moves them, and there `RQ` is `spec`. Step 10's round
   record says which it is, as `specDir`.
@@ -1461,8 +1464,9 @@ tests, manifest or docs. On `failed`: `is for request` means the export is for
 a request the app doesn't have, so follow **Changing an app for another
 request** below; `already meets version` means the app is at that version or
 newer; `No draft` means this swamp repo's model didn't build the app, so run it
-from the one that did. `is not finished`, `request.id` … `can't be used as it
-is` and `Rename it (git mv` mean what they do in that section's table.
+from the one that did. `is not finished`, `already has version`, `request.id`
+… `can't be used as it is`, `request.id` … `is too long` and `Rename it (git
+mv` mean what they do in that section's table.
 
 A newer version of a later request, one that **Changing an app for another
 request** added, is revised the same way. Its entry in
@@ -1538,12 +1542,13 @@ manifest or docs. On `failed`:
 | Message contains                              | Meaning                                                | What unblocks it                                                |
 | --------------------------------------------- | ------------------------------------------------------ | --------------------------------------------------------------- |
 | `which NAME was built for`                    | The export is for the request the app was built for    | Follow **Revising an app that is already built**                |
-| `already has version`                         | The app has this request at another version            | That is a revision: run the revise workflow, as the message says |
+| `already has version`                         | The records or `W` hold another version or spec of it  | A revision: run the revise workflow, as the message says        |
 | `is already being changed for request`        | An earlier run did this; nothing is left to do         | Carry on from the change plan                                   |
 | `is not finished`                             | The build in hand is open, and the message says why    | Record its publish (step 12's result), or leave it: see below   |
 | `is for request` … `can't be moved`           | A file left in `W/spec/` is another request's          | Move it to that request's folder, or remove it                  |
 | `can't be built in this checkout`             | `W` holds another request's unpublished work           | Start on a branch from the app's `main`, without that work      |
 | `request.id` … `can't be used as it is`       | The Factory would hide part of the id in its records   | A new export, or an app of its own: the message says which      |
+| `request.id` … `is too long`                  | The id is past 120 characters as a folder's name       | A new export, or an app of its own: the message says which      |
 | `Rename it (git mv`                           | The first request's folder isn't named from its id     | Rename it as the message says, commit, run it again             |
 | `No draft`                                    | This swamp repo's model didn't build the app           | Run it from the one that did                                    |
 | `spec/app-spec.json` (missing, or not valid)  | The app's own spec can't be read or brought up to date | Fix it in `W`, then run it again                                |

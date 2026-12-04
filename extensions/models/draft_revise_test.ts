@@ -865,3 +865,97 @@ Deno.test("revise: an app with no later request is revised whatever its request'
     );
   });
 });
+
+// A request's folder is named from its id, 120 characters at most as a name.
+// An app with no later request needs no folder and no record of the id, so
+// it is revised whatever the id's length, in spec/ as before requests had
+// folders.
+Deno.test("revise: an app with no later request is revised however long its request's id, in spec/", async () => {
+  await withApp(async (dir, ctx) => {
+    const a = structuredClone(OUTCOME);
+    // 62 characters, 178 as a folder name.
+    a.request.id = "ORDERS/2026/" + "A".repeat(50);
+    a.agreement.specHash = await outcomeSpecHash(a);
+    await Deno.writeTextFile(
+      `${dir}/spec/outcome-spec.v1.json`,
+      JSON.stringify(a),
+    );
+    const at = (version: number) => {
+      const next = structuredClone(a);
+      next.specification.version = version;
+      return outcomeSpecHash(next).then((specHash) => {
+        next.agreement.specHash = specHash;
+        return JSON.stringify(next);
+      });
+    };
+    await run(ctx, { outcomeSpec: await at(2) });
+    await run(ctx, { outcomeSpec: await at(3) });
+    assertEquals(
+      [...Deno.readDirSync(`${dir}/spec`)].map((e) => e.name).sort(),
+      [
+        "app-spec.json",
+        "change-plan.v2.md",
+        "change-plan.v3.md",
+        "outcome-spec.v1.json",
+        "outcome-spec.v2.json",
+        "outcome-spec.v3.json",
+      ],
+    );
+    assertEquals(ctx.store.has(`requests-${NAME}`), false);
+    assertEquals(
+      (ctx.store.get(NAME) as { source: { version: number } }).source.version,
+      3,
+    );
+  });
+});
+
+// Turning to a request says "this one is being built again", at the version
+// and hash the records hold. A checkout that holds another is not that
+// build, so the turn is refused before anything is left or recorded.
+Deno.test("revise: refuses to turn to a request at a version or hash the records don't hold", async () => {
+  await withApp(async (dir, ctx) => {
+    await extend(ctx, await requestB(1));
+    await publish(ctx);
+    await run(ctx, { outcomeSpec: await requestB(2) });
+    assertEquals(requestsRecord(ctx).requests[0].source.version, 2);
+    // This checkout holds B at version 1 only, as its published branch does.
+    await Deno.remove(`${dir}/spec/requests/${B_ID}/outcome-spec.v2.json`);
+    await Deno.remove(`${dir}/spec/requests/${B_ID}/change-plan.v2.md`);
+    // The first request is revised, and B's version 2 left.
+    await run(ctx, { outcomeSpec: v2(), leave: true });
+    assertEquals(requestsRecord(ctx).building, null);
+    const record = structuredClone(requestsRecord(ctx));
+    const refused = await assertRejects(
+      async () => run(ctx, { outcomeSpec: await requestB(1), leave: true }),
+      Error,
+      `already has version 2 of request ${B_ID}'s spec, on record`,
+    );
+    assertStringIncludes(refused.message, "holds version 1");
+    assertStringIncludes(refused.message, "this is version 1");
+    assertEquals(requestsRecord(ctx), record);
+
+    // The same for the request the app was built for: the draft holds
+    // version 2 of it, and this checkout version 1.
+    await Deno.remove(`${dir}/${A_DIR}/outcome-spec.v2.json`);
+    await Deno.remove(`${dir}/${A_DIR}/change-plan.v2.md`);
+    await Deno.remove(`${dir}/spec/requests/${B_ID}`, { recursive: true });
+    await model.methods.extend.execute(
+      model.methods.extend.arguments.parse({
+        name: NAME,
+        outcomeSpec: await requestB(2),
+        leave: true,
+      }),
+      ctx,
+    );
+    assertEquals(requestsRecord(ctx).building, B_ID);
+    await publish(ctx);
+    const again = structuredClone(requestsRecord(ctx));
+    const first = await assertRejects(
+      () => run(ctx, { outcomeSpec: JSON.stringify(OUTCOME) }),
+      Error,
+      `already has version 2 of request ${OUTCOME.request.id}'s spec, on record`,
+    );
+    assertStringIncludes(first.message, "this is version 1");
+    assertEquals(requestsRecord(ctx), again);
+  });
+});

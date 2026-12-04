@@ -10,6 +10,7 @@
 import { assertEquals, assertThrows } from "jsr:@std/assert@1.0.19";
 import {
   FLAT_FILE,
+  overLong,
   recordName,
   requestDir,
   requestKey,
@@ -56,6 +57,12 @@ Deno.test("requests: any other character in an id is written as its bytes, so th
 Deno.test("requests: an empty id, or one too long for a name, is refused", () => {
   assertThrows(() => requestKey(""), Error, "request.id is empty");
   assertThrows(() => requestKey("x".repeat(121)), Error, "too long");
+  // How long an id is as a name, when that is past the limit.
+  assertEquals(overLong("x".repeat(120)), null);
+  assertEquals(overLong("x".repeat(121)), 121);
+  assertEquals(overLong("ORDERS/2026/" + "A".repeat(50)), 178);
+  // Fourteen characters of three bytes each.
+  assertEquals(overLong("\u6ce8\u6587".repeat(7)), 126);
 });
 
 Deno.test("requests: the first request keeps the app's own record names, a later one adds its key", () => {

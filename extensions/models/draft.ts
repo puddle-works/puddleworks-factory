@@ -65,6 +65,8 @@ import {
   firstDirOf,
   FLAT_DIR,
   flatFiles,
+  MAX_KEY,
+  overLong,
   recordName,
   requestDir,
   REQUESTS_DIR,
@@ -2198,6 +2200,15 @@ function heldUnpublished(
  * record names, and two such ids could share one record.
  */
 function keptId(id: string, where: string, advice = NEW_ID): void {
+  const long = overLong(id);
+  if (long !== null) {
+    throw new Error(
+      `${where} is too long to name a folder and records: ${long} ` +
+        `characters as a name, ${MAX_KEY} at most, where a character other ` +
+        "than a lower-case letter, digit, hyphen or underscore counts three " +
+        `for each of its bytes. Nothing was written. ${advice}`,
+    );
+  }
   const kept = safeText(id);
   if (kept === id) return;
   throw new Error(
@@ -2210,9 +2221,10 @@ function keptId(id: string, where: string, advice = NEW_ID): void {
 }
 
 /** What to do about a request whose id `keptId` refuses, before it is built. */
-const NEW_ID = "Ask for the request to be exported again under an id the " +
-  "records keep whole (letters, digits, hyphens and underscores always " +
-  "are), then run this again with that export.";
+const NEW_ID = "Ask for the request to be exported again under an id of " +
+  "lower-case letters, digits, hyphens and underscores, which the records " +
+  `always keep whole, ${MAX_KEY} characters at most, then run this again ` +
+  "with that export.";
 
 /**
  * Refuse the id of the request an app was built for, found at `at`, when a
@@ -2231,9 +2243,9 @@ function keptFirstId(
     `${at ?? "The outcome spec"}'s request.id, the id of the request ` +
       `${name} was built for,`,
     `${name} can still be revised for the request it was built for while ` +
-      "it has no other request, since no record then holds that id, but " +
-      `it can't be changed for another one. Build request ${id} as an app ` +
-      "of its own.",
+      "it has no other request, since nothing is then named or recorded " +
+      `by that id, but it can't be changed for another one. Build request ` +
+      `${id} as an app of its own.`,
   );
 }
 
@@ -2259,6 +2271,37 @@ function refuseHeld(
       "refuse what they find here. Nothing was written or recorded. Use a " +
       "branch from main, in a checkout without that request's work, and " +
       "run this again there.",
+  );
+}
+
+/**
+ * Refuse a request given at another version or hash than the records hold
+ * for it. What is on record changes only by a revision, which writes what
+ * changed; extend and a revise that only turns to a request would otherwise
+ * set the record to, or build at, whatever a checkout holds.
+ */
+function asRecorded(
+  name: string,
+  id: string,
+  held: { version?: number; specHash?: string } | undefined,
+  given: { version: number; specHash: string },
+  checkout: { dir: string; version: number } | null,
+): void {
+  if (held?.version === undefined) return;
+  const version = held.version !== given.version;
+  if (!version && (held.specHash ?? given.specHash) === given.specHash) return;
+  throw new Error(
+    `${name} already has version ${held.version} of request ${id}'s spec, ` +
+      `on record${
+        checkout
+          ? `, though ${checkout.dir} in this checkout holds version ` +
+            `${checkout.version}`
+          : ""
+      }; this is ${
+        version ? `version ${given.version}` : "another spec at that version"
+      }. A request's spec changes only by a revision, to a newer version: ` +
+      `on the branch that holds version ${held.version} as recorded, run ` +
+      "@puddleworks/puddleworks-factory-revise with the version to build.",
   );
 }
 
@@ -2395,6 +2438,21 @@ function firstRequest(
   if ("problem" in found) throw new Error(found.problem);
   const held = latestAgreed(files, found.dir);
   if (held) {
+    // An id too long to name a folder: its files stay in spec/, as before
+    // requests had folders. Whether that will do is the caller's to say.
+    const long = overLong(held.spec.request.id);
+    if (long !== null && found.dir === FLAT_DIR) {
+      return { first: held, at: held.path, moves: [], files };
+    }
+    if (long !== null) {
+      throw new Error(
+        `${found.dir} holds the outcome spec of the request ${name} was ` +
+          `built for, whose id is too long to name a folder (${long} ` +
+          `characters as a name, ${MAX_KEY} at most). Such a request keeps ` +
+          `its files in ${FLAT_DIR}/ itself: move them there (git mv), then ` +
+          "run this again.",
+      );
+    }
     // A folder made by hand under the plain id, where the id is written
     // another way, is not the one this request's files are written to.
     const named = requestDir(held.spec.request.id);
@@ -3024,10 +3082,17 @@ export const model = {
         "built. extend's and revise's optional leave, the user's yes, " +
         "leaves such a build, and the requests record keeps what was left " +
         "in its optional left. extend and revise also refuse a checkout " +
-        "that holds another later request never published, and extend a " +
-        "request the records hold at another version. extend, and revise " +
-        "once the app has a later request, refuse a request id the records " +
-        "would not keep as it is given, one the redactor changes; both " +
+        "that holds another later request never published, and a request " +
+        "given at another version or spec hash than the records hold: " +
+        "extend always, revise when it only turns to that request. A " +
+        "request's folder and records are named from its id, 120 characters " +
+        "at most as a name, where a character other than a lower-case " +
+        "letter, digit, hyphen or underscore counts three for each byte. " +
+        "extend, and revise once the app has a later request, refuse a " +
+        "request id that is longer, and one the records would not keep as " +
+        "it is given, one the redactor changes; an app with no later " +
+        "request is revised whatever its request's id, in spec/ when the id " +
+        "is too long to name a folder. Both " +
         "refuse a first request whose folder is not named as its id is " +
         "written; the requests record lists a request once. round carries " +
         "no review, and leaves no copy in the temp folder, when the " +
@@ -3677,8 +3742,10 @@ export const model = {
         "when that turns away from another request's build that the records say is open, " +
         "it refuses as extend does, and leave=true, the user's yes, leaves that build and " +
         "records it. Refuses a checkout that holds another later request never published, " +
+        "a turn to a request at another version or spec hash than the records hold, " +
         "a first request whose folder is not named as its id is written and, once the app " +
-        "has a later request, a request id the records would not keep as it is given. It " +
+        "has a later request, a request id too long to name a folder (120 characters as a " +
+        "name) or that the records would not keep as it is given. It " +
         "never touches the app's code, tests, manifest or docs: the builder works from the plan.",
       arguments: ReviseArgsSchema,
       execute: method(async (args: ReviseArgs, context: MethodContext) => {
@@ -3728,7 +3795,11 @@ export const model = {
           keptId(id, "The outcome spec's request.id");
           keptFirstId(args.name, first, at, id);
         }
-        const dir = requestDir(id);
+        // The first request's files are in its folder by now, or still in
+        // spec/ when its id is too long to name one.
+        const dir = !later && first
+          ? first.path.slice(0, first.path.lastIndexOf("/"))
+          : requestDir(id);
         const old = later ? latestAgreed(files, dir) : first;
         if (!old) {
           if (first) {
@@ -3769,6 +3840,17 @@ export const model = {
         if (to <= from && !finishing && !turning) {
           throw new Error(
             `${args.name} already meets version ${from} of the spec; this is version ${to}.`,
+          );
+        }
+        // Turning says this request is being built again, as the records
+        // hold it: not at whatever version this checkout happens to hold.
+        if (turning) {
+          asRecorded(
+            args.name,
+            id,
+            later ? entry?.source : draft.data.source,
+            { version: to, specHash: now.agreement.specHash },
+            { dir, version: from },
           );
         }
         // Turning to another request than the one in hand leaves that
@@ -3928,7 +4010,8 @@ export const model = {
         "readiness and result file what they find under the request being built; " +
         "leave=true, the user's yes, leaves that build and records it. Refuses a " +
         "checkout that holds a later request never published, a request the records " +
-        "hold at another version, a request id the records would not keep as it is " +
+        "hold at another version or spec hash, a request id too long to name a folder " +
+        "(120 characters as a name) or that the records would not keep as it is " +
         "given, and a first request whose folder is not named as its id is written. " +
         "It never touches the app's code, " +
         "tests, manifest or docs: the builder works from the plan.",
@@ -3994,20 +4077,13 @@ export const model = {
         }
         // The version on record changes only by a revision, which writes
         // what changed: this would set the record to another, older or newer.
-        if (entry && entry.source.version !== to) {
-          throw new Error(
-            `${args.name} already has version ${entry.source.version} of ` +
-              `request ${id}'s spec, on record${
-                old
-                  ? `, though ${dir} in this checkout holds version ${from}`
-                  : ""
-              }; this is version ${to}. A request's version changes only by ` +
-              `a revision: on the branch that holds version ` +
-              `${entry.source.version}, run ` +
-              "@puddleworks/puddleworks-factory-revise with the version to " +
-              "build.",
-          );
-        }
+        asRecorded(
+          args.name,
+          id,
+          entry?.source,
+          { version: to, specHash: now.agreement.specHash },
+          old ? { dir, version: from } : null,
+        );
         const met = entry?.source.version === to;
         if (old && met && recorded?.building === id) {
           throw new Error(
@@ -4069,8 +4145,7 @@ export const model = {
               recordedAt: new Date().toISOString(),
               // Started again where its folder is missing: what was
               // published at this version and hash still is.
-              ...(met && entry?.published !== undefined &&
-                  entry.source.specHash === source.specHash
+              ...(met && entry?.published !== undefined
                 ? { published: entry.published }
                 : {}),
             }),

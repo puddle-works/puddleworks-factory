@@ -28,7 +28,7 @@ export const FLAT_FILE =
   /^(outcome-spec\.[^/]*\.json|acceptance\.json|change-plan\.[^/]*\.md)$/;
 
 /** The longest key a folder and a record name take. */
-const MAX_KEY = 120;
+export const MAX_KEY = 120;
 
 /**
  * A request's id as one plain folder name, and as the end of a record's name.
@@ -37,6 +37,26 @@ const MAX_KEY = 120;
  * and its UTF-8 bytes in hex. So no id can leave the folder, and two ids
  * never share a key, not even on a disk that ignores case.
  */
+const keyOf = (id: string) =>
+  id.replace(
+    /[^a-z0-9_-]/gu,
+    (c) =>
+      Array.from(
+        new TextEncoder().encode(c),
+        (b) => `~${b.toString(16).padStart(2, "0")}`,
+      ).join(""),
+  );
+
+/**
+ * How long an id is as a key, when that is past the limit: every character
+ * a key writes as `~` and hex counts three for each of its bytes. Null for an
+ * id short enough to name a folder.
+ */
+export function overLong(id: string): number | null {
+  const length = keyOf(id).length;
+  return length > MAX_KEY ? length : null;
+}
+
 export function requestKey(id: string): string {
   if (id === "") {
     throw new Error(
@@ -45,14 +65,7 @@ export function requestKey(id: string): string {
         "it was agreed.",
     );
   }
-  const key = id.replace(
-    /[^a-z0-9_-]/gu,
-    (c) =>
-      Array.from(
-        new TextEncoder().encode(c),
-        (b) => `~${b.toString(16).padStart(2, "0")}`,
-      ).join(""),
-  );
+  const key = keyOf(id);
   if (key.length > MAX_KEY) {
     throw new Error(
       `The outcome spec's request.id is too long to name a folder (${key.length} ` +

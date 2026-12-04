@@ -953,3 +953,83 @@ Deno.test("extend: a later request's publication is its own record, run from its
     assertEquals(ctx.store.get(`publication-${NAME}`), first);
   });
 });
+
+// A folder's name is 120 characters at most, and a character other than a
+// lower-case letter, digit, hyphen or underscore counts three for each byte.
+// The refusal names the id that is too long and where it was found.
+Deno.test("extend: a request id too long for a folder is refused by name, the built request's too", async () => {
+  await withApp("flat", async (dir, ctx) => {
+    const long = "ORDERS/2026/" + "A".repeat(50);
+    const before = await snapshot(dir);
+    // The new request's own id.
+    const mine = await assertRejects(
+      async () =>
+        run(ctx, {
+          outcomeSpec: await requestB((s) => {
+            s.request.id = long;
+          }),
+        }),
+      Error,
+      "The outcome spec's request.id",
+    );
+    assertStringIncludes(mine.message, "178 characters as a name, 120 at most");
+    assertStringIncludes(mine.message, "exported again under an id");
+    assertEquals(await snapshot(dir), before);
+
+    // The id of the request the app was built for, in the checkout.
+    const a = structuredClone(A);
+    a.request.id = long;
+    a.agreement.specHash = await outcomeSpecHash(a);
+    await Deno.writeTextFile(
+      `${dir}/spec/outcome-spec.v1.json`,
+      JSON.stringify(a),
+    );
+    const held = await snapshot(dir);
+    const built = await assertRejects(
+      async () => run(ctx, { outcomeSpec: await requestB() }),
+      Error,
+      "spec/outcome-spec.v1.json's request.id",
+    );
+    assertStringIncludes(built.message, `${NAME} was built for`);
+    assertStringIncludes(
+      built.message,
+      "178 characters as a name, 120 at most",
+    );
+    assertStringIncludes(built.message, "can still be revised");
+    assertStringIncludes(built.message, "as an app of its own");
+    assertEquals(
+      built.message.includes("The outcome spec's request.id"),
+      false,
+    );
+    assertEquals(await snapshot(dir), held);
+    assertEquals(ctx.store.has(`requests-${NAME}`), false);
+  });
+});
+
+// Two specifications agreed under one id and version can't both be the
+// request. The record holds one; extend doesn't replace it with the other,
+// with or without the request's folder in the checkout.
+Deno.test("extend: refuses another spec at the version the records hold, where the folder is missing too", async () => {
+  await withApp("folders", async (dir, ctx) => {
+    await run(ctx, { outcomeSpec: await requestB() });
+    await publish(ctx, "2026.12.04.1");
+    const record = structuredClone(requests(ctx));
+    const other = await requestB((s) => {
+      s.specification.acceptanceCriteria.push({ id: "AC9", text: "Other" });
+    });
+    await Deno.remove(`${dir}/${B_DIR}`, { recursive: true });
+    const before = await snapshot(dir);
+    const refused = await assertRejects(
+      () => run(ctx, { outcomeSpec: other }),
+      Error,
+      `already has version 1 of request ${B_ID}'s spec, on record`,
+    );
+    assertStringIncludes(refused.message, "another spec at that version");
+    assertEquals(await snapshot(dir), before);
+    assertEquals(requests(ctx), record);
+    assertEquals(
+      (requests(ctx).requests[0] as { published?: string }).published,
+      "2026.12.04.1",
+    );
+  });
+});

@@ -469,16 +469,19 @@ and `plan-review-NAME.REQUEST`, and `publication` writes
 `publication-NAME.REQUEST`, where `REQUEST` is the request's id, with any
 character that isn't a lower-case letter, digit, hyphen or underscore written as
 `~` and its bytes in hex, so two ids never share a folder or a record, even on a
-disk that ignores case. `extend`, and `revise` once the app has a later request,
-refuse an id the records would not keep as it is given, such as a link with a
-fragment or text that looks like a secret. Both refuse a first request's folder
-that is not named this way. It has its own two review rounds, readiness checks
-its acceptance criteria, its map and its phrases, and its build result names it
-as the `source` and carries the recipes that answer its phrases. The records of
-the request the app was built for keep the app's own names (`readiness-NAME`)
-and are not changed. Which request is being built is in `requests-NAME`;
-`revise` for another of the app's requests makes that one the request being
-built again.
+disk that ignores case. Written that way an id may be 120 characters at most,
+and a character written as `~` and hex counts three for each of its bytes.
+`extend`, and `revise` once the app has a later request, refuse a longer id, and
+one the records would not keep as it is given, such as a link with a fragment or
+text that looks like a secret. An app with no later request is revised whatever
+its request's id; when the id is too long to name a folder, that request's files
+stay in `spec/`. Both refuse a first request's folder that is not named this
+way. It has its own two review rounds, readiness checks its acceptance criteria,
+its map and its phrases, and its build result names it as the `source` and
+carries the recipes that answer its phrases. The records of the request the app
+was built for keep the app's own names (`readiness-NAME`) and are not changed.
+Which request is being built is in `requests-NAME`; `revise` for another of the
+app's requests makes that one the request being built again.
 
 One request is built at a time, and `round`, `readiness` and `result` file what
 they find under it, so each request needs a branch and checkout of its own.
@@ -490,13 +493,14 @@ with `result` first, or, for a build that will not be published, run `extend`
 with `leave=true`: the user's yes to leaving it, kept under `left` in
 `requests-NAME`. `revise` refuses the same way, and takes the same `leave=true`,
 when it would turn to another request than the one being built. Both refuse a
-checkout that holds another later request never published, and `extend` a
-request the records hold at another version. `round` and `result` refuse, and
-`readiness` blocks, a checkout that doesn't hold the outcome spec of the later
-request being built, at the version and hash recorded, and one that holds a
-later request never published that isn't the one being built. What they can't
-tell, such as a patch built in a checkout that also holds the request last
-built, is for the builder to check: the factory-build skill says how.
+checkout that holds another later request never published, and a request given
+at another version or spec hash than the records hold: `extend` always, `revise`
+when it only turns to that request. `round` and `result` refuse, and `readiness`
+blocks, a checkout that doesn't hold the outcome spec of the later request being
+built, at the version and hash recorded, and one that holds a later request
+never published that isn't the one being built. What they can't tell, such as a
+patch built in a checkout that also holds the request last built, is for the
+builder to check: the factory-build skill says how.
 
 A move into the first request's folder that stopped part way, with some of its
 files in the folder and some still in `spec/`, is finished the next time
