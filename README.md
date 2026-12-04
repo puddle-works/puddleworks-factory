@@ -395,9 +395,13 @@ public, 404 private. A package public without a public decision fails the run.
 Where a package is shared privately, sharing means adding someone to the
 collective, and a copy someone already pulled keeps working after they leave it.
 
-The Stagecraft definition (`docs/stagecraft/factory-build.yaml`) still sets the
-manifest's visibility to the choice and pushes with it. Until it follows the
-private-first step, drive public builds with the skill's own steps.
+Factory's Stagecraft definition (`docs/stagecraft/factory-build.yaml`, run by
+the Swamp team's `@swamp/stagecraft` extension) follows the same order. Its
+visibility stage keeps the manifest private whatever the choice, its release
+stage always pushes private and never makes the GitHub repo public, and for a
+public decision a `publication` stage after the release asks the person again,
+records their name, and passes only when Factory's `publication` workflow ran
+with that name and the registry shows the package public.
 
 The last step is to record the file against the request, in the tool the spec
 came from. Factory doesn't call that tool; the builder runs the tool's own

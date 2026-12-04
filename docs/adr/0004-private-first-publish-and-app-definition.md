@@ -50,7 +50,11 @@ they have tried the published version. swamp now has
 - A public app's GitHub repo is private at its first push, so the registry can't
   award `repository-verified` then; its grade may stay B until it rescores. Not
   yet checked.
-- The Stagecraft definition still pushes with the chosen visibility. Its
-  visibility and release stages need changing to match, which is separate work.
+- Factory's Stagecraft definition (`docs/stagecraft/factory-build.yaml`) follows
+  this too (Mark's answer FUP a, 2026-12-04): its visibility stage keeps the
+  manifest private whatever the choice, its release stage always pushes private,
+  and a new `publication` stage carries out a public decision through the
+  `publication` workflow, only with the name of the person who said yes, and
+  needs the registry to answer 200. `@swamp/stagecraft` itself is unchanged.
 - Readiness now starts swamp to load the type for every app, not only apps with
   a recipe.

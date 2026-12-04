@@ -1239,7 +1239,7 @@ F=models/@swamp/stagecraft/factory/factory-build.yaml
 swamp behavior run factory-build validate 2>&1 | grep "factory 'factory-build' is valid"
 ```
 
-Expect `factory 'factory-build' is valid: 20 stages (…), 1 warning(s), 12 saved
+Expect `factory 'factory-build' is valid: 21 stages (…), 1 warning(s), 13 saved
 scenario(s) passed`. The one warning is the plan loop of Stagecraft's own
 example, kept as written. Anything else, or no line: stop and show the user the
 output.
@@ -1283,6 +1283,7 @@ serve`, which prints the page's address.
 | `pr`                                     | Step 10's readiness, then step 11, then step 12's first readiness check                                                                               | `pull-request` (`commit` is `change-summary`'s, `head` the commit you pushed), `readiness` (for `head`), and, only if it is ready, `publish-request` with readiness's `summary`                                          | `publish-approval`: show `publish-request` and the summary     |
 | `pre-publish`                            | Step 12's readiness on `head`, the PR's head and the spec version check. Publish nothing                                                              | `publish-check`, with `passed` true only if all three hold                                                                                                                                                                 |                                                                |
 | `release`                                | Below                                                                                                                                                 | `release`                                                                                                                                                                                                                  |                                                                |
+| `publication`                            | Below. Only for a public decision                                                                                                                     | the user's `public-go-ahead` (`by`, their name), `publication`                                                                                                                                                             | `public-approval`                                              |
 | `record`                                 | Step 12's result workflow, then step 13                                                                                                               | `capture-record`                                                                                                                                                                                                           |                                                                |
 
 A decision is the user's: run `approve` or `decline` for its gate, with
@@ -1298,21 +1299,33 @@ then the round workflow again with `grant=true`. Factory's count is the one that
 holds; if the two disagree (after a `reset`, say), follow Factory's.
 
 **Release.** `release` is Stagecraft's example stage, so its printed prompt is
-generic: publish exactly the approved request instead. With `publish-request`'s
-`head`, `version` and `visibility` (`V`), from `W` checked out at `head`: for
-public, `gh repo edit ORG/NAME --visibility public
---accept-visibility-change-consequences` first, then `(cd W && make publish
-VISIBILITY=V)`. The Stagecraft definition doesn't yet push private first, as
-step 12 now does: see the README's note on it. Never pass `--visibility` or `--yes`, and never merge the PR.
-Record `release`:
+generic: publish exactly the approved request instead, always private, as step
+12 does. With `publish-request`'s `head` and `version`, from `W` checked out at
+`head`, run `(cd W && make publish VISIBILITY=private)`, whatever the user
+decided. Don't touch the GitHub repo's visibility here. Never pass
+`--visibility` or `--yes`, and never merge the PR. Record `release`, with `D`
+`publish-request`'s `visibility`, the user's decision:
 
 ```json
 {"via": "registry-push", "commit": "<change-summary's commit>", "head": "<publish-request's head>",
- "version": "VERSION", "visibility": "V", "url": "https://swamp-club.com/extensions/COLLECTIVE/NAME"}
+ "version": "VERSION", "visibility": "private", "decision": "D",
+ "url": "https://swamp-club.com/extensions/COLLECTIVE/NAME"}
 ```
 
-`commit` is the reviewed commit, which the example's gate checks; `head` and
-`visibility` are what `record` checks against the approval. If `make publish`
+`commit` is the reviewed commit, which the example's gate checks; `head` is
+what `record` checks against the approval, and `visibility` must be `private`.
+For `D` = `private`, take `released`. For `D` = `public`, take `make-public`.
+
+**Publication.** Only for a public decision. Making it public can't be undone,
+so ask the user again with `AskUserQuestion`, naming the package. Only on yes,
+record their name as `public-go-ahead` (`{"by": "PERSON"}`) and `approve`
+`public-approval` on their word. Then run step 12's public commands, with
+`approvedBy` exactly the name in `public-go-ahead`, and record the
+`publication` record (`swamp data query 'behavior("puddleworks-factory") && name
+== "publication-NAME"' --select content --json | jq '.results[0]'`) as
+`publication`. `published` needs `approvedBy` to match, the registry's answer
+200 and no problems. On `failed`, tell the user each problem; the package stays
+private until they decide (`rework`, manual). If `make publish`
 stops, nothing was published: record nothing, tell the user what it lists, and
 take `rework` back to `implement` on their word. The work item ends at `done`
 (or `reused`, or `abandoned`).
