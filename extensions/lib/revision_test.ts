@@ -167,3 +167,24 @@ Deno.test("revision: a request with no phrases or criteria says so in its plan",
   assertStringIncludes(plan, "No acceptance criteria were agreed.");
   assertStringIncludes(plan, "No phrases were agreed.");
 });
+
+// The app definition (ADR 0004) is written by render with the draft. revise
+// and extend write no code and no manifest, so their plans say who keeps it.
+Deno.test("revision: both plans say to keep the app definition in step, or to write it for an older app", () => {
+  const now = v2((s) => {
+    s.scope.out.push("Sending orders");
+  });
+  const b = structuredClone(V1);
+  b.request.id = "req-b";
+  for (
+    const plan of [
+      changePlan("stock", V1, now, specChanges(V1, now)),
+      changePlan("stock", V1, now, specChanges(V1, now), { later: true }),
+      extensionPlan("stock", { purpose: "Count.", outOfScope: [] }, b),
+    ]
+  ) {
+    assertStringIncludes(plan, "stock.app-definition.json");
+    assertStringIncludes(plan, "additionalFiles");
+    assertStringIncludes(plan, "docs/contracts/app-definition.md");
+  }
+});

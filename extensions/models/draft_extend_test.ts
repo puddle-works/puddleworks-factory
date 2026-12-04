@@ -13,7 +13,8 @@ import {
   assertRejects,
   assertStringIncludes,
 } from "jsr:@std/assert@1.0.19";
-import { model } from "./draft.ts";
+import { stub } from "jsr:@std/testing@1.0.21/mock";
+import { io, model } from "./draft.ts";
 import { appCheckout, approved } from "../lib/target_testing.ts";
 import { roundRecord } from "../lib/evidence_testing.ts";
 import { outcomeSpecHash } from "../lib/spec_source.ts";
@@ -873,5 +874,82 @@ Deno.test("extend: refuses a request the records hold at another version, and po
       assertEquals(await snapshot(dir), before);
       assertEquals(requests(ctx), record);
     }
+  });
+});
+
+// The app definition (ADR 0004) is the app's, one file at the root of its
+// repo. A later request's build result names the one in the checkout that
+// request was built in, wherever the first draft was written.
+Deno.test("extend: a later request's build result names the app definition in its own checkout", async () => {
+  await withApp("folders", async (dir, ctx) => {
+    await run(ctx, { outcomeSpec: await requestB() });
+    // The first draft's worktree is long gone.
+    ctx.store.set(NAME, { ...ctx.store.get(NAME)!, targetDir: `${dir}-gone` });
+    const out = `${dir}/out/${NAME}.build-result.json`;
+    await Deno.mkdir(`${dir}/out`);
+    await model.methods.result.execute(
+      model.methods.result.arguments.parse({
+        name: NAME,
+        buildRef: "c5aaad329c9ceb4edc0504a98ff5d6e5528ac8fd",
+        out,
+      }),
+      ctx,
+    );
+    const file = `${NAME}.app-definition.json`;
+    assertEquals(
+      ctx.store.get(`build-result-${NAME}.${B_ID}`)!.appDefinition,
+      file,
+    );
+    assertEquals(
+      await Deno.readTextFile(`${dir}/out/${file}`),
+      await Deno.readTextFile(`${dir}/${file}`),
+    );
+  });
+});
+
+// Carrying out a publication decision is part of one build, so a later
+// request's is a record of its own, and swamp runs in that request's checkout.
+Deno.test("extend: a later request's publication is its own record, run from its own checkout", async () => {
+  await withApp("folders", async (dir, ctx) => {
+    const calls: Array<[string[], string | undefined]> = [];
+    const swamp = {
+      ...ctx,
+      runSwamp: (args: string[], cwd?: string) => {
+        calls.push([args, cwd]);
+        return Promise.resolve({
+          code: 0,
+          stdout: JSON.stringify({ before: "private", after: "private" }),
+          stderr: "",
+        });
+      },
+    };
+    using _fetch = stub(
+      io,
+      "fetch",
+      () => Promise.resolve(new Response("{}", { status: 404 })),
+    );
+    const publication = () =>
+      model.methods.publication.execute(
+        model.methods.publication.arguments.parse({
+          name: NAME,
+          decision: "private",
+        }),
+        swamp,
+      );
+    await publication();
+    const first = structuredClone(ctx.store.get(`publication-${NAME}`)!);
+    assertEquals("request" in first, false);
+    assertEquals(calls.at(-1)![1], dir);
+
+    await run(ctx, { outcomeSpec: await requestB() });
+    ctx.store.set(NAME, { ...ctx.store.get(NAME)!, targetDir: `${dir}-gone` });
+    await publication();
+    const later = ctx.store.get(`publication-${NAME}.${B_ID}`)!;
+    assertEquals(later.request, B_ID);
+    assertEquals(later.decision, "private");
+    assertEquals(later.problems, []);
+    assertEquals(calls.at(-1)![1], dir);
+    // The first request's publication is as it was.
+    assertEquals(ctx.store.get(`publication-${NAME}`), first);
   });
 });

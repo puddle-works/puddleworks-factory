@@ -452,16 +452,21 @@ swamp workflow run @puddleworks/puddleworks-factory-extend \
 
 Neither drafts a skeleton or touches the code, tests, manifest or docs: work
 from the change plan, on a branch of the app's repo, then run the visibility
-check, the review rounds, readiness and the result as for a first build.
-`extend` refuses the request the app was built for, and a newer version of a
-request it already has: those are revisions. `revise` refuses a request the app
-doesn't have.
+check, the review rounds, readiness, the result and the publication step as for
+a first build. That includes `NAME.app-definition.json`: it is the app's, so the
+plan tells the builder to keep it in step with the settings, and to write it for
+an app built before Factory wrote one, which readiness otherwise blocks. The
+package keeps the visibility it has, so a new version of a public package is
+public whatever is decided for it. `extend` refuses the request the app was
+built for, and a newer version of a request it already has: those are revisions.
+`revise` refuses a request the app doesn't have.
 
 `extend` records its request as the one being built, and that request then has
 records of its own: `round`, `readiness`, `result`, `visibility` and
 `planReview` read and write `review-rounds-NAME.REQUEST`,
 `readiness-NAME.REQUEST`, `build-result-NAME.REQUEST`, `visibility-NAME.REQUEST`
-and `plan-review-NAME.REQUEST`, where `REQUEST` is the request's id, with any
+and `plan-review-NAME.REQUEST`, and `publication` writes
+`publication-NAME.REQUEST`, where `REQUEST` is the request's id, with any
 character that isn't a lower-case letter, digit, hyphen or underscore written as
 `~` and its bytes in hex, so two ids never share a folder or a record, even on a
 disk that ignores case. `extend`, and `revise` once the app has a later request,

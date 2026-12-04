@@ -176,6 +176,7 @@ export function changePlan(
       : []),
     "- Agree with the user any change to inputs, settings, output or delivery in spec/app-spec.json; do not guess.",
     "- Update the app's section of CLAUDE.md (purpose, inputs, settings, out of scope) and the README to match.",
+    `- Keep ${name}.app-definition.json, at the repo's root, in step with the app's settings: it lists each one and whether it is secret, ships in the package (the manifest's additionalFiles), and readiness checks it against the type. An app built before app definitions has none: write it as docs/contracts/app-definition.md in the Factory says, and list it in additionalFiles.`,
     "- Bump the manifest's version.",
     "- Change the finished code only where this plan says; keep everything else as it is.",
   );
@@ -263,6 +264,7 @@ export function extensionPlan(
     `- Write a test (or a manual check) for each acceptance criterion first. The reviewer maps them in ${dir}/acceptance.json; the requests before this one keep their own maps.`,
     "- A phrase needs a recipe that answers it: a recipe workflow of its own for a new method, listed in the manifest, or a wider pattern on one that is there. Readiness checks this request's phrases, and its build result reports the recipes that answer them.",
     "- Update the app's section of CLAUDE.md (purpose, inputs, settings, out of scope) and the README to match.",
+    `- Keep ${name}.app-definition.json, at the repo's root, in step with the app's settings: it lists each one and whether it is secret, ships in the package (the manifest's additionalFiles), and readiness checks it against the type. An app built before app definitions has none: write it as docs/contracts/app-definition.md in the Factory says, and list it in additionalFiles.`,
     "- Bump the manifest's version.",
     "- Change the finished code only where this request needs it; keep everything else as it is.",
   ];

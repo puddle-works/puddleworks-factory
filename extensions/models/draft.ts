@@ -1474,6 +1474,8 @@ const PublicationSchema = z.object({
   extension: z.string(),
   decision: z.enum(["public", "private"]),
   approvedBy: z.string().optional(),
+  /** The later request whose build this step was of, when it was one. */
+  request: z.string().optional(),
   /** The visibility swamp reported before and after. */
   before: z.string().nullable(),
   after: z.string().nullable(),
@@ -2977,6 +2979,19 @@ export const model = {
     {
       toVersion: "2026.12.04.2",
       description:
+        "Every build ships an app definition, and the first push is always " +
+        "private (ADR 0004). render writes <name>.app-definition.json, a " +
+        "puddleworks.dev/app-definition/v1 of the spec's settings, and lists " +
+        "it in the manifest's additionalFiles; readiness blocks when it is " +
+        "missing, not shipped, for another package or disagrees with the " +
+        "type's global arguments, and now starts swamp to load the type for " +
+        "every app; build results gain optional appDefinition, and result " +
+        "writes a copy beside out. Adds the publication method, workflow and " +
+        "resource (publication-<name>): after the private push it makes the " +
+        "package public only with approvedBy, then asks the registry with no " +
+        "login. An app built before this release has no app definition: " +
+        "readiness blocks its next build until one is written and listed in " +
+        "additionalFiles, as revise's and extend's change plans say. " +
         "A new request can change an app another request built. Adds the " +
         "extend method and workflow: it writes the request's outcome spec " +
         "and a change plan, lists it in the app spec's new optional " +
@@ -2995,7 +3010,10 @@ export const model = {
         "keep their names and are not rewritten. Review rounds records gain " +
         "optional request and specDir, readiness records optional request, " +
         "and a later request's entry in the requests record optional " +
-        "published, which result sets. revise also takes a later request to " +
+        "published, which result sets. A later request's build result names " +
+        "the app definition in its own checkout, and its publication is a " +
+        "record of its own, with the request in its new optional request. " +
+        "revise also takes a later request to " +
         "a newer version, and makes the request it is given the one being " +
         "built. round and result refuse, and readiness blocks, a checkout " +
         "that is not the request's being built, and extend refuses while " +
@@ -3086,7 +3104,7 @@ export const model = {
     },
     publication: {
       description:
-        "The last publication step of an app: the decision, who said yes to it, the visibility swamp reported before and after, and what the registry answered someone not signed in.",
+        "The last publication step of an app: the decision, who said yes to it, the visibility swamp reported before and after, and what the registry answered someone not signed in. A later request that changes the app has a record of its own.",
       schema: PublicationSchema,
       lifetime: "infinite" as const,
       garbageCollection: 20,
@@ -3536,9 +3554,10 @@ export const model = {
             context,
           )
           : undefined;
+        // The app definition is the app's, in the checkout this build is of.
         const definition = await shippedDefinition(
           draft.data,
-          checkedNow ? readiness.data!.targetDir : draft.data.targetDir,
+          checkout,
           context,
         );
         const candidate: BuildResultV2 = {
@@ -4628,7 +4647,8 @@ export const model = {
         "for private, change nothing. Then check from outside: the registry API, " +
         "asked with no login, must answer 200 for public and 404 for private, so a " +
         "package that is public without a public decision is flagged. Records the " +
-        "publication resource, and fails on any problem.",
+        "publication resource, one for each request the app is built or changed " +
+        "for, and fails on any problem.",
       arguments: PublicationArgsSchema,
       execute: method(async (args: PublicationArgs, context: MethodContext) => {
         context.logger.info("Checking the publication of {name}: {decision}", {
@@ -4645,6 +4665,9 @@ export const model = {
               "Run @puddleworks/puddleworks-factory-build for the spec first.",
           );
         }
+        // The decision is one build's: the request's being built, with a
+        // record of its own, in that build's checkout.
+        const build = await buildOf(context, draft.data);
         const pkg = draft.data.modelType;
         const problems: string[] = [];
         const swamp = context.runSwamp ?? realSwamp;
@@ -4652,7 +4675,7 @@ export const model = {
           ? ["--set", "public", "--yes"]
           : [];
         const cmd = ["extension", "visibility", pkg, ...set, "--json"];
-        const out = await swamp(cmd, draft.data.targetDir);
+        const out = await swamp(cmd, build.draft.targetDir);
         let before: string | null = null;
         let after: string | null = null;
         if (out.code !== 0) {
@@ -4698,9 +4721,10 @@ export const model = {
         }
         const handle = await context.writeResource(
           "publication",
-          `${RESOURCE_PREFIX.publication}${args.name}`,
+          build.record(RESOURCE_PREFIX.publication),
           {
             name: args.name,
+            ...(build.later ? { request: build.later.id } : {}),
             extension: pkg,
             decision: args.decision,
             ...(args.approvedBy ? { approvedBy: args.approvedBy } : {}),

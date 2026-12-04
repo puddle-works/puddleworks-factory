@@ -1484,6 +1484,21 @@ of `W/CLAUDE.md` and `W/README.md`, and give the manifest a new `version:`.
 Wherever a step says `draft/NAME`, use the revision branch. The build result
 names version `N` and its hash, which is what Capture checks.
 
+Two things from step 5's draft are the app's, and the revise workflow doesn't
+write them:
+
+- **The app definition.** Keep `W/NAME.app-definition.json` in step with the
+  app's settings, as the plan says. An app built before the Factory wrote one
+  has none, and readiness blocks until it is there: write it as the Factory's
+  `docs/contracts/app-definition.md` says, from `W/spec/app-spec.json`'s
+  `settings`, and add it to `additionalFiles` in `W/manifest.yaml`.
+- **The package's visibility.** The package keeps the visibility it has, since
+  a push doesn't change it. Before step 9's question, read it:
+  `swamp extension visibility $COLLECTIVE/NAME --json | jq -r .after`. On
+  `public`, tell the user that this version will be public too and that
+  Private is no longer on offer for this package, and ask whether to go on;
+  step 12's check with `decision=private` fails for such a package.
+
 ### Proposing a revision from the build side
 
 If building shows the agreed spec has to change, propose the change in Capture
@@ -1555,8 +1570,10 @@ branch.
 
 From here the request has records of its own, so wherever a step reads a record
 named for the app, read this request's: `plan-review-NAME.ID`,
-`visibility-NAME.ID`, `review-rounds-NAME.ID`, `readiness-NAME.ID` and
-`build-result-NAME.ID` (an id that needs it is written as in `RQ`). The
+`visibility-NAME.ID`, `review-rounds-NAME.ID`, `readiness-NAME.ID`,
+`build-result-NAME.ID` and `publication-NAME.ID` (an id that needs it is
+written as in `RQ`). The app definition and the package's visibility are the
+app's, as **Revising an app that is already built** says. The
 workflows take `name=NAME` as before and find the request themselves:
 
 ```bash

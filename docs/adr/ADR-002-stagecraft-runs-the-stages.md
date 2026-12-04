@@ -178,10 +178,15 @@ its own rather than a second definition:
   `code-review` and `pr` read the request's outcome spec and acceptance map
   there, so a later request is reviewed against its own criteria.
 
-`validate` under the swamp CLI with `@swamp/stagecraft` 2026.11.11.1: 20 stages,
-the same 1 warning and 14 of 14 saved scenarios (`extend-built-app` and
-`extend-declined` are new). `.github/scripts/stagecraft-drive.sh` drives a
-second work item down the route with the real `extend` method.
+The route joins the others at `plan`, so it goes through the private-first
+release and the `publication` stage that
+[ADR 0004](0004-private-first-publish-and-app-definition.md) added.
+
+`validate` under the swamp CLI with `@swamp/stagecraft` 2026.11.11.1: 21 stages
+with ADR 0004's `publication`, the same 1 warning and 15 of 15 saved scenarios
+(`extend-built-app` and `extend-declined` are this route's).
+`.github/scripts/stagecraft-drive.sh` drives a second work item down the route
+with the real `extend` method.
 
 ## Consequences
 
