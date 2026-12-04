@@ -16,6 +16,12 @@ Everything else is as in v1, with `apiVersion` set to
 `puddleworks.dev/build-result/v2`. `examples[].passed` is the builder's own
 check, as readiness or the builder found it.
 
+`source` is the request the build is for. An app may be changed for a later
+request than the one it was built for
+([app-spec.md](app-spec.md#an-app-changed-by-more-than-one-request)); that
+build's result names the later request as `source`, and its `recipe` or
+`recipes` answer that request's phrases.
+
 - Schema and parser:
   [`extensions/contracts/build_result_v2.ts`](../../extensions/contracts/build_result_v2.ts)
 - Example: [`build-result.v2.example.json`](build-result.v2.example.json), and

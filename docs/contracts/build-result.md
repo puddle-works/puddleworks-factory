@@ -21,14 +21,18 @@ against the same example file.
 The `@puddleworks/puddleworks-factory-result` workflow builds the result from
 its inputs and the last draft that `@puddleworks/puddleworks-factory-build`
 rendered for the same `name`. It records the result as a `buildResult` resource
-(`build-result-<name>`) and, with `out`, writes it to a JSON file. Run it after
-the draft branch is pushed, again once the pull request is open, and again once
-the extension is published (`publishedVersion` and `publishedVisibility`, always
-together); the latest one wins. Until it is published, `buildRef` is the draft
-branch. Once it is, `buildRef` is the commit it was published from, because the
-branch can move after the publish, or go when the pull request is merged.
-`repository` defaults to the one the draft was built with; pass
-`--input repository=<url>` only to record another.
+(`build-result-<name>`) and, with `out`, writes it to a JSON file. When the app
+is being changed for a later request
+(`@puddleworks/puddleworks-factory-extend`), the result is that request's:
+`source` names it, and the resource is `build-result-<name>.<request id>`, so
+the first request's result is kept. Run it after the draft branch is pushed,
+again once the pull request is open, and again once the extension is published
+(`publishedVersion` and `publishedVisibility`, always together); the latest one
+wins. Until it is published, `buildRef` is the draft branch. Once it is,
+`buildRef` is the commit it was published from, because the branch can move
+after the publish, or go when the pull request is merged. `repository` defaults
+to the one the draft was built with; pass `--input repository=<url>` only to
+record another.
 
 ```bash
 swamp workflow run @puddleworks/puddleworks-factory-result \
@@ -70,21 +74,21 @@ is by design: there is no agreed request to record it against.
 
 ## Shape
 
-| Field           | Required | Meaning                                                                                         |
-| --------------- | -------- | ----------------------------------------------------------------------------------------------- |
-| `apiVersion`    | yes      | Always `puddleworks.dev/build-result/v1`                                                        |
-| `kind`          | yes      | Always `BuildResult`                                                                            |
-| `name`          | yes      | The app spec's `name`: which spec was built. A slug                                             |
-| `extension`     | yes      | Package name of the built extension, `@<scope>/<name>`                                          |
-| `entryPointRef` | yes      | The workflow to run the app with, `@<scope>/<slug>`                                             |
-| `repository`    | yes      | `https://` URL of the repository the build was written to                                       |
-| `path`          | no       | Where in the repository the app's manifest is, if not at the root. Relative                     |
-| `buildRef`      | yes      | Branch or commit the build is on; the commit once it is published                               |
-| `pullRequest`   | no       | `https://` URL of the pull request that proposes the build, once there is one                   |
-| `published`     | no       | What was pushed to the registry, once it is: `version` and `visibility` (`public` or `private`) |
-| `source`        | no       | The app spec's `source`, when it had one: where the spec was agreed                             |
-| `examples`      | no       | One entry per example in the agreed spec's recipe, once the build has been checked against them |
-| `builtAt`       | yes      | ISO 8601 timestamp of when the result was written                                               |
+| Field           | Required | Meaning                                                                                                                                         |
+| --------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `apiVersion`    | yes      | Always `puddleworks.dev/build-result/v1`                                                                                                        |
+| `kind`          | yes      | Always `BuildResult`                                                                                                                            |
+| `name`          | yes      | The app spec's `name`: which spec was built. A slug                                                                                             |
+| `extension`     | yes      | Package name of the built extension, `@<scope>/<name>`                                                                                          |
+| `entryPointRef` | yes      | The workflow to run the app with, `@<scope>/<slug>`                                                                                             |
+| `repository`    | yes      | `https://` URL of the repository the build was written to                                                                                       |
+| `path`          | no       | Where in the repository the app's manifest is, if not at the root. Relative                                                                     |
+| `buildRef`      | yes      | Branch or commit the build is on; the commit once it is published                                                                               |
+| `pullRequest`   | no       | `https://` URL of the pull request that proposes the build, once there is one                                                                   |
+| `published`     | no       | What was pushed to the registry, once it is: `version` and `visibility` (`public` or `private`)                                                 |
+| `source`        | no       | The request the build is for, where its spec was agreed: the app spec's `source`, or for a later request its entry in the app spec's `requests` |
+| `examples`      | no       | One entry per example in the agreed spec's recipe, once the build has been checked against them                                                 |
+| `builtAt`       | yes      | ISO 8601 timestamp of when the result was written                                                                                               |
 
 A private publish is still published: `published` says the version is in the
 registry, and `visibility` says who can see it.

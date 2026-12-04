@@ -471,7 +471,7 @@ Deno.test("package: with herdr, step 10's reviewer replies with the files and th
   const flat = (await section("Step 10:")).replace(/\s+/g, " ");
   for (
     const want of [
-      "spec/acceptance.json",
+      "W/RQ/acceptance.json",
       "in your reply",
       "only sees the `Agent` tool",
       "round limit",
@@ -842,7 +842,7 @@ Deno.test("package: the docs say how a check after publishing is mapped and run"
   assertEquals(publish.includes('select(.status=="failed")'), true, "step 12");
   assertEquals(publish.includes("under your home with ~"), true, "step 12");
   assertEquals(
-    publish.includes("commit spec/acceptance.json on draft/NAME"),
+    publish.includes("commit RQ/acceptance.json on draft/NAME"),
     true,
     "step 12",
   );
@@ -858,5 +858,68 @@ Deno.test("package: the docs say how a check after publishing is mapped and run"
     readme.includes('`"version"` the version published'),
     true,
     "README",
+  );
+});
+
+// Each request's spec files are in a folder of the app's repo (RQ in the
+// skill), and a request that changes an app another request built has a path
+// of its own, beside revising.
+Deno.test("package: the skill keeps each request's files in its folder, and never in spec/ itself", async () => {
+  const skill = await Deno.readTextFile(SKILL);
+  assertStringIncludes(skill, "`RQ` is the request's folder");
+  assertStringIncludes(skill, "spec/requests/ID");
+  // Only the old layout, named as such, keeps them in spec/ itself.
+  for (const flat of ["W/spec/outcome-spec", "W/spec/acceptance.json"]) {
+    assertEquals(skill.includes(flat), false, flat);
+  }
+  const step3 = await section("Step 3:");
+  assertStringIncludes(step3, "mkdir -p W/RQ");
+  assertStringIncludes(step3, "`requests-`");
+});
+
+Deno.test("package: the skill has a path for a request that changes an app another request built", async () => {
+  const skill = await Deno.readTextFile(SKILL);
+  const step2 = (await section("Step 2:")).replace(/\s+/g, " ");
+  assertStringIncludes(step2, "--input extend=");
+  assertStringIncludes(step2, "`extend-our-extension`");
+  assertStringIncludes(step2, "**Changing an app for another request**");
+  // Beside revising, and after it.
+  const revising = skill.indexOf("\n## Revising an app that is already built");
+  const changing = skill.indexOf("\n## Changing an app for another request");
+  assertEquals(revising > 0 && changing > revising, true, "the section");
+  const flat = (await section("Changing an app for another request"))
+    .replace(/\s+/g, " ");
+  for (
+    const want of [
+      "@puddleworks/puddleworks-factory-extend",
+      "W/RQ/change-plan.vN.md",
+      "review-rounds-NAME.ID",
+      "readiness-NAME.ID",
+      "build-result-NAME.ID",
+      "puddleworks-factory-revise",
+      "no code, tests, manifest or docs",
+    ]
+  ) assertStringIncludes(flat, want);
+  assertStringIncludes(
+    skill.slice(0, skill.indexOf("\n## Settings")),
+    "**Changing an app for another request**",
+    "the run at a glance",
+  );
+});
+
+Deno.test("package: Driving Stagecraft covers the extend route, and counts the definition's scenarios", async () => {
+  const flat = (await section("Driving Stagecraft")).replace(/\s+/g, " ");
+  for (const want of ["`extend-approval`", "`existing-extend`", "`extended`"]) {
+    assertStringIncludes(flat, want);
+  }
+  const definition = parse(
+    await Deno.readTextFile(
+      new URL("docs/stagecraft/factory-build.yaml", ROOT),
+    ),
+  ) as { definition: { stages: unknown[] }; scenarios: unknown[] };
+  assertStringIncludes(
+    flat,
+    `${definition.definition.stages.length} stages (…), 1 warning(s), ` +
+      `${definition.scenarios.length} saved scenario(s) passed`,
   );
 });

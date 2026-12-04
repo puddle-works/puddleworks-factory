@@ -33,6 +33,13 @@
  * `readiness` checks the independent review and summarises what would be
  * published (extensions/lib/readiness.ts).
  *
+ * An app that is built is never drafted again. `revise` takes it to a newer
+ * version of a request it already has, and `extend` changes it for another
+ * request; each writes that request's outcome spec and a change plan into
+ * `spec/requests/<request id>/` and makes it the request being built. A later
+ * request's records carry its id after the app's name
+ * (extensions/lib/requests.ts), so the first request's are never rewritten.
+ *
  * @module
  */
 import { z } from "npm:zod@4";
@@ -2915,7 +2922,9 @@ export const model = {
         "(recipes, each with the phrases it answers, when there are several). " +
         "Records it as a resource and, with out, as a JSON file. With publishedVersion " +
         "it also records that version on the app's review rounds, if it has any: the " +
-        "next build's two rounds count from there.",
+        "next build's two rounds count from there. When the app is being changed for " +
+        "a later request (extend), the result is that request's: its source, the " +
+        "recipes that answer its phrases, and a record of its own.",
       arguments: ResultArgsSchema,
       execute: method(async (args: ResultArgs, context: MethodContext) => {
         context.logger.info("Recording the build result for {name}", {
@@ -3477,7 +3486,8 @@ export const model = {
         "Record a review of an app's build plan against its agreed spec, by a reviewer " +
         "that did not write the plan: the verdict (pass, concerns, pending or failed), " +
         "the reply, and the plan's hash, so a review stays with the version it was of. " +
-        "Advisory: it blocks nothing. Records the planReview resource.",
+        "Advisory: it blocks nothing. Records the planReview resource, one for each " +
+        "request the app is built or changed for.",
       arguments: PlanReviewArgsSchema,
       execute: method(async (args: PlanReviewArgs, context: MethodContext) => {
         context.logger.info("Recording the plan review for {name}: {verdict}", {
@@ -3545,7 +3555,8 @@ export const model = {
         "paths, internal hosts or private IPs must pass, and readiness holds a private app " +
         "to them too. Spec wording about who the app is for, or a secret in test code, " +
         "recommends private. Secrets are never repeated; emails are kept as their domain. " +
-        "Records the visibility resource.",
+        "Records the visibility resource, one for each request the app is built or " +
+        "changed for.",
       arguments: VisibilityArgsSchema,
       execute: method(async (args: VisibilityArgs, context: MethodContext) => {
         context.logger.info(
@@ -3614,7 +3625,8 @@ export const model = {
         "to the new report path once the content hash, with the bump undone in a " +
         "copy, is the one that review was for. Round 2 and later name the round " +
         "before, its report and the files changed since. Starts swamp and git. " +
-        "Records the reviewRounds resource.",
+        "Records the reviewRounds resource: one for the request the app was built " +
+        "for, and one of its own for each later request, with its own two rounds.",
       arguments: RoundArgsSchema,
       execute: method(async (args: RoundArgs, context: MethodContext) => {
         context.logger.info(

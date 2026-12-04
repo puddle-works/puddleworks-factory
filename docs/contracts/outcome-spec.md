@@ -48,8 +48,10 @@ out first (`warnings`: open questions, no acceptance criteria).
 The starter is not a valid app spec until the builder fills in the blanks, so it
 cannot be built by mistake. Scope in, constraints, assumptions, acceptance
 criteria and the requested phrase have no place in an app spec. The
-`factory-build` skill keeps the outcome spec beside the app spec, in `spec/` in
-the app's repo, and the build plan reads them there.
+`factory-build` skill keeps both in `spec/` in the app's repo, the outcome spec
+in its request's folder, `spec/requests/<request id>/`, and the build plan reads
+them there. [app-spec.md](app-spec.md#an-app-changed-by-more-than-one-request)
+says how an app that several requests change keeps them apart.
 
 ## Shape
 
