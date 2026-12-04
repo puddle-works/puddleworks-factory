@@ -1542,7 +1542,7 @@ definition:
 
 scenarios:
   - scenario: new-build-to-record
-    description: "A new build walks every stage: intake, the example's plan, plan review, implement and check, visibility, round 1 of 2 and code review, the PR, the check before publishing, the release and the build result. Each person's stop blocks until given."
+    description: "A new build walks every stage: intake, the example's plan, plan review, implement and check, visibility, round 1 of 2 and code review, the PR, the check before publishing, the release, pushed private, and the build result. Each person's stop blocks until given."
     steps:
       - {
           "record": { "artifact": "spec" },
@@ -1732,6 +1732,19 @@ scenarios:
             "visibility": "public",
           },
         }
+      - { "move": "released", "expect": { "refused": "always private" } }
+      - {
+          "record": { "evidence": "release" },
+          "payload": {
+            "via": "registry-push",
+            "commit": "1111111111111111111111111111111111111111",
+            "url": "https://swamp-club.com/extensions/@puddleworks/tide-times",
+            "version": "2026.11.12.1",
+            "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "visibility": "private",
+          },
+        }
+      - { "move": "make-public", "expect": { "refused": "decided public" } }
       - { "move": "released" }
       - {
           "record": { "evidence": "capture-record" },
@@ -1739,7 +1752,7 @@ scenarios:
             "file": "/home/u/.factory-build/r1/tide-times.build-result.json",
             "buildRef": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
             "version": "2026.11.12.1",
-            "visibility": "private",
+            "visibility": "public",
             "captured": true,
           },
         }
@@ -1952,6 +1965,262 @@ scenarios:
             "buildRef": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
             "version": "2026.11.12.1",
             "visibility": "private",
+            "captured": true,
+          },
+        }
+      - { "move": "recorded" }
+      - { "expect": { "stage": "done" } }
+  - scenario: public-after-private-push
+    description: "The person decides public. The manifest stays private and the release pushes private; only after the person says yes again, by name, does the publication stage make it public through Factory's publication workflow, and the build result says public."
+    steps:
+      - {
+          "record": { "artifact": "spec" },
+          "payload": {
+            "name": "tide-times",
+            "source": "/specs/tide-times.json",
+            "digest": "0000000000000000000000000000000000000000000000000000000000000001",
+          },
+        }
+      - {
+          "record": { "artifact": "assessment" },
+          "payload": {
+            "verdict": "build-functionality",
+            "reason": "nothing fits",
+            "chosen": null,
+          },
+        }
+      - { "approve": "spec-approval" }
+      - { "move": "build" }
+      - {
+          "record": { "evidence": "target" },
+          "payload": {
+            "repository": "https://github.com/puddle-works/tide-times",
+            "checkout": "/home/u/dev/tide-times",
+            "branch": "draft/tide-times",
+            "route": "build",
+            "exists": true,
+          },
+        }
+      - { "move": "existing" }
+      - {
+          "record": { "evidence": "draft" },
+          "payload": { "status": "succeeded", "runId": "run-1" },
+        }
+      - { "move": "generated" }
+      - {
+          "record": { "artifact": "plan" },
+          "payload": {
+            "summary": "Tide times",
+            "steps": [
+              {
+                "description": "Fetch the tides",
+                "files": ["extensions/models/tide_times.ts"],
+              },
+            ],
+            "testingStrategy": "One test per acceptance criterion",
+            "versionBump": { "needed": false, "reason": "First version" },
+          },
+        }
+      - { "move": "submit" }
+      - {
+          "record": { "artifact": "plan-review" },
+          "payload": { "findings": [] },
+        }
+      - { "approve": "plan-approval" }
+      - { "move": "approve" }
+      - {
+          "record": { "artifact": "change-summary" },
+          "payload": {
+            "summary": "v1",
+            "commit": "1111111111111111111111111111111111111111",
+            "files": ["extensions/models/tide_times.ts"],
+            "manifestVersion": "2026.11.12.1",
+          },
+        }
+      - { "move": "submit" }
+      - {
+          "record": { "evidence": "checks" },
+          "payload": {
+            "commit": "1111111111111111111111111111111111111111",
+            "status": "passed",
+            "results": [{ "name": "test", "status": "passed" }],
+          },
+        }
+      - {
+          "record": { "evidence": "quality" },
+          "payload": {
+            "commit": "1111111111111111111111111111111111111111",
+            "status": "passed",
+            "allPassed": true,
+          },
+        }
+      - { "move": "passed" }
+      - {
+          "record": { "artifact": "visibility-recommendation" },
+          "payload": {
+            "commit": "1111111111111111111111111111111111111111",
+            "recommended": "private",
+            "canBePublic": true,
+            "reasons": ["home paths in the README"],
+          },
+        }
+      - {
+          "record": { "evidence": "visibility-choice" },
+          "payload": { "visibility": "public" },
+        }
+      - {
+          "record": { "evidence": "manifest-visibility" },
+          "payload": {
+            "commit": "1111111111111111111111111111111111111111",
+            "visibility": "private",
+            "matchesChoice": true,
+          },
+        }
+      - { "move": "decided" }
+      - {
+          "record": { "evidence": "round" },
+          "payload": {
+            "outcome": "review",
+            "name": "tide-times",
+            "kind": "review",
+            "round": 1,
+            "version": "2026.11.12.1",
+            "contentHash": "hash1",
+            "commit": "1111111111111111111111111111111111111111",
+            "file": "swamp-extension-review/_puddleworks_tide-times-hash1.json",
+            "base": null,
+            "changed": [],
+            "granted": false,
+          },
+        }
+      - { "move": "review" }
+      - {
+          "record": { "artifact": "code-review" },
+          "payload": { "findings": [] },
+        }
+      - { "approve": "release-approval" }
+      - { "move": "accept" }
+      - {
+          "record": { "evidence": "pull-request" },
+          "payload": {
+            "url": "https://github.com/puddle-works/tide-times/pull/1",
+            "commit": "1111111111111111111111111111111111111111",
+            "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          },
+        }
+      - {
+          "record": { "evidence": "readiness" },
+          "payload": {
+            "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "ready": true,
+            "contentHash": "hash1",
+          },
+        }
+      - {
+          "record": { "artifact": "publish-request" },
+          "payload": {
+            "commit": "1111111111111111111111111111111111111111",
+            "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "version": "2026.11.12.1",
+            "visibility": "public",
+            "pullRequest": "https://github.com/puddle-works/tide-times/pull/1",
+            "specDigest": "0000000000000000000000000000000000000000000000000000000000000001",
+            "ready": true,
+            "summary": "tide-times 2026.11.12.1, public",
+          },
+        }
+      - { "approve": "publish-approval" }
+      - { "move": "approved" }
+      - {
+          "record": { "evidence": "publish-check" },
+          "payload": {
+            "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "ready": true,
+            "prHead": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "specCurrent": true,
+            "passed": true,
+          },
+        }
+      - { "move": "checked" }
+      - {
+          "record": { "evidence": "release" },
+          "payload": {
+            "via": "registry-push",
+            "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "url": "https://swamp-club.com/extensions/@puddleworks/tide-times",
+            "version": "2026.11.12.1",
+            "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "visibility": "private",
+          },
+        }
+      - { "move": "released", "expect": { "refused": "reviewed commit" } }
+      - {
+          "record": { "evidence": "release" },
+          "payload": {
+            "via": "registry-push",
+            "commit": "1111111111111111111111111111111111111111",
+            "url": "https://swamp-club.com/extensions/@puddleworks/tide-times",
+            "version": "2026.11.12.1",
+            "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "visibility": "private",
+          },
+        }
+      - { "move": "released", "expect": { "refused": "decided public" } }
+      - { "move": "make-public" }
+      - { "move": "published", "expect": { "refused": "public-approval" } }
+      - {
+          "record": { "evidence": "public-go-ahead" },
+          "payload": { "by": "Priya Shah" },
+        }
+      - { "approve": "public-approval" }
+      - {
+          "record": { "evidence": "publication" },
+          "payload": {
+            "extension": "@puddleworks/tide-times",
+            "decision": "public",
+            "approvedBy": "Sam Jones",
+            "before": "private",
+            "after": "public",
+            "registryStatus": 200,
+            "problems": [],
+          },
+        }
+      - { "move": "published", "expect": { "refused": "who said yes" } }
+      - {
+          "record": { "evidence": "publication" },
+          "payload": {
+            "extension": "@puddleworks/tide-times",
+            "decision": "public",
+            "approvedBy": "Priya Shah",
+            "before": "private",
+            "after": "private",
+            "registryStatus": 404,
+            "problems": [
+              "the registry shows @puddleworks/tide-times as private",
+            ],
+          },
+        }
+      - { "move": "published", "expect": { "refused": "registry" } }
+      - {
+          "record": { "evidence": "publication" },
+          "payload": {
+            "extension": "@puddleworks/tide-times",
+            "decision": "public",
+            "approvedBy": "Priya Shah",
+            "before": "private",
+            "after": "public",
+            "registryStatus": 200,
+            "problems": [],
+          },
+        }
+      - { "move": "published" }
+      - {
+          "record": { "evidence": "capture-record" },
+          "payload": {
+            "file": "/home/u/.factory-build/r1/tide-times.build-result.json",
+            "buildRef": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "version": "2026.11.12.1",
+            "visibility": "public",
             "captured": true,
           },
         }
@@ -2490,8 +2759,8 @@ scenarios:
         }
       - { "move": "refused" }
       - { "expect": { "stage": "implement" } }
-  - scenario: public-needs-manifest-change
-    description: "The person chooses public while the manifest still says private, so the change goes back to implement. The choice carries over, and the next pass goes on without asking again."
+  - scenario: public-choice-keeps-manifest-private
+    description: "The person chooses public while the manifest says public, so the change goes back to implement to make it private: the first push is always private. On the next pass the manifest says private, the choice carries over, and a public choice goes on without asking again."
     steps:
       - {
           "record": { "artifact": "spec" },
@@ -2592,11 +2861,22 @@ scenarios:
           "record": { "evidence": "manifest-visibility" },
           "payload": {
             "commit": "1111111111111111111111111111111111111111",
-            "visibility": "private",
+            "visibility": "public",
+            "matchesChoice": true,
+          },
+        }
+      - {
+          "move": "decided",
+          "expect": { "refused": "manifest must say private" },
+        }
+      - {
+          "record": { "evidence": "manifest-visibility" },
+          "payload": {
+            "commit": "1111111111111111111111111111111111111111",
+            "visibility": "public",
             "matchesChoice": false,
           },
         }
-      - { "move": "decided", "expect": { "refused": "chosen visibility" } }
       - { "move": "change" }
       - {
           "record": { "artifact": "change-summary" },
@@ -2638,11 +2918,19 @@ scenarios:
           "record": { "evidence": "manifest-visibility" },
           "payload": {
             "commit": "2222222222222222222222222222222222222222",
-            "visibility": "public",
+            "visibility": "private",
+            "matchesChoice": false,
+          },
+        }
+      - { "move": "change", "expect": { "refused": "already says private" } }
+      - {
+          "record": { "evidence": "manifest-visibility" },
+          "payload": {
+            "commit": "2222222222222222222222222222222222222222",
+            "visibility": "private",
             "matchesChoice": true,
           },
         }
-      - { "move": "change", "expect": { "refused": "already says" } }
       - { "move": "decided" }
       - { "expect": { "stage": "round" } }
   - scenario: not-ready-goes-back
