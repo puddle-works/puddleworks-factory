@@ -409,6 +409,16 @@ function Draft({ app }: { app: App }) {
         ["Written to", code(d.targetDir)],
         ["Repository", d.repository ? link(d.repository) : undefined],
         ["Visibility", d.visibility && safe(d.visibility)],
+        [
+          "Being changed for",
+          app.request && [
+            link(app.request.source.url),
+            app.request.source.version === undefined
+              ? ""
+              : ` (version ${safe(app.request.source.version)})`,
+            `, since ${safe(formatTime(app.request.recordedAt))}`,
+          ],
+        ],
       ],
     }),
     h("h3", null, safe(plural(d.files.length, "file"))),
