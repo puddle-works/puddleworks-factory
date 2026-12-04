@@ -24,7 +24,7 @@ import { parse as parseYaml } from "jsr:@std/yaml@1.0.12";
 import { model } from "./draft.ts";
 import { REVIEW_DIMENSIONS } from "../lib/readiness.ts";
 import { gitCheckout, gitIn } from "../lib/target_testing.ts";
-import { passingTests } from "../lib/evidence_testing.ts";
+import { fakeType, passingTests } from "../lib/evidence_testing.ts";
 import { outcomeSpecHash } from "../lib/spec_source.ts";
 import type { SwampRun } from "../lib/recipe_check.ts";
 
@@ -167,8 +167,16 @@ function fakeSwamp(app: string) {
         factors: [{ id: "repository-verified", status: "provisional" }],
       });
     }
-    // The recipe engine, in its throwaway repo.
-    if (args[1] === "type") return json({ methods: [{ name: "run" }] });
+    // A type as readiness loads it for the app definition check, and as the
+    // recipe engine loads its own, in their throwaway repos.
+    const type = await fakeType(args, dir!).catch(() => undefined);
+    if (args[1] === "type") {
+      return json({
+        ...(type ? JSON.parse(type.stdout) : {}),
+        methods: [{ name: "run" }],
+      });
+    }
+    if (type) return type;
     const text = args.find((a) => a.startsWith("text="))?.slice(5);
     const attributes = text === undefined
       ? { action: "would-ask", ok: true, text: "Would ask.", error: "" }

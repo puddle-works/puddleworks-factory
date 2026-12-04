@@ -26,6 +26,7 @@ import {
   placeSection,
   renderDraft,
 } from "./draft.ts";
+import { parseAppDefinition } from "../contracts/app_definition_v1.ts";
 import type { AppSpec } from "../contracts/app_spec_v1.ts";
 import { scanFile } from "../lib/visibility.ts";
 import { appCheckout, approved } from "../lib/target_testing.ts";
@@ -135,8 +136,45 @@ Deno.test("render: produces the extension, its tests, the workflow and the app d
     "extensions/models/obsidian_puddle_scanner.ts",
     "extensions/models/obsidian_puddle_scanner_test.ts",
     "manifest.yaml",
+    "obsidian-puddle-scanner.app-definition.json",
     "workflows/workflow-obsidian-scan.yaml",
   ]);
+});
+
+// ADR-004 item 1: a desk that pulls the package learns its settings from it.
+Deno.test("render: the app definition lists every setting, and the extension and workflow", () => {
+  const spec = structuredClone(OBSIDIAN);
+  spec.specification.settings = [
+    ...(spec.specification.settings ?? []),
+    { name: "apiToken", description: "Token for the sync.", sensitive: true },
+  ];
+  const text = fileMap(spec).get(
+    "obsidian-puddle-scanner.app-definition.json",
+  )!;
+  const parsed = parseAppDefinition(JSON.parse(text));
+  assertEquals(parsed.ok, true, text);
+  assertEquals(JSON.parse(text), {
+    apiVersion: "puddleworks.dev/app-definition/v1",
+    kind: "AppDefinition",
+    extension: "@puddleworks/obsidian-puddle-scanner",
+    workflow: "@puddleworks/obsidian-scan",
+    settings: [
+      {
+        name: "vaultPath",
+        description:
+          "Absolute path of the Obsidian vault on the machine that runs the app.",
+        sensitive: false,
+      },
+      { name: "apiToken", description: "Token for the sync.", sensitive: true },
+    ],
+  });
+  const { settings: _s, ...none } = spec.specification;
+  const empty = JSON.parse(
+    fileMap({ ...spec, specification: none }).get(
+      "obsidian-puddle-scanner.app-definition.json",
+    )!,
+  );
+  assertEquals(empty.settings, []);
 });
 
 Deno.test("render: workflow is named <collective>/<entry point> so the package can carry it", () => {
@@ -265,7 +303,11 @@ Deno.test("render: the manifest names the licence and the repository, and ships 
   const manifest = manifestOf();
   assertEquals(manifest.repository, REPO);
   assertEquals(manifest.license, "MIT");
-  assertEquals(manifest.additionalFiles, ["README.md", "LICENSE"]);
+  assertEquals(manifest.additionalFiles, [
+    "README.md",
+    "LICENSE",
+    "obsidian-puddle-scanner.app-definition.json",
+  ]);
 });
 
 // A repo not made from puddle-template has no CI, and the README tells the
@@ -1048,7 +1090,7 @@ Deno.test("method: writes every file and records them in a draft resource", asyn
     assertEquals(ctx.writes.length, 1);
     assertEquals(ctx.writes[0].specName, "draft");
     assertEquals(ctx.writes[0].name, "obsidian-puddle-scanner");
-    assertEquals((ctx.writes[0].data.files as string[]).length, 8);
+    assertEquals((ctx.writes[0].data.files as string[]).length, 9);
     assertEquals(ctx.writes[0].data.repository, REPO);
     assertEquals(ctx.writes[0].data.visibility, "public");
     assertEquals(
@@ -1121,7 +1163,7 @@ Deno.test("method: an existing LICENSE is kept and does not block the draft", as
       false,
       "the record lists the paths written, and this one was not",
     );
-    assertEquals((ctx.writes[0].data.files as string[]).length, 7);
+    assertEquals((ctx.writes[0].data.files as string[]).length, 8);
     assertEquals(ctx.writes[0].data.overwrote, []);
   } finally {
     await Deno.remove(dir, { recursive: true });
@@ -1148,7 +1190,7 @@ Deno.test("method: an existing ci.yml is kept and does not block the draft", asy
       false,
       "the record lists the paths written, and this one was not",
     );
-    assertEquals((ctx.writes[0].data.files as string[]).length, 7);
+    assertEquals((ctx.writes[0].data.files as string[]).length, 8);
   } finally {
     await Deno.remove(dir, { recursive: true });
   }
@@ -1482,7 +1524,7 @@ function checkContext(names: string[] | Error, methodName = "readiness") {
   };
 }
 
-Deno.test("check draft-rendered: a policy check before result, visibility, round and readiness", () => {
+Deno.test("check draft-rendered: a policy check before result, visibility, round, readiness and publication", () => {
   const check = model.checks["draft-rendered"];
   assertEquals(check.labels, ["policy"]);
   assertEquals(check.appliesTo, [
@@ -1493,6 +1535,7 @@ Deno.test("check draft-rendered: a policy check before result, visibility, round
     "visibility",
     "round",
     "readiness",
+    "publication",
   ]);
 });
 

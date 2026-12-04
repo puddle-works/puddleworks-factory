@@ -99,6 +99,7 @@ Deno.test("result: records a build-result/v2 for the last draft", async () => {
       repository: REPO,
       buildRef: "draft/obsidian-puddle-scanner",
       pullRequest: PR,
+      appDefinition: "obsidian-puddle-scanner.app-definition.json",
     });
   });
 });
@@ -146,7 +147,7 @@ Deno.test("result: says where it wrote the out file", async () => {
   });
 });
 
-Deno.test("result: an out with no directory writes only that file", async () => {
+Deno.test("result: an out with no directory writes that file and the app definition, and no folder", async () => {
   await withDraft(async (_dir, ctx) => {
     const cwd = await Deno.makeTempDir({ prefix: "factory-result-" });
     const before = Deno.cwd();
@@ -158,7 +159,10 @@ Deno.test("result: an out with no directory writes only that file", async () => 
       );
       const names = [];
       for await (const e of Deno.readDir(cwd)) names.push(e.name);
-      assertEquals(names, ["build-result.json"]);
+      assertEquals(names.sort(), [
+        "build-result.json",
+        "obsidian-puddle-scanner.app-definition.json",
+      ]);
     } finally {
       Deno.chdir(before);
       await Deno.remove(cwd, { recursive: true });
@@ -183,6 +187,7 @@ Deno.test("result: a blank pull request or out is left out", async () => {
       "README.md",
       "extensions",
       "manifest.yaml",
+      "obsidian-puddle-scanner.app-definition.json",
       "workflows",
     ]);
   });
@@ -436,6 +441,42 @@ Deno.test("result: an example's detail keeps no URL login, query or secret", asy
         assertEquals(text.includes(s), false, text);
       }
     }
+  });
+});
+
+// ADR-004: the build result points to the app definition, and a copy goes
+// beside its out file, so whoever reads the result has both.
+Deno.test("result: names the app definition and writes a copy beside out", async () => {
+  await withDraft(async (dir, ctx) => {
+    const out = `${dir}/out/build-result.json`;
+    await model.methods.result.execute(resultArgs({ out }), ctx);
+    const file = "obsidian-puddle-scanner.app-definition.json";
+    assertEquals(
+      ctx.store.get("build-result-obsidian-puddle-scanner")!.appDefinition,
+      file,
+    );
+    assertEquals(
+      await Deno.readTextFile(`${dir}/out/${file}`),
+      await Deno.readTextFile(`${dir}/${file}`),
+    );
+  });
+});
+
+Deno.test("result: with no app definition it leaves the field out, and says why", async () => {
+  await withDraft(async (dir, ctx) => {
+    await Deno.remove(`${dir}/obsidian-puddle-scanner.app-definition.json`);
+    const warned: string[] = [];
+    await model.methods.result.execute(resultArgs(), {
+      ...ctx,
+      logger: {
+        ...ctx.logger,
+        warning: (msg: string, props?: Record<string, unknown>) =>
+          warned.push(`${msg} ${JSON.stringify(props ?? {})}`),
+      },
+    });
+    const data = ctx.store.get("build-result-obsidian-puddle-scanner")!;
+    assertEquals("appDefinition" in data, false);
+    assertStringIncludes(warned.join("\n"), "leaves out the app definition");
   });
 });
 

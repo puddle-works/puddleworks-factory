@@ -95,6 +95,8 @@ export interface ReadinessFacts {
    * It blocks, and no criteria are read.
    */
   specProblem?: string;
+  /** What stops the app definition going out with the package. */
+  appDefinition?: string[];
   /** The review report from the publish dry run, or null when it could not be read. */
   review: { path: string; text: string } | null;
   /**
@@ -735,6 +737,7 @@ export function assessReadiness(facts: ReadinessFacts): Readiness {
   }
 
   blockers.push(...(facts.recipe?.blockers ?? []));
+  blockers.push(...(facts.appDefinition ?? []));
 
   const result = {
     ready: blockers.length === 0,

@@ -21,7 +21,7 @@ import {
 import { model } from "./draft.ts";
 import { REVIEW_DIMENSIONS } from "../lib/readiness.ts";
 import { appCheckout, gitCheckout, gitIn } from "../lib/target_testing.ts";
-import { passingTests } from "../lib/evidence_testing.ts";
+import { fakeType, passingTests } from "../lib/evidence_testing.ts";
 import type { SwampRun } from "../lib/recipe_check.ts";
 
 const SPEC_PATH = new URL(
@@ -87,6 +87,8 @@ function fakeSwamp(score: { earned: number; gateFailures: string[] }) {
         stderr: "",
       };
     }
+    const type = await fakeType(args, dir!);
+    if (type) return type;
     if (args[0] !== "extension" || args[1] !== "quality") {
       return { code: 1, stdout: "", stderr: `not faked: ${args}` };
     }

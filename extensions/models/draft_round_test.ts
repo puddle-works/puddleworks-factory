@@ -20,7 +20,7 @@ import {
 import { model } from "./draft.ts";
 import { REVIEW_DIMENSIONS } from "../lib/readiness.ts";
 import { approved, gitCheckout } from "../lib/target_testing.ts";
-import { passingTests } from "../lib/evidence_testing.ts";
+import { fakeType, passingTests } from "../lib/evidence_testing.ts";
 import type { SwampRun } from "../lib/recipe_check.ts";
 import { reportFile, type ReviewRound } from "../lib/rounds.ts";
 
@@ -64,6 +64,8 @@ interface Registry {
 
 function fakeSwamp(registry: Registry): SwampRun {
   return async (args, dir) => {
+    const type = await fakeType(args, dir!);
+    if (type) return type;
     const hash = await shipped(dir!);
     if (args[1] === "quality") {
       return {
