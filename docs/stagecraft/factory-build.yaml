@@ -22,6 +22,12 @@ definition:
     reviewed commit as commit, adding head and visibility, which record
     checks against the approval.
 
+    A request that changes an app another request built (the assessment's
+    extend-our-extension, with the person's yes) takes intake's extend exit
+    and target's existing-extend exit, which goes to plan once Factory's
+    extend workflow has written the request's spec and change plan into the
+    app's repo. Nothing is generated, and the repo must exist.
+
     Change first: nothing here. The review limit is Factory's: its round
     workflow counts two reviews per build until a publish, and code-review's
     maxCycles mirrors it. A third review needs the person's yes, given both
@@ -29,7 +35,8 @@ definition:
     workflow.
 
     People decide at: reusing what the assessment found (reuse-approval),
-    the spec (spec-approval), creating a repo (repo-creation), the plan
+    changing an app that is already built (extend-approval), the spec
+    (spec-approval), creating a repo (repo-creation), the plan
     (plan-approval), waiving the quality score (quality-waiver), public or
     private (visibility-choice), the reviewed change (release-approval),
     publishing a named head, version and visibility (publish-approval), a
@@ -54,22 +61,27 @@ definition:
           assessment record as assessment. For an app spec, record assessment
           with verdict build-functionality. Show the person any other verdict
           and record their answer as reuse-choice; for reuse or done, show the
-          verdict and the method it chose, and ask for reuse-approval. To
-          build, prefill the app spec, agree it with the person, record it as
-          spec with the sha256 digest of the spec file, and ask for
-          spec-approval.
+          verdict and the method it chose, and ask for reuse-approval. For
+          extend (the verdict extend-our-extension: the request changes an
+          app of ours that is already built), show the extension it names,
+          record the request's outcome spec as spec, with the app's name, where
+          the outcome spec is and the sha256 digest of that file, and ask for
+          extend-approval. To build, prefill the app spec, agree it with the
+          person, record it as spec with the sha256 digest of the spec file,
+          and ask for spec-approval.
       evidence:
         - name: reuse-choice
           description: >-
             The person's answer to the assessment: reuse (write the recipe or
-            workflow), done (build nothing) or build-new.
+            workflow), done (build nothing), extend (change the app of ours
+            the assessment names) or build-new.
           recordedBy: person
           schema:
             type: object
             required: [answer]
             additionalProperties: false
             properties:
-              answer: { enum: [reuse, done, build-new] }
+              answer: { enum: [reuse, done, extend, build-new] }
               reason: { type: string, minLength: 1 }
       artifacts:
         - name: assessment
@@ -84,15 +96,20 @@ definition:
                   - recipe-in-pack
                   - workflow-in-our-extension
                   - workflow-app
+                  - extend-our-extension
                   - build-functionality
               reason: { type: string, minLength: 1 }
               chosen:
+                description: >-
+                  The extension the verdict names. For extend-our-extension
+                  the method does not exist yet, so type and method may be
+                  null.
                 type: [object, "null"]
                 required: [extension, type, method]
                 properties:
                   extension: { type: string, minLength: 1 }
-                  type: { type: string, minLength: 1 }
-                  method: { type: string, minLength: 1 }
+                  type: { type: [string, "null"], minLength: 1 }
+                  method: { type: [string, "null"], minLength: 1 }
         - name: spec
           schema:
             type: object
@@ -143,6 +160,26 @@ definition:
                 message: the verdict is not a recipe or workflow for an existing method
             - type: human-approval
               config: { id: reuse-approval }
+        - name: extend
+          to: target
+          description: >-
+            Change an app of ours that is already built, for this request: a
+            branch of the app's repo, with no draft generated. The spec is
+            the request's outcome spec.
+          gates:
+            - type: evidence-recorded
+              config: { name: reuse-choice, requireField: { answer: extend } }
+            - type: cel
+              config:
+                expr: >-
+                  "assessment" in artifacts &&
+                  artifacts["assessment"].payload.verdict ==
+                  "extend-our-extension"
+                message: the verdict is not to extend one of our extensions
+            - type: artifact-exists
+              config: { artifact: spec }
+            - type: human-approval
+              config: { id: extend-approval }
         - name: already-done
           to: record-existing
           description: >-
@@ -201,7 +238,13 @@ definition:
           and whether the repo exists. Do not create a repo here. For a repo
           that does not exist, show the person its name and the visibility it
           is created with (public for a new recipes pack, otherwise private)
-          and ask for repo-creation.
+          and ask for repo-creation. To change an app that is already built
+          (reuse-choice extend), the repo must exist: record target with
+          route extend and a branch of its own for this request, check that
+          branch out as the checkout, run Factory's extend workflow
+          (@puddleworks/puddleworks-factory-extend) with the app's name, the
+          outcome spec recorded as spec and the checkout as targetDir, and
+          record extended. The plan then starts from the change plan it wrote.
       evidence:
         - name: target
           schema:
@@ -217,8 +260,23 @@ definition:
               branch: { type: string, minLength: 1 }
               exists: { type: boolean }
               route:
-                description: build for a new app; reuse for a recipe or workflow.
-                enum: [build, reuse]
+                description: >-
+                  build for a new app; reuse for a recipe or workflow; extend
+                  for a request that changes an app already built.
+                enum: [build, reuse, extend]
+        - name: extended
+          description: >-
+            Factory's extend workflow ran in the target checkout: the app,
+            the request it is now being changed for, and the folder its
+            outcome spec and change plan are in.
+          schema:
+            type: object
+            required: [name, request, specDir]
+            additionalProperties: false
+            properties:
+              name: { type: string, minLength: 1 }
+              request: { type: string, minLength: 1 }
+              specDir: { type: string, pattern: "^spec/requests/[^/]+$" }
       transitions:
         - name: existing
           to: generate
@@ -235,10 +293,12 @@ definition:
                   (evidence["target"].payload.exists &&
                   !(artifacts["assessment"].payload.verdict != "build-functionality"
                   && "reuse-choice" in evidence &&
-                  evidence["reuse-choice"].payload.answer == "reuse"))
+                  evidence["reuse-choice"].payload.answer in ["reuse",
+                  "extend"]))
                 message: >-
-                  the repo does not exist yet (take create-repo), or this is
-                  a recipe or workflow (take existing-reuse)
+                  the repo does not exist yet (take create-repo), this is a
+                  recipe or workflow (take existing-reuse), or it changes an
+                  app already built (take existing-extend)
         - name: existing-reuse
           to: plan
           description: >-
@@ -259,6 +319,40 @@ definition:
                   && "reuse-choice" in evidence &&
                   evidence["reuse-choice"].payload.answer == "reuse")
                 message: this is a new build, or the repo does not exist yet
+        - name: existing-extend
+          to: plan
+          description: >-
+            A request that changes an app already built: Factory's extend
+            workflow has written its spec and change plan into the app's
+            repo, and nothing is generated.
+          gates:
+            - type: evidence-recorded
+              config: {
+                name: target,
+                requireField: { exists: true, route: extend },
+              }
+            - type: cel
+              config:
+                expr: >-
+                  "target" in evidence && "assessment" in artifacts &&
+                  (evidence["target"].payload.exists &&
+                  artifacts["assessment"].payload.verdict ==
+                  "extend-our-extension" && "reuse-choice" in evidence &&
+                  evidence["reuse-choice"].payload.answer == "extend")
+                message: >-
+                  this is not a request that changes an app already built, or
+                  the repo does not exist yet
+            - type: evidence-recorded
+              config: { name: extended }
+            - type: cel
+              config:
+                expr: >-
+                  "extended" in evidence && "spec" in artifacts &&
+                  evidence["extended"].payload.name ==
+                  artifacts["spec"].payload.name
+                message: >-
+                  Factory's extend workflow must have run for the app the spec
+                  names
         - name: create-repo
           to: create-repo
           description: >-
@@ -277,9 +371,11 @@ definition:
                   evidence["reuse-choice"].payload.answer == "reuse") &&
                   !evidence["target"].payload.exists &&
                   !(artifacts["assessment"].payload.verdict in
-                  ["recipe-in-our-extension", "workflow-in-our-extension"]))
+                  ["recipe-in-our-extension", "workflow-in-our-extension"]) &&
+                  !("reuse-choice" in evidence &&
+                  evidence["reuse-choice"].payload.answer == "extend"))
                 message: >-
-                  the repo exists already, or the verdict puts the work in our
+                  the repo exists already, or the work goes in our
                   extension's own repo
             - type: human-approval
               config: { id: repo-creation }
@@ -918,9 +1014,10 @@ definition:
           In {{checkout}}, which must be at commit {{commit}} with nothing
           uncommitted, run make publish VISIBILITY={{visibility}} DRY_RUN=1.
           Then run Factory's round workflow and record round from its record's
-          latest round, adding the app name. A third round needs the person's
-          yes: on it, grant a cycle override for code-review and run the round
-          workflow again with grant=true. If the dry run or the round workflow
+          latest round, adding the app name, the record's own name as record,
+          and its specDir and request when it has them. A third round needs
+          the person's yes: on it, grant a cycle override for code-review and
+          run the round workflow again with grant=true. If the dry run or the round workflow
           refuses, record round with outcome refused, the commit and its
           message. Otherwise outcome is review, or skip for a carried or
           committed review. A
@@ -947,6 +1044,23 @@ definition:
                 enum: [review, skip, refused]
               message: { type: string, minLength: 1 }
               name: { type: string, minLength: 1 }
+              record:
+                description: >-
+                  The review-rounds record's own name: review-rounds-NAME, or
+                  review-rounds-NAME.REQUEST for a later request that changes
+                  the app.
+                type: string
+                minLength: 1
+              request:
+                description: The later request the rounds are of, when there is one.
+                type: string
+                minLength: 1
+              specDir:
+                description: >-
+                  The folder of the request's outcome spec and acceptance
+                  map, in the checkout.
+                type: string
+                pattern: "^spec(/requests/[^/]+)?$"
               kind: { enum: [review, carried, committed, unrecorded] }
               round: { type: integer, minimum: 0 }
               version:
@@ -1071,12 +1185,12 @@ definition:
           the checkout): inputs and settings as the spec names them, nothing on
           its out-of-scope list, and no permissions or secrets the settings do
           not name. Map each acceptance criterion in the highest
-          spec/outcome-spec.v*.json, when there is one, to the tests that
-          really check it, in spec/acceptance.json. Write the swamp review
-          report to {{report}} in the checkout, from the skeleton in Factory's
-          round record
+          {{specDir}}/outcome-spec.v*.json, when there is one, to the tests
+          that really check it, in {{specDir}}/acceptance.json. Write the swamp
+          review report to {{report}} in the checkout, from the skeleton in
+          Factory's round record
           (swamp data query 'behavior("puddleworks-factory") && name ==
-          "review-rounds-{{appName}}"' --select content --json, its
+          "{{roundRecord}}"' --select content --json, its
           .latest.skeleton), with a verdict and a note for every dimension.
           Change no code or spec, and commit nothing.
           The products below may include a quality score and a person's waiver
@@ -1098,7 +1212,13 @@ definition:
           roundNumber: string(int(evidence["round"].payload.round))
           checkout: evidence["target"].payload.checkout
           report: evidence["round"].payload.file
-          appName: evidence["round"].payload.name
+          roundRecord: >-
+            "record" in evidence["round"].payload ?
+            evidence["round"].payload.record : "review-rounds-" +
+            evidence["round"].payload.name
+          specDir: >-
+            "specDir" in evidence["round"].payload ?
+            evidence["round"].payload.specDir : "spec"
           spec: >-
             "spec" in artifacts ? artifacts["spec"].payload.source :
             "no app spec: a recipe or workflow for an existing method"
@@ -1163,8 +1283,8 @@ definition:
         mode: interactive
         systemPrompt: |
           On top of commit {{commit}}, commit the review report and
-          spec/acceptance.json if they are not committed yet, and nothing
-          else. Run make publish VISIBILITY={{visibility}} DRY_RUN=1, push
+          {{specDir}}/acceptance.json if they are not committed yet, and
+          nothing else. Run make publish VISIBILITY={{visibility}} DRY_RUN=1, push
           {{branch}} and open the PR, or use the one already open. Record
           pull-request with its URL, the reviewed commit {{commit}} and the
           head you pushed. Run Factory's readiness workflow with the PR and the
@@ -1175,6 +1295,9 @@ definition:
           commit: artifacts["change-summary"].payload.commit
           visibility: evidence["visibility-choice"].payload.visibility
           branch: evidence["target"].payload.branch
+          specDir: >-
+            "round" in evidence && "specDir" in evidence["round"].payload ?
+            evidence["round"].payload.specDir : "spec"
       artifacts:
         - name: publish-request
           description: >-
@@ -1204,7 +1327,10 @@ definition:
               visibility: { enum: [public, private] }
               pullRequest: { type: string, format: uri }
               specDigest:
-                description: The approved spec's digest; null for a recipe or workflow.
+                description: >-
+                  The approved spec's digest (the request's outcome spec, for
+                  a change to an app already built); null for a recipe or
+                  workflow.
                 type: [string, "null"]
                 pattern: "^[0-9a-f]{64}$"
               ready: { const: true }
@@ -3177,3 +3303,180 @@ scenarios:
       - move: created
         expect: { refused: not the approved private target }
       - expect: { stage: create-repo }
+  - scenario: extend-built-app
+    description: >-
+      A second request changes an app of ours that is already built. It needs
+      the person's yes, never goes to generate or to a new repo, and reaches
+      plan only once Factory's extend workflow has run for that app. Its
+      review is round 1 of its own, on its own record.
+    steps:
+      - record: { artifact: assessment }
+        payload:
+          verdict: extend-our-extension
+          reason: >-
+            No existing extension method fits this outcome exactly, so add
+            what the request asks to @puddleworks/tides, in its own repo.
+          chosen: { extension: "@puddleworks/tides", type: null, method: null }
+      - move: build
+        expect: { refused: must decline }
+      - move: extend
+        expect: { refused: reuse-choice }
+      - record: { evidence: reuse-choice }
+        payload: { answer: extend }
+      - move: reuse
+        expect: { refused: reuse-choice }
+      - record: { artifact: spec }
+        payload:
+          name: tides
+          source: /exports/tide-alerts.outcome-spec.v1.json
+          digest: "0000000000000000000000000000000000000000000000000000000000000003"
+      - move: extend
+        expect: { refused: extend-approval }
+      - approve: extend-approval
+      - move: extend
+      - expect: { stage: target }
+      - record: { evidence: target }
+        payload:
+          repository: https://github.com/puddle-works/tides
+          checkout: /home/u/dev/tides-tide-alerts
+          branch: extend/tides-tide-alerts
+          route: build
+          exists: true
+      - move: existing
+        expect: { refused: take existing-extend }
+      - record: { evidence: target }
+        payload:
+          repository: https://github.com/puddle-works/tides
+          checkout: /home/u/dev/tides-tide-alerts
+          branch: extend/tides-tide-alerts
+          route: extend
+          exists: false
+      - move: create-repo
+        expect: { refused: "extension's own repo" }
+      - move: existing-extend
+        expect: { refused: target }
+      - record: { evidence: target }
+        payload:
+          repository: https://github.com/puddle-works/tides
+          checkout: /home/u/dev/tides-tide-alerts
+          branch: extend/tides-tide-alerts
+          route: extend
+          exists: true
+      - move: existing
+        expect: { refused: target }
+      - move: existing-reuse
+        expect: { refused: target }
+      - move: existing-extend
+        expect: { refused: extended }
+      - record: { evidence: extended }
+        payload:
+          name: tide-times
+          request: 5c0a9e1e-3d1e-4b8a-9f62-0b7d4e6c2a11
+          specDir: spec/requests/5c0a9e1e-3d1e-4b8a-9f62-0b7d4e6c2a11
+      - move: existing-extend
+        expect: { refused: the app the spec names }
+      - record: { evidence: extended }
+        payload:
+          name: tides
+          request: 5c0a9e1e-3d1e-4b8a-9f62-0b7d4e6c2a11
+          specDir: spec/requests/5c0a9e1e-3d1e-4b8a-9f62-0b7d4e6c2a11
+      - move: existing-extend
+      - expect: { stage: plan }
+      - record: { artifact: plan }
+        payload:
+          summary: Tide alerts
+          steps:
+            - description: Add the alert method
+              files: [extensions/models/tides.ts]
+          testingStrategy: One test per acceptance criterion
+          versionBump: { needed: true, reason: A new method }
+      - move: submit
+      - record: { artifact: plan-review }
+        payload: { findings: [] }
+      - approve: plan-approval
+      - move: approve
+      - record: { artifact: change-summary }
+        payload:
+          summary: Tide alerts
+          commit: "3333333333333333333333333333333333333333"
+          files: [extensions/models/tides.ts]
+          manifestVersion: "2026.12.04.1"
+      - move: submit
+      - record: { evidence: checks }
+        payload:
+          commit: "3333333333333333333333333333333333333333"
+          status: passed
+          results: [{ name: test, status: passed }]
+      - record: { evidence: quality }
+        payload:
+          commit: "3333333333333333333333333333333333333333"
+          status: passed
+          allPassed: true
+      - move: passed
+      - record: { artifact: visibility-recommendation }
+        payload:
+          commit: "3333333333333333333333333333333333333333"
+          recommended: private
+          canBePublic: true
+          reasons: [nothing blocks it]
+      - record: { evidence: visibility-choice }
+        payload: { visibility: private }
+      - record: { evidence: manifest-visibility }
+        payload:
+          commit: "3333333333333333333333333333333333333333"
+          visibility: private
+          matchesChoice: true
+      - move: decided
+      - record: { evidence: round }
+        payload:
+          outcome: review
+          name: tides
+          record: review-rounds-tides.5c0a9e1e-3d1e-4b8a-9f62-0b7d4e6c2a11
+          request: 5c0a9e1e-3d1e-4b8a-9f62-0b7d4e6c2a11
+          specDir: spec/requests/5c0a9e1e-3d1e-4b8a-9f62-0b7d4e6c2a11
+          kind: review
+          round: 1
+          version: "2026.12.04.1"
+          contentHash: hash3
+          commit: "3333333333333333333333333333333333333333"
+          file: swamp-extension-review/_puddleworks_tides-hash3.json
+          base: null
+          changed: []
+          granted: false
+      - move: review
+      - expect: { stage: code-review }
+  - scenario: extend-declined
+    description: >-
+      The assessment says to extend our extension, but the person wants a new
+      app. The extend exit stays shut, and building needs the spec approved.
+    steps:
+      - record: { artifact: assessment }
+        payload:
+          verdict: extend-our-extension
+          reason: Add what the request asks to @puddleworks/tides.
+          chosen: { extension: "@puddleworks/tides", type: null, method: null }
+      - record: { evidence: reuse-choice }
+        payload: { answer: build-new, reason: wants a standalone app }
+      - record: { artifact: spec }
+        payload:
+          name: tide-alerts
+          source: /specs/tide-alerts.json
+          digest: "0000000000000000000000000000000000000000000000000000000000000004"
+      - approve: extend-approval
+      - move: extend
+        expect: { refused: reuse-choice }
+      - move: build
+        expect: { refused: spec-approval }
+      - approve: spec-approval
+      - move: build
+      - record: { evidence: target }
+        payload:
+          repository: https://github.com/puddle-works/tide-alerts
+          checkout: /home/u/dev/tide-alerts
+          branch: draft/tide-alerts
+          route: build
+          exists: true
+      - move: existing-extend
+        expect: { refused: target }
+      - move: existing
+      - expect: { stage: generate }

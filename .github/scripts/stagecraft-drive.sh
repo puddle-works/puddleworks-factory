@@ -5,7 +5,11 @@
 # rounds 1 and 2), a refused render and a dispatch retried past its cap, a
 # rejected payload, a write from a stale view, two submits at once (only one
 # goes through), interrupted dispatches, a gate a person never approved, and a
-# third review that needs both Factory's grant and a cycle override. A refused
+# third review that needs both Factory's grant and a cycle override. A second
+# work item then takes a request that changes the app the first one drafted:
+# it never goes to generate, Factory's extend writes the request's spec and
+# change plan and no code, and code-review's prompt names that request's
+# folder and round record. A refused
 # write must leave the work item's run record as it was, except a dispatch past
 # a cap, which journals the park, and a rejected payload, which is kept as
 # feedback. Nothing is pushed or published, and the Factory checkout is left as
@@ -86,10 +90,11 @@ record() {
 packet() {
   sed -n '/^packet: {$/,/^}$/p' "$work/last.out" | sed '1s/^packet: //'
 }
-# walk FROM TO: replay saved scenario two-review-rounds' steps FROM to TO.
+# walk FROM TO [SCENARIO]: replay a saved scenario's steps FROM to TO;
+# two-review-rounds' unless another is named.
 walk() {
-  jq -c --argjson a "$1" --argjson b "$2" \
-    '.globalArguments.scenarios[] | select(.scenario == "two-review-rounds") | .steps[$a - 1:$b][]' \
+  jq -c --argjson a "$1" --argjson b "$2" --arg n "${3:-two-review-rounds}" \
+    '.globalArguments.scenarios[] | select(.scenario == $n) | .steps[$a - 1:$b][]' \
     "$work/scenarios.json" | while read -r s; do
     t=$(echo "$s" | jq -r '.expect.refused // empty')
     case $(echo "$s" | jq -r '[keys_unsorted[] | select(. != "payload" and . != "manual" and . != "note")][0]') in
@@ -98,6 +103,7 @@ walk() {
       move) set -- advance "transition=$(echo "$s" | jq -r .move)"
         [ "$(echo "$s" | jq -r '.manual // false')" = true ] && set -- "$@" confirm=true
         if [ -n "$t" ]; then refused "$t" "$@"; else w "$@" || fail "$*"; fi ;;
+      approve) w approve "gateId=$(echo "$s" | jq -r .approve)" || fail "approve $(echo "$s" | jq -r .approve)" ;;
       override) w grant_override kind=cycle "stage=$(echo "$s" | jq -r .override.stage)" \
         "note=$(echo "$s" | jq -r .override.note)" || fail override ;;
       expect) stage "$(echo "$s" | jq -r .expect.stage)" ;;
@@ -240,6 +246,59 @@ grep -q "This is review round 2 of 2" "$work/last.out" &&
 
 echo "==> a third review needs Factory's grant and a cycle override"
 walk 38 54
+
+echo "==> a second request changes the app: extend, never generate"
+key=fb-2
+: > "$work/expect"
+w start factory=fb || fail "start $key"
+outcome="$factory/docs/contracts/outcome-spec.v1.example.json"
+request=$(jq -r .request.id "$outcome")
+record artifact assessment '{"verdict":"extend-our-extension","reason":"add what the request asks to the app","chosen":{"extension":"@puddleworks/obsidian-puddle-scanner","type":null,"method":null}}' || fail assessment
+refused "must decline" advance transition=build
+record evidence reuse-choice '{"answer":"extend"}' || fail reuse-choice
+record artifact spec "{\"name\":\"obsidian-puddle-scanner\",\"source\":\"$outcome\",\"digest\":\"$(sha256sum "$outcome" | cut -d' ' -f1)\"}" || fail spec
+refused "awaiting approval 'extend-approval'" advance transition=extend
+w approve gateId=extend-approval || fail approve
+w advance transition=extend || fail extend
+stage target
+# The app's own spec, which the skill keeps beside the draft.
+mkdir -p "$app/spec" && cp "$spec" "$app/spec/app-spec.json"
+git -C "$app" switch -q -c extend/obsidian-puddle-scanner
+target() {
+  record evidence target "{\"repository\":\"$repo\",\"checkout\":\"$app\",\"branch\":\"extend/obsidian-puddle-scanner\",\"route\":\"$1\",\"exists\":true}"
+}
+target build || fail target
+refused "take existing-extend" advance transition=existing
+target extend || fail target
+refused "'extended'" advance transition=existing-extend
+
+echo "==> Factory's extend writes the request's spec and plan, and no code"
+extend() {
+  swamp behavior run puddleworks-factory extend --input name=obsidian-puddle-scanner \
+    --input "outcomeSpec=$outcome" --input "targetDir=$app" --json > "$work/extend.out" 2>&1
+}
+code() { files | grep -v ' \./spec/'; }
+was=$(code)
+extend || { cat "$work/extend.out" >&2; fail "extend"; }
+for f in outcome-spec.v1.json change-plan.v1.md; do
+  test -f "$app/spec/requests/$request/$f" || fail "extend did not write spec/requests/$request/$f"
+done
+jq -e --arg r "$request" '.requests | length == 1 and .[0].id == $r' "$app/spec/app-spec.json" > /dev/null ||
+  fail "spec/app-spec.json does not list the request"
+[ "$(code)" = "$was" ] || fail "extend changed files outside spec/"
+if extend; then fail "extend ran twice for the same request"; fi
+grep -q "already being changed for request $request" "$work/extend.out" || { cat "$work/extend.out" >&2; fail "extend's refusal"; }
+record evidence extended "{\"name\":\"obsidian-puddle-scanner\",\"request\":\"$request\",\"specDir\":\"spec/requests/$request\"}" || fail extended
+w advance transition=existing-extend || fail existing-extend
+stage plan
+
+echo "==> its review is of the request's own folder and round record"
+walk 25 40 extend-built-app
+w dispatch || fail dispatch
+grep -q "This is review round 1 of 2" "$work/last.out" &&
+  grep -q "spec/requests/5c0a9e1e-3d1e-4b8a-9f62-0b7d4e6c2a11/acceptance.json" "$work/last.out" &&
+  grep -q '"review-rounds-tides.5c0a9e1e-3d1e-4b8a-9f62-0b7d4e6c2a11"' "$work/last.out" ||
+  fail "the extend route's review prompt"
 
 test "$(git -C "$factory" status --porcelain)" = "$before" ||
   { echo "the Factory checkout changed" >&2; exit 1; }
