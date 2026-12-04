@@ -3,8 +3,9 @@ definition:
   description: |-
     Build a swamp app from an agreed spec: assess what already exists, agree
     the spec, pick the target repo, generate the draft, then plan, implement,
-    check, decide visibility, review, open the PR, publish once a person
-    approves, and record the build result against the request.
+    check, decide visibility, review, open the PR, publish privately once a
+    person approves, make it public only if they decided public and say yes
+    again, and record the build result against the request.
 
     For: the Puddleworks Factory's factory-build skill. It is a copy of
     stagecraft's build-swamp-extension.yaml (@swamp/stagecraft 2026.11.11.1)
@@ -14,13 +15,19 @@ definition:
     plan is no longer the initial stage; check's passed exits go to
     visibility; code-review allows two reviews (maxCycles 2), its prompt
     names the round, the spec and the report, and round 2 reviews only the
-    change since round 1; code-review's accept goes to pr; release's
-    released goes to record. Factory adds intake, record-existing, target,
-    create-repo, generate, visibility, round, pr, pre-publish, record and
-    reused. release is the example's: the driver publishes the approved
-    publish-request head with make publish, and records release with the
-    reviewed commit as commit, adding head and visibility, which record
-    checks against the approval.
+    change since round 1; code-review's accept goes to pr; release pushes
+    private first (ADR 0004): its prompt says so, its release evidence
+    gains decision (the person's publication decision), released goes to
+    record and needs decision private and visibility private, and a new
+    exit, make-public, goes to publication and needs decision public and
+    visibility private. Factory adds intake, record-existing, target,
+    create-repo, generate, visibility, round, pr, pre-publish, publication,
+    record and reused. In release the driver publishes the approved
+    publish-request head with make publish, always private, and records
+    release with the reviewed commit as commit, adding head, visibility and
+    decision, which record checks against the approval. The manifest stays
+    private whatever the choice; publication carries out a public decision
+    with Factory's publication workflow.
 
     Change first: nothing here. The review limit is Factory's: its round
     workflow counts two reviews per build until a publish, and code-review's
@@ -32,8 +39,9 @@ definition:
     the spec (spec-approval), creating a repo (repo-creation), the plan
     (plan-approval), waiving the quality score (quality-waiver), public or
     private (visibility-choice), the reviewed change (release-approval),
-    publishing a named head, version and visibility (publish-approval), a
-    review past the limit (a cycle override), a duplicate
+    publishing a named head, version and visibility (publish-approval),
+    making a pushed package public (public-approval, with their name in
+    public-go-ahead), a review past the limit (a cycle override), a duplicate
     (duplicate-confirmation) and abandoning (abandon-confirmation). Each
     approval is bound to the products recorded before it, so changing what
     was approved voids it. Approving publishing is never approval to merge;
@@ -801,10 +809,13 @@ definition:
       tracker: { status: in_progress }
       description: >-
         Recommend public or private for the checked commit and record the
-        person's choice. The visibility workflow runs again on every pass, and
-        the person is asked again only when its recommendation changed. A
-        manifest that does not say the chosen visibility, or a public choice
-        that the required checks block, goes back to implement.
+        person's choice, the publication decision. The visibility workflow
+        runs again on every pass, and the person is asked again only when its
+        recommendation changed. The manifest stays private whatever the
+        choice (ADR 0004): the first push is always private, and a public
+        decision is carried out after the release. A manifest that says
+        public, or a public choice that the required checks block, goes back
+        to implement.
       work:
         mode: interactive
         systemPrompt: |
@@ -813,10 +824,11 @@ definition:
           visibility-choice is already recorded and the recommendation is the
           same as last time, do not ask again. Otherwise show the person the
           recommendation, every failed check and each finding, and record
-          their answer as visibility-choice. Then record manifest-visibility:
-          the visibility manifest.yaml and ci.yml say at {{commit}}, and
-          matchesChoice: whether that is the choice, and public is not blocked
-          by a required check.
+          their answer as visibility-choice. Leave visibility: private in
+          manifest.yaml and ci.yml whatever they choose. Then record
+          manifest-visibility: the visibility manifest.yaml and ci.yml say at
+          {{commit}}, and matchesChoice: true only when they say private and a
+          public choice is not blocked by a required check.
         let:
           commit: artifacts["change-summary"].payload.commit
       artifacts:
@@ -871,19 +883,20 @@ definition:
                   evidence["manifest-visibility"].payload.commit ==
                   artifacts["change-summary"].payload.commit &&
                   evidence["manifest-visibility"].payload.visibility ==
-                  evidence["visibility-choice"].payload.visibility &&
+                  "private" &&
                   (evidence["visibility-choice"].payload.visibility == "private"
                   || artifacts["visibility-recommendation"].payload.canBePublic))
                 message: >-
                   the recommendation and the manifest must be for the
-                  change-summary commit, the manifest must say the chosen
-                  visibility, and public needs every required check to pass
+                  change-summary commit, the manifest must say private whatever
+                  the choice (the first push is always private), and public
+                  needs every required check to pass
         - name: change
           to: implement
           description: >-
-            The manifest does not say the chosen visibility, or public was
-            chosen while a required check blocks it. Implement makes the
-            change, and it is checked again.
+            The manifest says public, or public was chosen while a required
+            check blocks it. Implement makes the change, and it is checked
+            again.
           gates:
             - type: evidence-recorded
               config:
@@ -897,10 +910,12 @@ definition:
                   "visibility-recommendation" in artifacts &&
                   "manifest-visibility" in evidence && "visibility-choice" in
                   evidence && (evidence["manifest-visibility"].payload.visibility
-                  != evidence["visibility-choice"].payload.visibility ||
+                  != "private" ||
                   (evidence["visibility-choice"].payload.visibility == "public"
                   && !artifacts["visibility-recommendation"].payload.canBePublic))
-                message: the manifest already says the chosen visibility
+                message: >-
+                  the manifest already says private, and the choice is private
+                  or no required check blocks public
 
     - id: round
       tracker: { status: in_progress }
@@ -1391,7 +1406,10 @@ definition:
           Release commit {{commit}}. Either run swamp extension push and record
           the version it published, or open a pull request (after posting the
           verification attestation, where the repository requires one) and
-          record the release with its merge commit once it merges.
+          record the release with its merge commit once it merges. Push
+          private, whatever the person decided: never make the package or
+          the GitHub repo public here, and never pass --visibility. Record
+          visibility private.
         let:
           commit: artifacts["change-summary"].payload.commit
       evidence:
@@ -1409,6 +1427,11 @@ definition:
                 pattern: "^[0-9]{4}\\.[0-9]{2}\\.[0-9]{2}\\.[0-9]+$"
               pullRequest: { type: string, format: uri }
               attestationId: { type: string, minLength: 1 }
+              decision:
+                description: >-
+                  The person's publication decision, from publish-request. The
+                  push itself is always private.
+                enum: [public, private]
             allOf:
               - if:
                   properties: { via: { const: registry-push } }
@@ -1423,7 +1446,7 @@ definition:
           to: record
           gates:
             - type: evidence-recorded
-              config: { name: release }
+              config: { name: release, requireField: { decision: private } }
             - type: cel
               config:
                 expr: >-
@@ -1440,10 +1463,156 @@ definition:
                 message: >-
                   a registry push must publish the manifestVersion recorded in
                   change-summary
+            - type: cel
+              config:
+                expr: >-
+                  "visibility" in evidence["release"].payload &&
+                  evidence["release"].payload.visibility == "private"
+                message: >-
+                  the first push is always private: record the release with
+                  visibility private
+            - type: cel
+              config:
+                expr: >-
+                  "publish-request" in artifacts &&
+                  evidence["release"].payload.decision ==
+                  artifacts["publish-request"].payload.visibility
+                message: >-
+                  the release's decision must be the approved one; a build the
+                  person decided public takes make-public
+        - name: make-public
+          to: publication
+          description: >-
+            Pushed private, and the person decided public: carry the decision
+            out in publication.
+          gates:
+            - type: evidence-recorded
+              config: { name: release, requireField: { decision: public } }
+            - type: cel
+              config:
+                expr: >-
+                  evidence["release"].payload.commit ==
+                  artifacts["change-summary"].payload.commit
+                message: the release must ship the reviewed commit
+            - type: cel
+              config:
+                expr: >-
+                  evidence["release"].payload.via != "registry-push" ||
+                  ("manifestVersion" in artifacts["change-summary"].payload &&
+                  evidence["release"].payload.version ==
+                  artifacts["change-summary"].payload.manifestVersion)
+                message: >-
+                  a registry push must publish the manifestVersion recorded in
+                  change-summary
+            - type: cel
+              config:
+                expr: >-
+                  "visibility" in evidence["release"].payload &&
+                  evidence["release"].payload.visibility == "private"
+                message: >-
+                  the first push is always private: record the release with
+                  visibility private
+            - type: cel
+              config:
+                expr: >-
+                  "publish-request" in artifacts &&
+                  evidence["release"].payload.decision ==
+                  artifacts["publish-request"].payload.visibility
+                message: >-
+                  the release's decision must be the approved one; only a build
+                  the person decided public is made public
         - name: rework
           to: implement
           manual: true
           description: The release was blocked; go back and change the work.
+
+    - id: publication
+      tracker: { status: in_progress }
+      description: >-
+        Carry out a public decision after the private push (ADR 0004). Making
+        it public can't be undone, so the person says yes again, by name, and
+        Factory's publication workflow makes the package public only with
+        approvedBy naming them, then asks the registry with no login. It must
+        answer 200.
+      work:
+        mode: interactive
+        systemPrompt: |
+          The package was pushed private and the person decided public. Ask
+          them again, naming the package {{version}}, since making it public
+          can't be undone. Only on yes, record public-go-ahead with their
+          name as by and ask for public-approval. Then make the GitHub repo
+          public (gh repo edit --visibility public
+          --accept-visibility-change-consequences) and run Factory's
+          publication workflow with decision public and approvedBy their
+          name, exactly as recorded. Record its publication record as
+          publication.
+        let:
+          version: artifacts["publish-request"].payload.version
+      evidence:
+        - name: public-go-ahead
+          description: >-
+            The person's yes to making the package public, given after the
+            private push, with their name.
+          recordedBy: person
+          schema:
+            type: object
+            required: [by]
+            additionalProperties: false
+            properties:
+              by: { type: string, minLength: 1 }
+        - name: publication
+          description: >-
+            Factory's publication record: the decision, who said yes, the
+            visibility swamp reported before and after, and what the registry
+            answered someone not signed in.
+          schema:
+            type: object
+            required:
+              [extension, decision, approvedBy, after, registryStatus, problems]
+            properties:
+              extension: { type: string, minLength: 1 }
+              decision: { enum: [public, private] }
+              approvedBy: { type: string, minLength: 1 }
+              before: { type: [string, "null"] }
+              after: { type: [string, "null"] }
+              registryStatus: { type: [integer, "null"] }
+              problems: { type: array, items: { type: string } }
+      transitions:
+        - name: published
+          to: record
+          gates:
+            - type: human-approval
+              config: { id: public-approval }
+            - type: evidence-recorded
+              config: { name: public-go-ahead }
+            - type: evidence-recorded
+              config: { name: publication }
+            - type: cel
+              config:
+                expr: >-
+                  "public-go-ahead" in evidence && "publication" in evidence &&
+                  evidence["publication"].payload.decision == "public" &&
+                  evidence["publication"].payload.approvedBy ==
+                  evidence["public-go-ahead"].payload.by
+                message: >-
+                  the publication must be the public decision, approved by the
+                  person who said yes, by name
+            - type: cel
+              config:
+                expr: >-
+                  "publication" in evidence &&
+                  evidence["publication"].payload.after == "public" &&
+                  evidence["publication"].payload.registryStatus == 200 &&
+                  size(evidence["publication"].payload.problems) == 0
+                message: >-
+                  the registry must show the package public to someone not
+                  signed in (200), with no problems
+        - name: rework
+          to: implement
+          manual: true
+          description: >-
+            The package couldn't be made public. A person decides; it stays
+            private until then.
 
     - id: record
       tracker: { status: in_progress }
@@ -1496,8 +1665,7 @@ definition:
                   artifacts["publish-request"].payload.head &&
                   evidence["release"].payload.version ==
                   artifacts["publish-request"].payload.version &&
-                  evidence["release"].payload.visibility ==
-                  artifacts["publish-request"].payload.visibility &&
+                  evidence["release"].payload.visibility == "private" &&
                   evidence["capture-record"].payload.buildRef ==
                   artifacts["publish-request"].payload.head &&
                   evidence["capture-record"].payload.version ==
@@ -1730,6 +1898,7 @@ scenarios:
             "version": "2026.11.12.1",
             "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
             "visibility": "public",
+            "decision": "private",
           },
         }
       - { "move": "released", "expect": { "refused": "always private" } }
@@ -1742,9 +1911,13 @@ scenarios:
             "version": "2026.11.12.1",
             "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
             "visibility": "private",
+            "decision": "private",
           },
         }
-      - { "move": "make-public", "expect": { "refused": "decided public" } }
+      - {
+          "move": "make-public",
+          "expect": { "refused": "field 'decision' is \"private\"" },
+        }
       - { "move": "released" }
       - {
           "record": { "evidence": "capture-record" },
@@ -1943,6 +2116,7 @@ scenarios:
             "version": "2026.11.12.1",
             "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
             "visibility": "private",
+            "decision": "private",
           },
         }
       - { "move": "released", "expect": { "refused": "reviewed commit" } }
@@ -1955,6 +2129,7 @@ scenarios:
             "version": "2026.11.12.1",
             "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
             "visibility": "private",
+            "decision": "private",
           },
         }
       - { "move": "released" }
@@ -2151,6 +2326,7 @@ scenarios:
             "version": "2026.11.12.1",
             "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
             "visibility": "private",
+            "decision": "public",
           },
         }
       - { "move": "released", "expect": { "refused": "reviewed commit" } }
@@ -2163,9 +2339,13 @@ scenarios:
             "version": "2026.11.12.1",
             "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
             "visibility": "private",
+            "decision": "public",
           },
         }
-      - { "move": "released", "expect": { "refused": "decided public" } }
+      - {
+          "move": "released",
+          "expect": { "refused": "field 'decision' is \"public\"" },
+        }
       - { "move": "make-public" }
       - { "move": "published", "expect": { "refused": "public-approval" } }
       - {
