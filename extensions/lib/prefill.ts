@@ -8,6 +8,9 @@
  * builder's decisions. The starter does not
  * pass parseAppSpec until they are made.
  *
+ * An app spec (`kind: app`) gets no recipe, even when the outcome spec has
+ * phrases: Capture releases an app on its outcome owner's acceptance test.
+ *
  * Scope in, constraints, assumptions and acceptance criteria have no place in
  * an app spec. The outcome spec is kept beside the app spec it prefilled, so
  * the build plan reads them there.
@@ -90,10 +93,14 @@ export function prefillAppSpec(outcome: OutcomeSpec): Prefill {
     "specification.settings: what the builder sets once per instance (paths, tokens); leave empty if none",
     "delivery.method: one of packaged_script, scheduled_workflow, external_app, manual_process",
   ];
-  if (s.recipe?.pieces.length) {
+  // Capture releases an app on its outcome owner's acceptance test, not on a
+  // recipe (puddleworks-factory#185), so an app spec gets none.
+  const isApp = s.kind === "app";
+  const recipe = isApp ? undefined : s.recipe;
+  if (recipe?.pieces.length) {
     toDecide.push(
       `specification.recipe: the phrases pass on ${
-        s.recipe.pieces.map((p) => `${p.name} (${p.shape})`).join(", ")
+        recipe.pieces.map((p) => `${p.name} (${p.shape})`).join(", ")
       }; give each an input of that name, or no recipe can be written`,
     );
   }
@@ -111,6 +118,11 @@ export function prefillAppSpec(outcome: OutcomeSpec): Prefill {
   const warnings = outcome.openQuestions.map((q) =>
     `Open question from ${q.askedBy}: ${q.question}`
   );
+  if (isApp && s.recipe?.examples.length) {
+    warnings.push(
+      "The outcome spec is for an app (kind: app), so its recipe was left out: Capture releases an app on its outcome owner's acceptance test, not on a recipe.",
+    );
+  }
   if (s.acceptanceCriteria.length === 0) {
     warnings.push(
       "The outcome spec has no acceptance criteria, so nothing says when the build is done.",
@@ -129,7 +141,7 @@ export function prefillAppSpec(outcome: OutcomeSpec): Prefill {
         output: "",
         outOfScope: s.scope.out,
         settings: [],
-        ...(s.recipe?.examples.length ? { recipe: s.recipe } : {}),
+        ...(recipe?.examples.length ? { recipe } : {}),
         recordedBy,
         recordedAt,
       },
