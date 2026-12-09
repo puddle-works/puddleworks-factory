@@ -1,0 +1,91 @@
+id: 2a48394e-42a1-42d2-be77-1471a0be73fb
+name: "@puddleworks/puddleworks-factory-reuse"
+description: >-
+  For a reuse verdict that writes a recipe or workflow into a repo Factory
+  didn't build, record what stands in for a Factory draft: the package, the
+  workflow, the repository and checkout, and the run's scratch folder, outside
+  the checkout, that holds the request's outcome spec and acceptance map. The
+  visibility, round and result workflows then work from it; readiness is
+  checked by hand on this path. Writes the outcome spec, without email
+  addresses, to the scratch folder and nothing into the repo. Written once.
+version: 1
+
+inputs:
+  type: object
+  properties:
+    name:
+      type: string
+      description: >-
+        The build's name, which its records and build result carry, such as
+        the app spec name the request would have had. Not the name of an app
+        this model drafted.
+    verdict:
+      type: string
+      enum:
+        - recipe-in-our-extension
+        - recipe-in-pack
+        - workflow-in-our-extension
+        - workflow-app
+      description: The assessment's verdict the user said yes to.
+    extension:
+      type: string
+      description: >-
+        The package the recipe or workflow goes into, such as
+        @puddleworks/capture.
+    entryPointRef:
+      type: string
+      description: The workflow written, by its name.
+    repository:
+      type: string
+      description: https URL of that package's repository.
+    targetDir:
+      type: string
+      description: >-
+        The absolute path of the checkout the build is in: a worktree of that
+        repository on the build's branch.
+    outcomeSpec:
+      type: string
+      description: >-
+        The agreed puddleworks.dev/outcome-spec/v1: a file path, an https URL,
+        or the spec itself as inline JSON.
+    specDir:
+      type: string
+      description: >-
+        The absolute path of the run's scratch folder, outside the checkout,
+        for the outcome spec and the reviewer's acceptance map.
+  required:
+    - name
+    - verdict
+    - extension
+    - entryPointRef
+    - repository
+    - targetDir
+    - outcomeSpec
+    - specDir
+
+jobs:
+  - name: reuse
+    description: >-
+      Record the reuse build that stands in for a draft.
+    dependsOn: []
+    weight: 0
+    steps:
+      - name: reuse
+        description: >-
+          Write the reuse record on the puddleworks-factory model.
+        dependsOn: []
+        weight: 0
+        allowFailure: false
+        task:
+          type: model_method
+          modelIdOrName: puddleworks-factory
+          methodName: reuse
+          inputs:
+            name: ${{ inputs.name }}
+            verdict: ${{ inputs.verdict }}
+            extension: ${{ inputs.extension }}
+            entryPointRef: ${{ inputs.entryPointRef }}
+            repository: ${{ inputs.repository }}
+            targetDir: ${{ inputs.targetDir }}
+            outcomeSpec: ${{ inputs.outcomeSpec }}
+            specDir: ${{ inputs.specDir }}

@@ -1454,7 +1454,7 @@ serve`, which prints the page's address.
 | ---------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
 | `intake`                                 | Steps 2 and 3, up to writing `SP/app-spec.json`. For an app spec, no assessment is run. On a yes to `extend-our-extension`, no app spec is prefilled: the spec is the outcome spec                                                                 | `assessment` (the assessment record's `verdict`, `reason`, `chosen`; `build-functionality` for an app spec), the user's `reuse-choice` (`extend` for a yes to `extend-our-extension`), `spec` (`name`, the absolute path of `SP/app-spec.json`, its `sha256sum`; for `extend`, the app's `NAME`, the absolute path of `OUTCOME` and its `sha256sum`)    | `reuse-approval`, `extend-approval`, `spec-approval`                              |
 | `record-existing`                        | The `done` path of **Reusing an existing extension**                                                                                                   | `build-result`                                                                                                                                                                                                             |                                                                |
-| `target`, `create-repo`                  | Step 4. For a repo that exists, make the worktree before recording `target`; otherwise record its path and make it in `create-repo`. For `extend`, the repo must exist: make the `extend/NAME-SHORT` worktree and run the extend workflow, as **Changing an app for another request** says, then take `existing-extend`, which goes to `plan`                   | `target` (`repository` as `REPO`, `checkout` as `W`, `branch`, `exists`, `route`: `build`, `reuse` or `extend`), `repo-created`, and for `extend`, `extended` (`name`, `request` as `ID`, `specDir` as `RQ`)                                                                                                                          | `repo-creation`                                                |
+| `target`, `create-repo`                  | Step 4. For a repo that exists, make the worktree before recording `target`; otherwise record its path and make it in `create-repo`. For `extend`, the repo must exist: make the `extend/NAME-SHORT` worktree and run the extend workflow, as **Changing an app for another request** says, then take `existing-extend`, which goes to `plan`. For `reuse`, once the checkout exists, record the build with the reuse workflow, as **Reusing an existing extension** says                   | `target` (`repository` as `REPO`, `checkout` as `W`, `branch`, `exists`, `route`: `build`, `reuse` or `extend`), `repo-created`, and for `extend`, `extended` (`name`, `request` as `ID`, `specDir` as `RQ`)                                                                                                                          | `repo-creation`                                                |
 | `generate`                               | Step 5: run `@puddleworks/puddleworks-factory-build` with exactly the inputs `dispatch` printed, then the rest of step 5                             | `draft` (`status` and `runId`, the run's `.id` from `swamp workflow run --json`)                                                                                                                                           |                                                                |
 | `plan`, `plan-review`                    | Step 6's plan, as the `plan` artifact. Its plan review is the `plan-review` stage, a dispatch: send its prompt as printed, not step 6's               | `plan`, then the reviewer's `plan-review` file                                                                                                                                                                              | `plan-approval`, or `revise` with the user's `plan-feedback`   |
 | `implement`                              | Step 7, and any fix a later stage sends back                                                                                                          | `change-summary` with the full SHA you committed and `manifestVersion`                                                                                                                                                     |                                                                |
@@ -1538,10 +1538,12 @@ swamp behavior run @swamp/stagecraft/work-item summary "$KEY" > SP/stagecraft-su
 ## Reusing an existing extension
 
 Follow this instead of steps 3 to 12 when the user said yes to a reuse verdict
-in step 2. The `result` workflow needs a draft, so write the build-result/v2 by
-hand (`docs/contracts/build-result-v2.md`; issues #41 and #55 track automating it),
-with `source` copied from the outcome spec: `url` from `request.url`, `version`
-from `specification.version`, `specHash` from `agreement.specHash`.
+in step 2. For `done` nothing is built, so write the build-result/v2 by hand
+(`docs/contracts/build-result-v2.md`), with `source` copied from the outcome
+spec: `url` from `request.url`, `version` from `specification.version`,
+`specHash` from `agreement.specHash`. For a recipe or a scheduled workflow, a
+reuse record stands in for Factory's draft, as below, and only readiness is
+done by hand.
 
 ### `done`: a recipe already answers every phrase
 
@@ -1593,11 +1595,51 @@ against a model definition of the extension, and for a recipe run
 spec. An extension outside puddlerouter's default allowlist (`@swamp/*`,
 `@mesgme/*`, `@webframp/*` and `@puddleworks/*`, whoever's collectives count as
 ours) also needs an `allow:` entry in the user's
-`puddlerouter.yaml`: say so, and don't edit it. Then do steps 10 to 13 against
-that repo, asking before creating a repo, opening the PR and publishing. Write
-the build-result/v2 by hand: `extension` is the package the workflow went into,
-`entryPointRef` the workflow, `path` its file, `repository` and `pullRequest`
-that repo's, and `source` as above.
+`puddlerouter.yaml`: say so, and don't edit it.
+
+**Record the build once**, as soon as the branch's checkout `W` exists. Factory
+didn't build that repo, so it has no draft; this record stands in for one, and
+nothing is written into `W`:
+
+```bash
+swamp workflow run @puddleworks/puddleworks-factory-reuse --input name=NAME \
+  --input verdict=VERDICT --input "extension=\\$EXTENSION" --input "entryPointRef=\\$ENTRY" \
+  --input repository=REPO --input targetDir=W --input outcomeSpec=OUTCOME --input specDir=SP --json \
+  | jq -r '.status + " " + ([.jobs[].steps[] | select(.status=="failed") | .error] | join(" | "))'
+```
+
+Set the shell variables `EXTENSION` to the package the workflow goes into and
+`ENTRY` to the workflow's name first; each starts with `@`, so the command
+escapes it. `NAME` is the name the build result and its records carry: the app
+spec name step 3 would have suggested. It copies the outcome spec, without email addresses, to
+`SP/outcome-spec.vN.json`; `SP` is where the reviewer writes the acceptance map
+too, so wherever steps 10 to 13 say `W/RQ`, use `SP`. `already has a reuse
+record` means the name was used for another build: pick another.
+
+Then do steps 9 to 13 against that repo, asking before creating a repo, opening
+the PR and publishing. The visibility, round and result workflows take `NAME`
+and work from the record:
+
+- **Step 9's visibility check reads the whole repo**, not only this branch's
+  changes, so it can fail on something that was there before. Each finding
+  names its file: `git -C W log --oneline origin/main..HEAD -- FILE` shows
+  whether this branch touched it. Tell the user which findings were already
+  there; fixing those is the user's call, not this build's.
+- **Step 10's round records a real round**, from the publish dry run's review
+  skeleton, with `SP` as the request's folder.
+- **Readiness is checked by hand on this path** (issue #197 tracks making it
+  run here). The readiness workflow refuses with `checked by hand` and records
+  nothing. Instead, on the PR's head, check each of these and show the user the
+  result as step 11's summary: the review report matches the manifest's name and
+  version, with every dimension passed and nothing pending; every acceptance
+  criterion in `SP/acceptance.json` names tests that exist in `W`, or a manual
+  check; the publish dry run is clean but for warnings the repo already
+  accepts; step 9's checks still pass on the files as they are; and, for a
+  recipe, `match` and `execute` answer each agreed phrase, as above. Any that
+  fails blocks publishing, as readiness would.
+- **Step 12's result workflow writes the build-result/v2** from the record:
+  `extension`, `entryPointRef`, `repository` and `source` come from it, and
+  `recipe` from the recipe that answers the agreed phrases.
 
 ## Revising an app that is already built
 

@@ -264,6 +264,12 @@ definition:
           (@puddleworks/puddleworks-factory-extend) with the app's name, the
           outcome spec recorded as spec and the checkout as targetDir, and
           record extended. The plan then starts from the change plan it wrote.
+          For a recipe or workflow written into a repo (route reuse), once its
+          checkout exists, here or in create-repo, run Factory's reuse
+          workflow (@puddleworks/puddleworks-factory-reuse) once, with the
+          outcome spec recorded as spec and the run's scratch folder, outside
+          the checkout, as specDir. Factory's visibility, round and result
+          workflows then work from that record; readiness is checked by hand.
       evidence:
         - name: target
           schema:
@@ -1092,9 +1098,8 @@ definition:
           refuses, record round with outcome refused, the commit and its
           message. Otherwise outcome is review, or skip for a carried or
           committed review. A
-          recipe or workflow in an existing repo has no Factory draft: record
-          round with kind unrecorded, the round number this would be, and the
-          report file the dry run names.
+          recipe or workflow in an existing repo runs the same round workflow,
+          from the reuse record written at target.
         let:
           commit: artifacts["change-summary"].payload.commit
           checkout: evidence["target"].payload.checkout
@@ -1131,10 +1136,12 @@ definition:
               specDir:
                 description: >-
                   The folder of the request's outcome spec and acceptance
-                  map, in the checkout.
+                  map: in the checkout, or, for a recipe or workflow in an
+                  existing repo, the absolute path of the run's scratch
+                  folder outside it.
                 type: string
-                pattern: "^spec(/requests/[^/]+)?$"
-              kind: { enum: [review, carried, committed, unrecorded] }
+                pattern: "^(spec(/requests/[^/]+)?|/.+)$"
+              kind: { enum: [review, carried, committed] }
               round: { type: integer, minimum: 0 }
               version:
                 type: string
@@ -1178,9 +1185,7 @@ definition:
                   "manifestVersion" in artifacts["change-summary"].payload &&
                   evidence["round"].payload.version ==
                   artifacts["change-summary"].payload.manifestVersion &&
-                  (evidence["round"].payload.kind == "review" ||
-                  (evidence["round"].payload.kind == "unrecorded" &&
-                  evidence["target"].payload.route == "reuse")) &&
+                  evidence["round"].payload.kind == "review" &&
                   evidence["round"].payload.round >= 1 &&
                   (evidence["round"].payload.round <= 8 ||
                   evidence["round"].payload.granted))
@@ -1355,13 +1360,15 @@ definition:
       work:
         mode: interactive
         systemPrompt: |
-          On top of commit {{commit}}, commit the review report and
-          {{specDir}}/acceptance.json if they are not committed yet, and
-          nothing else. Run make publish VISIBILITY={{manifestVisibility}} DRY_RUN=1, push
+          On top of commit {{commit}}, commit the review report and, when it is
+          in the checkout, {{specDir}}/acceptance.json, if they are not
+          committed yet, and nothing else. Run make publish VISIBILITY={{manifestVisibility}} DRY_RUN=1, push
           {{branch}} and open the PR, or use the one already open. Record
           pull-request with its URL, the reviewed commit {{commit}} and the
           head you pushed. Run Factory's readiness workflow with the PR and the
-          head, and record readiness. Only if it is ready, record
+          head, and record readiness. For a recipe or workflow in an existing
+          repo (route reuse) it says readiness is checked by hand: do the
+          skill's by-hand checks and record readiness from them. Only if it is ready, record
           publish-request, show the person it and readiness's summary exactly,
           and ask for publish-approval. Never merge the PR.
         let:
@@ -1501,7 +1508,8 @@ definition:
       work:
         mode: interactive
         systemPrompt: |
-          Run Factory's readiness workflow again with the PR and head {{head}},
+          Run Factory's readiness workflow again with the PR and head {{head}}
+          (by hand for route reuse, as in pr),
           check the PR's head is still {{head}} and the request is still at
           the agreed spec version, and record publish-check, with passed true
           only if all three hold. Publish nothing here.
