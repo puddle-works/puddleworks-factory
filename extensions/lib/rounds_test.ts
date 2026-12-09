@@ -1,6 +1,6 @@
 /**
  * Tests for the review-round rules: what must be fixed before a round, the
- * limit of two per build, and a change that only bumps the version.
+ * limit of eight per build, and a change that only bumps the version.
  *
  * Run with:
  *   $(swamp doctor extensions --json | jq -r .denoPath) test -A extensions/lib/rounds_test.ts
@@ -169,37 +169,48 @@ const decide = (
     grant: over.grant ?? false,
   });
 
-Deno.test("rounds: round 2 is the last without a yes, and builds on round 1", () => {
+/** A distinct content hash for round n. */
+const hashOf = (n: number) => n.toString(16).padStart(2, "0").repeat(32);
+
+/** Rounds 1 to n of one build, each of its own content. */
+const roundsTo = (n: number) =>
+  Array.from({ length: n }, (_, i) => round(i + 1, hashOf(i + 1)));
+
+// puddleworks-factory#181: Claude runs up to eight rounds without asking.
+Deno.test("rounds: round 8 is the last without a yes, and each builds on the one before", () => {
   assertEquals(decide([], H1), {
     kind: "start",
     round: 1,
     base: null,
     granted: false,
   });
-  const one = round(1, H1);
-  assertEquals(decide([one], H2), {
-    kind: "start",
-    round: 2,
-    base: one,
-    granted: false,
-  });
-  const third = decide([one, round(2, H2)], H3);
-  assertEquals(third.kind, "blocked");
-  if (third.kind === "blocked") {
-    assertStringIncludes(third.message, "Round 3");
-    assertStringIncludes(third.message, "grant=true");
+  for (let n = 2; n <= 8; n++) {
+    const before = roundsTo(n - 1);
+    assertEquals(decide(before, hashOf(n)), {
+      kind: "start",
+      round: n,
+      base: before.at(-1)!,
+      granted: false,
+    }, `round ${n}`);
+  }
+  const ninth = decide(roundsTo(8), hashOf(9));
+  assertEquals(ninth.kind, "blocked");
+  if (ninth.kind === "blocked") {
+    assertStringIncludes(ninth.message, "Round 9");
+    assertStringIncludes(ninth.message, "limit of 8");
+    assertStringIncludes(ninth.message, "grant=true");
   }
 });
 
 Deno.test("rounds: a yes covers one round past the limit, not the next", () => {
-  const two = [round(1, H1), round(2, H2)];
-  const third = decide(two, H3, { grant: true });
-  assertEquals(third.kind === "start" && [third.round, third.granted], [
-    3,
+  const eight = roundsTo(8);
+  const ninth = decide(eight, hashOf(9), { grant: true });
+  assertEquals(ninth.kind === "start" && [ninth.round, ninth.granted], [
+    9,
     true,
   ]);
-  const three = [...two, round(3, H3, { granted: true })];
-  assertEquals(decide(three, H4).kind, "blocked");
+  const nine = [...eight, round(9, hashOf(9), { granted: true })];
+  assertEquals(decide(nine, hashOf(10)).kind, "blocked");
 });
 
 Deno.test("rounds: the same content again is that round, and costs none", () => {
@@ -209,32 +220,36 @@ Deno.test("rounds: the same content again is that round, and costs none", () => 
 });
 
 Deno.test("rounds: a new version mid-build keeps counting; a publish ends the build", () => {
-  const two = [round(1, H1), round(2, H2)];
+  const eight = roundsTo(8);
   // The version was taken, so the build moved to 1.1: still this build.
-  assertEquals(decide(two, H3, { version: "1.1" }).kind, "blocked");
+  assertEquals(decide(eight, H3, { version: "1.1" }).kind, "blocked");
   // Same content under a new version is a new hash, but not a free round.
   assertEquals(
-    decide(two, H2, { version: "1.1" }).kind,
+    decide(eight, hashOf(8), { version: "1.1" }).kind,
     "blocked",
   );
   // 1.0 was published, so 1.1 is a new build with rounds of its own.
-  const next = decide(two, H3, { version: "1.1", published: "1.0" });
+  const next = decide(eight, H3, { version: "1.1", published: "1.0" });
   assertEquals(next.kind === "start" && next.round, 1);
-  assertEquals(buildRounds(two, "1.0"), []);
-  assertEquals(buildRounds(two, "0.9"), two);
+  assertEquals(buildRounds(eight, "1.0"), []);
+  assertEquals(buildRounds(eight, "0.9"), eight);
 });
 
-Deno.test("rounds: after round 2, anything that ships is frozen", () => {
+Deno.test("rounds: before round 8 a change needs another round; after it, what ships is frozen", () => {
   const two = [round(1, H1), round(2, H2)];
-  const frozen = roundCheck(two, "1.0", H3);
-  assertStringIncludes(frozen.blocker!, "after round 2, which froze it");
-  assertStringIncludes(frozen.blocker!, "`git diff commit-2-b2b`");
-  const one = roundCheck([round(1, H1)], "1.0", H2);
-  assertStringIncludes(one.blocker!, "No review round is recorded");
+  const open = roundCheck(two, "1.0", H3);
+  assertStringIncludes(open.blocker!, "No review round is recorded");
   assertEquals(roundCheck(two, "1.0", H2), {
-    line: "round 2 of 2",
+    line: "round 2 of 8",
     round: two[1],
   });
+  const eight = roundsTo(8);
+  const frozen = roundCheck(eight, "1.0", H3);
+  assertStringIncludes(frozen.blocker!, "after round 8, which froze it");
+  assertStringIncludes(
+    frozen.blocker!,
+    `\`git diff ${eight[7].commit.slice(0, 12)}\``,
+  );
   assertEquals(
     roundCheck(
       [round(0, H1, {

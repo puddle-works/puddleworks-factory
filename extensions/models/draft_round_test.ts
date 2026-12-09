@@ -1,6 +1,6 @@
 /**
  * Tests for the draft model's `round` method on a real git checkout: what
- * must be fixed before a review round, the limit of two per build, round 2's
+ * must be fixed before a review round, the limit of eight per build, round 2's
  * diff, and a change that only bumps the version.
  *
  * swamp is faked: the push dry run and `extension quality` report a content
@@ -272,7 +272,8 @@ Deno.test("round: every other dry-run warning, and a published version, is fixed
   });
 });
 
-Deno.test("round: two rounds, then each one more needs the user's yes", async () => {
+// puddleworks-factory#181: Claude runs up to eight rounds without asking.
+Deno.test("round: eight rounds without a yes, then each one more needs it", async () => {
   await withDraft(async (w, ctx) => {
     await round(ctx);
     const one = record(ctx).latest;
@@ -298,19 +299,30 @@ Deno.test("round: two rounds, then each one more needs the user's yes", async ()
     );
     await review(w.dir, ctx);
 
-    await fix(w.dir, 2);
-    await w.commit("fix 2");
-    await assertRejects(() => round(ctx), Error, "Round 3 would pass");
-    assertEquals(record(ctx).rounds.length, 2);
+    for (let n = 2; n < 8; n++) {
+      await fix(w.dir, n);
+      await w.commit(`fix ${n}`);
+      await round(ctx);
+      assertEquals([record(ctx).latest.round, record(ctx).latest.granted], [
+        n + 1,
+        false,
+      ]);
+      await review(w.dir, ctx);
+    }
+
+    await fix(w.dir, 8);
+    await w.commit("fix 8");
+    await assertRejects(() => round(ctx), Error, "Round 9 would pass");
+    assertEquals(record(ctx).rounds.length, 8);
     await round(ctx, { grant: true });
     assertEquals([record(ctx).latest.round, record(ctx).latest.granted], [
-      3,
+      9,
       true,
     ]);
 
-    await fix(w.dir, 3);
-    await w.commit("fix 3");
-    await assertRejects(() => round(ctx), Error, "Round 4 would pass");
+    await fix(w.dir, 9);
+    await w.commit("fix 9");
+    await assertRejects(() => round(ctx), Error, "Round 10 would pass");
   });
 });
 
@@ -326,7 +338,7 @@ Deno.test("round: the same content again is the same round", async () => {
   });
 });
 
-Deno.test("round: freezes what ships after round 2, as readiness says", async () => {
+Deno.test("round: freezes what ships after round 8, as readiness says", async () => {
   await withDraft(async (w, ctx) => {
     await model.methods.visibility.execute(
       model.methods.visibility.arguments.parse({
@@ -336,7 +348,7 @@ Deno.test("round: freezes what ships after round 2, as readiness says", async ()
       }),
       ctx,
     );
-    for (const n of [1, 2]) {
+    for (let n = 1; n <= 8; n++) {
       await fix(w.dir, n);
       await w.commit(`fix ${n}`);
       await round(ctx);
@@ -354,14 +366,14 @@ Deno.test("round: freezes what ships after round 2, as readiness says", async ()
     };
     const ok = await ready();
     assertEquals(ok.ready, true, String(ok.summary));
-    assertStringIncludes(String(ok.summary), "round 2 of 2");
+    assertStringIncludes(String(ok.summary), "round 8 of 8");
 
-    await fix(w.dir, 3);
+    await fix(w.dir, 9);
     const late = await ready();
     assertEquals(late.ready, false);
     assertStringIncludes(
       (late.blockers as string[]).join("\n"),
-      "after round 2, which froze it",
+      "after round 8, which froze it",
     );
   });
 });
@@ -550,21 +562,28 @@ Deno.test("round: a report committed by hand during a build is not a round, and 
     ]);
     await review(w.dir, ctx);
 
-    // After round 2 it doesn't get a change past the limit either.
-    await fix(w.dir, 2);
-    await w.commit("fix 2");
-    await assertRejects(() => round(ctx), Error, "Round 3 would pass");
+    for (let n = 2; n < 8; n++) {
+      await fix(w.dir, n);
+      await w.commit(`fix ${n}`);
+      await round(ctx);
+      await review(w.dir, ctx);
+    }
+
+    // After round 8 it doesn't get a change past the limit either.
+    await fix(w.dir, 8);
+    await w.commit("fix 8");
+    await assertRejects(() => round(ctx), Error, "Round 9 would pass");
     await copyReport(w.dir, ctx);
     await w.commit("a report nobody reviewed");
-    await assertRejects(() => round(ctx), Error, "Round 3 would pass");
+    await assertRejects(() => round(ctx), Error, "Round 9 would pass");
     // Nor is it a review that a bump of the version carries over.
     await bump(w.dir, "2099.1.1.1");
     await w.commit("Release 2099.1.1.1");
-    await assertRejects(() => round(ctx), Error, "Round 3 would pass");
-    assertEquals(record(ctx).rounds.map((r) => [r.kind, r.round]), [
-      ["review", 1],
-      ["review", 2],
-    ]);
+    await assertRejects(() => round(ctx), Error, "Round 9 would pass");
+    assertEquals(
+      record(ctx).rounds.map((r) => [r.kind, r.round]),
+      Array.from({ length: 8 }, (_, i) => ["review", i + 1]),
+    );
     await round(ctx, { grant: true });
     assertEquals(
       [
@@ -572,7 +591,7 @@ Deno.test("round: a report committed by hand during a build is not a round, and 
         record(ctx).latest.round,
         record(ctx).latest.granted,
       ],
-      ["review", 3, true],
+      ["review", 9, true],
     );
   });
 });
@@ -601,15 +620,23 @@ Deno.test("round: a build result written before publishing keeps where the last 
     assertEquals([one.kind, one.round, one.base], ["review", 1, null]);
     await review(w.dir, ctx);
 
-    // It has its own two rounds, and no more without a yes.
+    // It has its own eight rounds, and no more without a yes.
     await fix(w.dir, 2);
     await w.commit("fix 2");
     await result(ctx, { pullRequest: `${REPO}/pull/2` });
     await round(ctx);
     assertEquals(record(ctx).latest.round, 2);
-    await fix(w.dir, 3);
-    await w.commit("fix 3");
-    await assertRejects(() => round(ctx), Error, "Round 3 would pass");
+    await review(w.dir, ctx);
+    for (let n = 3; n <= 8; n++) {
+      await fix(w.dir, n);
+      await w.commit(`fix ${n}`);
+      await round(ctx);
+      assertEquals(record(ctx).latest.round, n);
+      await review(w.dir, ctx);
+    }
+    await fix(w.dir, 9);
+    await w.commit("fix 9");
+    await assertRejects(() => round(ctx), Error, "Round 9 would pass");
     assertEquals(
       (record(ctx) as unknown as { published: string }).published,
       published,

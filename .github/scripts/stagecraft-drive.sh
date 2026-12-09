@@ -236,18 +236,20 @@ w dispatch || fail "dispatch after a dispatch override"
 echo "==> round 1 reviews the whole repo"
 walk 16 24
 w dispatch || fail dispatch
-grep -q "This is review round 1 of 2" "$work/last.out" && grep -q "Review the whole repo." "$work/last.out" ||
+grep -q "This is review round 1 of 8" "$work/last.out" && grep -q "Review the whole repo." "$work/last.out" ||
   fail "round 1's prompt"
 
 echo "==> round 2 reviews only the diff"
 walk 25 37
 w dispatch || fail dispatch
-grep -q "This is review round 2 of 2" "$work/last.out" &&
+grep -q "This is review round 2 of 8" "$work/last.out" &&
   grep -q "Review only what changed since round 1: git -C $app diff 1111111111111111111111111111111111111111" "$work/last.out" ||
   fail "round 2's prompt"
 
-echo "==> a third review needs Factory's grant and a cycle override"
-walk 38 54
+echo "==> a third review starts without the person's yes (up to eight)"
+walk 38 50
+w dispatch || fail dispatch
+grep -q "This is review round 3 of 8" "$work/last.out" || fail "round 3's prompt"
 
 echo "==> a second request changes the app: extend, never generate"
 key=fb-2
@@ -331,7 +333,7 @@ stage plan
 echo "==> its review is of the request's own folder and round record"
 walk 25 40 extend-built-app
 w dispatch || fail dispatch
-grep -q "This is review round 1 of 2" "$work/last.out" &&
+grep -q "This is review round 1 of 8" "$work/last.out" &&
   grep -q "spec/requests/5c0a9e1e-3d1e-4b8a-9f62-0b7d4e6c2a11/acceptance.json" "$work/last.out" &&
   grep -q '"review-rounds-tides.5c0a9e1e-3d1e-4b8a-9f62-0b7d4e6c2a11"' "$work/last.out" ||
   fail "the extend route's review prompt"

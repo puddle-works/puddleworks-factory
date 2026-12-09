@@ -8,6 +8,9 @@ replaces the default in
 [factory-quality-and-gates-plan.md](../factory-quality-and-gates-plan.md),
 "Engine decision", which was to build Factory-native gates.
 
+Amended on 2026-12-09 by [ADR 0006](0006-claude-runs-review-rounds.md): a build
+has up to eight reviews, run without asking, not two.
+
 Amended by Mark Ellens on 2026-11-12: the definition is now a copy of
 Stagecraft's own example with Factory's stages added. See
 [Amendment: built on Stagecraft's example](#amendment-built-on-stagecrafts-example).
@@ -121,10 +124,10 @@ written. A diff against the example shows only these changes to its stages:
 
 - `plan` is no longer the initial stage; Factory's `intake` is.
 - `check`'s two passed exits go to Factory's `visibility`, not `code-review`.
-- `code-review` allows two reviews (`maxCycles: 2`). Its prompt adds the round
-  number, the app checkout, the spec and the report path; round 1 reviews the
-  whole repo and round 2 only `git diff` from round 1's commit. It also injects
-  `spec` and `round`. `accept` goes to Factory's `pr`.
+- `code-review` allows eight reviews (`maxCycles: 8`, two before ADR 0006). Its
+  prompt adds the round number, the app checkout, the spec and the report path;
+  round 1 reviews the whole repo and round 2 only `git diff` from round 1's
+  commit. It also injects `spec` and `round`. `accept` goes to Factory's `pr`.
 - `release`'s `released` goes to Factory's `record`.
 
 Factory adds `intake`, `record-existing`, `target`, `create-repo` and `generate`
@@ -135,10 +138,10 @@ every build; Factory's `publish-approval` still binds the head, version,
 visibility, PR and spec digest.
 
 Factory's round workflow (`@puddleworks/puddleworks-factory-round`, the
-`review-rounds-NAME` record) keeps the review count: two per build until a
+`review-rounds-NAME` record) keeps the review count: eight per build until a
 publish, across versions, with a review carried over when only the version
 changed. `code-review`'s `maxCycles` mirrors it, the `round` stage's `carried`
-exit skips `code-review` for a carried or committed review, and a third review
+exit skips `code-review` for a carried or committed review, and a ninth review
 needs the person's yes as both a cycle override for `code-review` and
 `grant=true` to the round workflow. Factory's record wins when the two disagree,
 as after a `reset`.
