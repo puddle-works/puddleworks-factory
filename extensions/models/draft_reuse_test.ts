@@ -424,3 +424,52 @@ Deno.test("check draft-rendered: passes with a reuse record and no draft", async
   } as any);
   assertEquals(result, { pass: true });
 });
+
+// The reuse path counts rounds as an app Factory built does: up to eight,
+// and a ninth only with the user's yes (#181).
+Deno.test("round: on the reuse path, a ninth round needs grant=true", async () => {
+  await withExisting(async (w, ctx) => {
+    await reuse(ctx, w);
+    const change = async (n: number) => {
+      const path = `${w.dir}/manifest.yaml`;
+      const text = await Deno.readTextFile(path);
+      await Deno.writeTextFile(
+        path,
+        text.replace(/^description: .*$/m, `description: "Stock levels ${n}"`),
+      );
+      await gitIn(w.dir, "commit", "-qam", `change ${n}`);
+    };
+    for (let n = 1; n <= 8; n++) {
+      if (n > 1) await change(n);
+      await call(ctx, "round", {});
+    }
+    await change(9);
+    await assertRejects(() => call(ctx, "round", {}));
+    await call(ctx, "round", { grant: true });
+    const record = ctx.store.get(`review-rounds-${NAME}`) as {
+      rounds: Array<{ round: number; granted: boolean }>;
+    };
+    assertEquals(record.rounds.map((r) => r.round), [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+    ]);
+    assertEquals(record.rounds[8].granted, true);
+  });
+});
+
+Deno.test("reuse: takes a package name with more than two parts", async () => {
+  await withExisting(async (w, ctx) => {
+    await reuse(ctx, w, {
+      extension: "@swamp/aws/ec2",
+      entryPointRef: "@swamp/aws/ec2-stock-reorder",
+    });
+    assertEquals(ctx.store.get(`reuse-${NAME}`)!.extension, "@swamp/aws/ec2");
+  });
+});
