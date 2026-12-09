@@ -82,14 +82,29 @@ Deno.test("package: shipped docs don't lean on Puddleworks' other tools", async 
 });
 
 Deno.test("package: the skill and README don't mention Orca, which Factory no longer uses", async () => {
-  for (const file of [".claude/skills/factory-build/SKILL.md", "README.md"]) {
+  for (
+    const file of [
+      ".claude/skills/factory-build/SKILL.md",
+      "README.md",
+      "extensions/models/draft.ts",
+      "extensions/models/web.ts",
+      "manifest.yaml",
+    ]
+  ) {
     const text = await Deno.readTextFile(new URL(file, ROOT));
     assertEquals(/orca/i.test(text), false, `${file} mentions Orca`);
   }
 });
 
-Deno.test("package: a factory-build.json that still sets worktrees is read as before", async () => {
-  for (const file of ['{"worktrees":"orca"}', '{"worktrees":"git"}']) {
+Deno.test("package: a factory-build.json that still sets worktrees keeps working, the key ignored", async () => {
+  for (
+    const file of [
+      '{"worktrees":"orca"}',
+      '{"worktrees":"git"}',
+      '{"worktrees":"banana"}',
+      '{"worktrees":5}',
+    ]
+  ) {
     const got = await readSettings(file);
     assertEquals(got.code, 0, got.stderr);
     assertEquals(
@@ -1033,27 +1048,31 @@ Deno.test("package: the README's DIGEST for the inline spec is what render check
   const block = readme.slice(readme.indexOf("`DIGEST` stands for it:"));
   const code = block.slice(block.indexOf("```bash"), block.indexOf("```\n", 8));
   const inline = code.split("\n").find((l) =>
-    l.includes("# DIGEST for the inline spec")
+    l.startsWith("S=$(cat $HOME/specs/spec.json)")
   );
   assertEquals(
     typeof inline,
     "string",
     "the README gives no DIGEST for the inline spec",
   );
-  assertStringIncludes(code, '--input "spec=$(cat spec.json)"');
+  assertStringIncludes(code, '--input "spec=$S"');
   const dir = await Deno.makeTempDir({ prefix: "factory-digest-" });
   try {
+    await Deno.mkdir(`${dir}/specs`);
     await Deno.copyFile(
       new URL("docs/contracts/app-spec.v1.example.json", ROOT),
-      `${dir}/spec.json`,
+      `${dir}/specs/spec.json`,
     );
-    // The text swamp gets from --input "spec=$(cat spec.json)".
-    const given = await shIn(dir, 'printf %s "$(cat spec.json)"');
+    // The text swamp gets from --input "spec=$S".
+    const given = await shIn(
+      dir,
+      `HOME="${dir}"; ${inline!.split(";")[0]}; printf %s "$S"`,
+    );
     const { digest } = await loadAppSpec(given, {
       readTextFile: () => Promise.reject(new Error("not a file")),
       fetch: () => Promise.reject(new Error("not a URL")),
     });
-    assertEquals((await shIn(dir, inline!)).trim(), digest);
+    assertEquals((await shIn(dir, `HOME="${dir}"; ${inline!}`)).trim(), digest);
   } finally {
     await Deno.remove(dir, { recursive: true });
   }
@@ -1422,4 +1441,431 @@ Deno.test("package: step 13 reads the outcome spec's kind, and says how each kin
   const finished = skill.slice(skill.indexOf("**Finished**"))
     .split("\n\n")[0].replace(/\s+/g, " ");
   assertEquals(finished.includes("acceptance test"), true, finished);
+});
+
+/** Git with no user or system config, so a signing or hook setting can't change a test. */
+const GIT_ENV = {
+  GIT_CONFIG_GLOBAL: "/dev/null",
+  GIT_CONFIG_NOSYSTEM: "1",
+  GIT_AUTHOR_NAME: "t",
+  GIT_AUTHOR_EMAIL: "t@example.com",
+  GIT_COMMITTER_NAME: "t",
+  GIT_COMMITTER_EMAIL: "t@example.com",
+};
+
+/** Run a git command in dir, failing the test if it fails. */
+async function git(dir: string, ...args: string[]): Promise<string> {
+  const out = await new Deno.Command("git", {
+    args: ["-C", dir, ...args],
+    stdout: "piped",
+    stderr: "piped",
+    env: GIT_ENV,
+  }).output();
+  const err = new TextDecoder().decode(out.stderr);
+  assertEquals(out.code, 0, `git ${args.join(" ")}: ${err}`);
+  return new TextDecoder().decode(out.stdout).trim();
+}
+
+const SHELLS = [["bash"], ...(await hasShell("zsh") ? [["zsh", "-f"]] : [])];
+
+/**
+ * Step 4's block that finds or makes the draft branch's worktree, run in an
+ * app checkout ("my app", app name widget) cloned from an origin that main
+ * and, if asked, draft/widget are on. `before` runs first, given the clone,
+ * the folder it is in and the origin. Returns the block's exit code and last
+ * line, and the clone.
+ */
+async function draftWorktree(
+  shell: string[],
+  remoteDraft: boolean,
+  before: (app: string, base: string, origin: string) => Promise<void> =
+    async () => {},
+) {
+  const skill = await Deno.readTextFile(SKILL);
+  const at = skill.indexOf("```bash\ngit -C APP fetch origin --quiet");
+  assertEquals(at >= 0, true, "step 4's worktree block");
+  const base = await Deno.realPath(
+    await Deno.makeTempDir({ prefix: "factory-worktree-" }),
+  );
+  const app = `${base}/my app`;
+  const origin = `${base}/origin`;
+  const block = skill.slice(at + "```bash\n".length, skill.indexOf("\n```", at))
+    .replace(/\bAPP\b/g, `"${app}"`).replace(/\bNAME\b/g, "widget");
+  await git(base, "init", "-q", "-b", "main", "origin");
+  await git(origin, "commit", "-q", "--allow-empty", "-m", "first");
+  if (remoteDraft) {
+    await git(origin, "branch", "draft/widget");
+    await git(origin, "checkout", "-q", "draft/widget");
+    await git(origin, "commit", "-q", "--allow-empty", "-m", "draft");
+    await git(origin, "checkout", "-q", "main");
+  }
+  await git(base, "clone", "-q", origin, "my app");
+  await before(app, base, origin);
+  const out = await new Deno.Command(shell[0], {
+    args: [...shell.slice(1), "-c", block],
+    cwd: "/",
+    stdout: "piped",
+    stderr: "piped",
+    env: GIT_ENV,
+  }).output();
+  const lines = new TextDecoder().decode(out.stdout).trim().split("\n");
+  return {
+    code: out.code,
+    stderr: new TextDecoder().decode(out.stderr),
+    last: lines[lines.length - 1],
+    base,
+    app,
+    origin,
+  };
+}
+
+for (const shell of SHELLS) {
+  const run = (
+    name: string,
+    remoteDraft: boolean,
+    before: Parameters<typeof draftWorktree>[2],
+    check: (
+      got: Awaited<ReturnType<typeof draftWorktree>>,
+    ) => void | Promise<void>,
+  ) =>
+    Deno.test(`package: step 4 ${name}, in ${shell[0]}`, async () => {
+      const got = await draftWorktree(shell, remoteDraft, before);
+      try {
+        await check(got);
+      } finally {
+        await Deno.remove(got.base, { recursive: true });
+      }
+    });
+  const ok = (got: { code: number; stderr: string }) =>
+    assertEquals(got.code, 0, got.stderr);
+
+  run(
+    "makes a new draft branch from origin/main when there is none",
+    false,
+    undefined,
+    async (got) => {
+      ok(got);
+      assertEquals(got.last, `new ${got.base}/widget-draft`);
+      assertEquals(
+        await git(
+          `${got.base}/widget-draft`,
+          "rev-parse",
+          "--abbrev-ref",
+          "HEAD",
+        ),
+        "draft/widget",
+      );
+      assertEquals(
+        await git(got.app, "rev-parse", "draft/widget"),
+        await git(got.app, "rev-parse", "origin/main"),
+      );
+    },
+  );
+
+  run(
+    "re-drafts on the draft branch already on origin, in a fresh clone",
+    true,
+    undefined,
+    async (got) => {
+      ok(got);
+      assertEquals(got.last, `re-draft ${got.base}/widget-draft`);
+      assertEquals(
+        await git(got.app, "rev-parse", "draft/widget"),
+        await git(got.app, "rev-parse", "origin/draft/widget"),
+      );
+    },
+  );
+
+  run(
+    "re-drafts on a local draft branch whose worktree was removed",
+    false,
+    async (app) => {
+      await git(app, "branch", "draft/widget");
+    },
+    async (got) => {
+      ok(got);
+      assertEquals(got.last, `re-draft ${got.base}/widget-draft`);
+      assertEquals(
+        await git(
+          `${got.base}/widget-draft`,
+          "rev-parse",
+          "--abbrev-ref",
+          "HEAD",
+        ),
+        "draft/widget",
+      );
+    },
+  );
+
+  run(
+    "reuses the worktree a re-draft already has, wherever it is",
+    true,
+    async (app, base) => {
+      await git(
+        app,
+        "worktree",
+        "add",
+        "-q",
+        `${base}/else where`,
+        "draft/widget",
+      );
+    },
+    async (got) => {
+      ok(got);
+      assertEquals(got.last, `re-draft ${got.base}/else where`);
+      const list = await git(got.app, "worktree", "list", "--porcelain");
+      assertEquals(list.includes("widget-draft"), false, list);
+    },
+  );
+
+  run(
+    "makes the worktree again when its folder was deleted by hand",
+    true,
+    async (app, base) => {
+      await git(app, "worktree", "add", "-q", `${base}/gone`, "draft/widget");
+      await Deno.remove(`${base}/gone`, { recursive: true });
+    },
+    async (got) => {
+      ok(got);
+      assertEquals(got.last, `re-draft ${got.base}/widget-draft`);
+      await Deno.stat(`${got.base}/widget-draft/.git`);
+    },
+  );
+
+  run(
+    "brings a local draft branch that is behind origin up to date",
+    true,
+    async (app, _base, origin) => {
+      await git(app, "branch", "draft/widget", "origin/draft/widget");
+      await git(origin, "checkout", "-q", "draft/widget");
+      await git(origin, "commit", "-q", "--allow-empty", "-m", "later");
+      await git(origin, "checkout", "-q", "main");
+    },
+    async (got) => {
+      ok(got);
+      assertEquals(got.last, `re-draft ${got.base}/widget-draft`);
+      assertEquals(
+        await git(got.app, "rev-parse", "draft/widget"),
+        await git(got.origin, "rev-parse", "draft/widget"),
+      );
+    },
+  );
+
+  run(
+    "stops when the local and origin draft branches have both moved on",
+    true,
+    async (app, _base, origin) => {
+      await git(app, "branch", "draft/widget", "origin/draft/widget");
+      await git(
+        app,
+        "worktree",
+        "add",
+        "-q",
+        "../widget-draft",
+        "draft/widget",
+      );
+      await git(
+        `${app}/../widget-draft`,
+        "commit",
+        "-q",
+        "--allow-empty",
+        "-m",
+        "here",
+      );
+      await git(origin, "checkout", "-q", "draft/widget");
+      await git(origin, "commit", "-q", "--allow-empty", "-m", "there");
+      await git(origin, "checkout", "-q", "main");
+    },
+    (got) => {
+      assertEquals(got.code === 0, false, got.last);
+      assertStringIncludes(got.stderr, "tell the user");
+      assertStringIncludes(got.stderr, "could not fast-forward draft/widget");
+      assertEquals(/^(new|re-draft) /.test(got.last), false, got.last);
+    },
+  );
+
+  run(
+    "starts afresh when origin deleted the draft branch after a fetch",
+    true,
+    async (app, _base, origin) => {
+      await git(app, "fetch", "-q", "origin");
+      await git(origin, "branch", "-q", "-D", "draft/widget");
+    },
+    (got) => {
+      ok(got);
+      assertEquals(got.last, `new ${got.base}/widget-draft`);
+    },
+  );
+}
+
+Deno.test("package: step 4 says what a re-draft keeps and what it skips", async () => {
+  const skill = (await Deno.readTextFile(SKILL)).replace(/\s+/g, " ");
+  for (
+    const rule of [
+      "Reuse it as `W`",
+      "skip the clean-up below",
+      "pass `overwrite=true` in step 5 only if the user agrees to replace the files",
+    ]
+  ) assertEquals(skill.includes(rule), true, rule);
+});
+
+// Step 3 copies the outcome spec into the app repo, which may be public one
+// day (#145). An approver may be written as an email, so that goes too.
+Deno.test("package: step 3's copy of the outcome spec blanks every email, approvers included", async () => {
+  const skill = await Deno.readTextFile(SKILL);
+  const filter = /\njq '(\.agreement\.agreedBy\.email[^']*)' OUTCOME/.exec(
+    skill,
+  )
+    ?.[1];
+  assertEquals(typeof filter, "string", "step 3's jq copy");
+  const spec = {
+    agreement: { agreedBy: { name: "Priya Shah", email: "priya@acme.co.uk" } },
+    participants: [{ name: "Tom Reyes", email: "tom@acme.co.uk" }],
+    request: { initialDescription: "Ask jo@acme.co.uk first." },
+    specification: {
+      approvers: [
+        "Priya Shah",
+        "tom.reyes@acme-stores.co.uk",
+        "Ann <ann@x.io>",
+        "ann@x.io, bob@y.io",
+      ],
+      environment: "Head office; ask ops@acme.co.uk",
+      constraints: [
+        "Uses npm:zod@3.22.4, react@18.x, node@v18.x and @swamp/git@2026.1.1",
+      ],
+      operationalExpectations: ["Failures go to oncall@acme.co.uk"],
+    },
+  };
+  const out = await new Deno.Command("jq", {
+    args: ["-c", filter!],
+    stdin: "piped",
+    stdout: "piped",
+  }).spawn();
+  const w = out.stdin.getWriter();
+  await w.write(new TextEncoder().encode(JSON.stringify(spec)));
+  await w.close();
+  const text = new TextDecoder().decode((await out.output()).stdout);
+  for (const domain of ["acme.co.uk", "acme-stores.co.uk", "x.io", "y.io"]) {
+    assertEquals(text.includes(domain), false, text);
+  }
+  // A version pin is not an email.
+  assertEquals(JSON.parse(text).specification.constraints, [
+    "Uses npm:zod@3.22.4, react@18.x, node@v18.x and @swamp/git@2026.1.1",
+  ]);
+  assertEquals(
+    JSON.parse(text).request.initialDescription,
+    "Ask (email hidden) first.",
+  );
+  assertEquals(JSON.parse(text).specification.approvers, [
+    "Priya Shah",
+    "(email hidden)",
+    "Ann <(email hidden)>",
+    "(email hidden), (email hidden)",
+  ]);
+  // A spec with no approvers is copied without one being added.
+  const none = new Deno.Command("jq", {
+    args: ["-c", filter!],
+    stdin: "piped",
+    stdout: "piped",
+  }).spawn();
+  const w2 = none.stdin.getWriter();
+  await w2.write(
+    new TextEncoder().encode(
+      JSON.stringify({ ...spec, specification: { purpose: "x" } }),
+    ),
+  );
+  await w2.close();
+  assertEquals(
+    JSON.parse(new TextDecoder().decode((await none.output()).stdout))
+      .specification,
+    { purpose: "x" },
+  );
+});
+
+// Each refusal the builder can meet has a row saying what unblocks it.
+Deno.test("package: the skill's error tables cover the agreed-spec and digest refusals", async () => {
+  const skill = await Deno.readTextFile(SKILL);
+  const rows = skill.split("\n").filter((l) => l.startsWith("| `"));
+  // Step 3 and revise say it in a sentence; step 5 has a table.
+  assertEquals(
+    skill.split("`is not the specification agreed`").length - 1,
+    2,
+    "step 3 and revise each name the agreed-spec refusal",
+  );
+  for (
+    const message of [
+      "has changed since it was approved",
+      "specDigest must be",
+    ]
+  ) {
+    assertEquals(
+      rows.some((r) => r.includes(message)),
+      true,
+      `no error-table row for "${message}"`,
+    );
+  }
+  // A URL spec is saved to a file first, and $(cat) drops the last newline.
+  assertStringIncludes(skill, "curl -fsSL URL -o");
+  assertEquals(skill.includes('"spec=$(cat spec.json)"'), false);
+});
+
+Deno.test("package: the README takes an inline spec's digest from the text it passes", async () => {
+  const readme = await Deno.readTextFile(new URL("README.md", ROOT));
+  assertEquals(readme.includes('"spec=$(cat spec.json)"'), false);
+  assertStringIncludes(readme, 'printf %s "$S" | sha256sum');
+  // macOS's interactive zsh doesn't take "# ..." after a command, and the
+  // digest must be of the file the build reads.
+  for (const line of readme.split("\n")) {
+    if (line.includes("sha256sum")) {
+      assertEquals(/\S\s+#/.test(line), false, line);
+    }
+  }
+  assertStringIncludes(readme, "sha256sum $HOME/specs/spec.json");
+  assertStringIncludes(readme, "S=$(cat $HOME/specs/spec.json)");
+});
+
+// The app spec keeps agreed text as it is (purpose, title, out of scope,
+// recipe phrases and answers), and step 5 pushes it before step 9 looks, so
+// the skill checks it for an email before anything is committed.
+Deno.test("package: the app spec is checked for an email before it is committed", async () => {
+  const raw = await Deno.readTextFile(SKILL);
+  const skill = raw.replace(/\s+/g, " ");
+  for (const field of ["purpose", "title", "recipe answers"]) {
+    assertStringIncludes(skill, field);
+  }
+  const scan = /\njq -r '(\[\.\. \| strings[^']*)' SP\/app-spec\.json/.exec(raw)
+    ?.[1];
+  assertEquals(typeof scan, "string", "step 3's email scan");
+  assertStringIncludes(raw, `jq -r '${scan}' W/spec/app-spec.json`);
+  const out = await new Deno.Command("jq", {
+    args: ["-r", scan!],
+    stdin: "piped",
+    stdout: "piped",
+  }).spawn();
+  const w = out.stdin.getWriter();
+  await w.write(new TextEncoder().encode(JSON.stringify({
+    title: "Stock count",
+    specification: {
+      purpose: "Send the list to ops@acme.co.uk",
+      outOfScope: ["Uses npm:zod@3.22.4 and react@18.x"],
+      recipe: { examples: [{ phrase: "x", answer: "Ask jo@acme.co.uk" }] },
+    },
+  })));
+  await w.close();
+  const lines = new TextDecoder().decode((await out.output()).stdout).trim()
+    .split("\n");
+  assertEquals(lines, ["Ask jo@acme.co.uk", "Send the list to ops@acme.co.uk"]);
+});
+
+// The copy in the app repo has its emails hidden, so a proposal made from it
+// would send "(email hidden)" back as the agreed text.
+Deno.test("package: a revision is proposed from the export, not the app repo's copy", async () => {
+  const skill = (await Deno.readTextFile(SKILL)).replace(/\s+/g, " ");
+  const at = skill.indexOf("### Proposing a revision from the build side");
+  const rest = skill.slice(at + 4);
+  const end = rest.search(/ #{2,3} /);
+  const section = end < 0 ? rest : rest.slice(0, end);
+  assertEquals(section.includes("edit `W/spec/outcome-spec.vN.json`"), false);
+  assertStringIncludes(section, "SP/outcome-spec.latest.json");
+  assertStringIncludes(section, "(email hidden)");
 });

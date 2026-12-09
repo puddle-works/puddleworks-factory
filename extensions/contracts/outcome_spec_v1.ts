@@ -103,21 +103,49 @@ export function parseOutcomeSpec(
   };
 }
 
+/** An email address anywhere in a piece of text. */
+// The domain's last part starts with two letters, so a version such as
+// npm:zod@3.22.4, react@18.x or node@v18.x is not taken for one.
+const EMAIL =
+  /[^\s@<>,;:()]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}[A-Za-z0-9-]*/g;
+
+/** The text with each email in it shown as "(email hidden)". */
+export function hideEmailsIn(text: string): string {
+  return text.replace(EMAIL, "(email hidden)");
+}
+
+/** Every string in a JSON value, at any depth, with its emails hidden. */
+function hideEmails(value: unknown): unknown {
+  if (typeof value === "string") {
+    return hideEmailsIn(value);
+  }
+  if (Array.isArray(value)) return value.map(hideEmails);
+  if (value && typeof value === "object") {
+    return Object.fromEntries(
+      Object.entries(value).map(([k, v]) => [k, hideEmails(v)]),
+    );
+  }
+  return value;
+}
+
 /**
  * The outcome spec as an app repo keeps it, with every person's email blank,
  * since the repo may be public one day (#145). Names stay, and so does every
- * other field, those this copy of the contract doesn't know included. Pass
- * the spec as read, not as parsed: parsing drops fields such as
- * `candidateExtensions` that `agreement.specHash` covers, and the copy would
- * no longer match it. With the whole `specification` kept, it does.
+ * other field, those this copy of the contract doesn't know included, with any
+ * email written into free text (an approver, operationalExpectations) shown as
+ * "(email hidden)". Pass the spec as read, not as parsed: parsing drops fields
+ * such as `candidateExtensions` that `agreement.specHash` covers. A copy with
+ * no email in its specification still hashes to specHash; one with a hidden
+ * email doesn't, and nothing needs it to: revise reads specHash from the field.
  */
 export function withoutEmails(spec: OutcomeSpec): OutcomeSpec {
+  const hidden = hideEmails(spec) as OutcomeSpec;
   return {
-    ...spec,
+    ...hidden,
     agreement: {
-      ...spec.agreement,
-      agreedBy: { ...spec.agreement.agreedBy, email: "" },
+      ...hidden.agreement,
+      agreedBy: { ...hidden.agreement.agreedBy, email: "" },
     },
-    participants: spec.participants.map((p) => ({ ...p, email: "" })),
+    participants: hidden.participants.map((p) => ({ ...p, email: "" })),
   };
 }
