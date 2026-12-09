@@ -146,10 +146,13 @@ import {
   ReadinessSchema,
   type RequestsRecord,
   RequestsSchema,
+  type ReuseRecord,
+  ReuseSchema,
   type ReviewRoundsRecord,
   ReviewRoundsSchema,
   VisibilitySchema,
 } from "../lib/records.ts";
+import { BuildResultSchema } from "../contracts/build_result_v1.ts";
 import {
   AnyBuildResultSchema,
   BUILD_RESULT_V2,
@@ -1530,6 +1533,47 @@ const RoundArgsSchema = z.object({
 
 type RoundArgs = z.infer<typeof RoundArgsSchema>;
 
+/**
+ * The reuse verdicts that write a recipe or workflow into a repo Factory
+ * didn't build, with no draft (#183).
+ */
+const REUSE_VERDICTS = [
+  "recipe-in-our-extension",
+  "recipe-in-pack",
+  "workflow-in-our-extension",
+  "workflow-app",
+] as const;
+
+const ReuseArgsSchema = z.object({
+  /**
+   * The build's name, which its records and build result carry, as an app
+   * spec's would. Not the name of an app this instance drafted.
+   */
+  name: z.string().regex(/^[a-z0-9][a-z0-9-]*$/),
+  /** The assessment's verdict the user said yes to. */
+  verdict: z.enum(REUSE_VERDICTS),
+  /** The package the recipe or workflow goes into, such as `@puddleworks/capture`. */
+  extension: BuildResultSchema.shape.extension,
+  /** The workflow written, by its name, such as `@puddleworks/capture-standup`. */
+  entryPointRef: BuildResultSchema.shape.entryPointRef,
+  /** https URL of that package's repository. */
+  repository: z.string().min(1),
+  /** The checkout of it the build is in: a worktree on the build's branch. */
+  targetDir: z.string().min(1),
+  /**
+   * The agreed puddleworks.dev/outcome-spec/v1: a file path, an https URL, or
+   * the spec itself as inline JSON.
+   */
+  outcomeSpec: z.string().min(1),
+  /**
+   * The folder, outside the checkout, for the outcome spec and the
+   * reviewer's acceptance map: the run's scratch folder. An absolute path.
+   */
+  specDir: z.string().min(1),
+});
+
+type ReuseArgs = z.infer<typeof ReuseArgsSchema>;
+
 /** What a reviewer writes, which may be left uncommitted when a round starts. */
 const REVIEW_OUTPUT =
   /^(swamp-extension-review\/|spec\/(requests\/[^/]+\/)?acceptance\.json$)/;
@@ -1745,6 +1789,7 @@ const SCHEMAS: Record<string, z.ZodType> = {
   reviewRounds: ReviewRoundsSchema,
   requests: RequestsSchema,
   publication: PublicationSchema,
+  reuse: ReuseSchema,
 };
 
 /** The recipe workflows the manifest in a checkout lists. */
@@ -2125,6 +2170,64 @@ async function buildOf(
     later,
     recorded,
     record,
+  };
+}
+
+/** The reuse record of `name`, or null when there is none that parses. */
+async function reuseOf(
+  context: MethodContext,
+  name: string,
+): Promise<ReuseRecord | null> {
+  const parsed = ReuseSchema.safeParse(
+    await context.readResource?.(`${RESOURCE_PREFIX.reuse}${name}`),
+  );
+  return parsed.success ? parsed.data : null;
+}
+
+/**
+ * The build visibility, round and result work on: the app's draft, as
+ * buildOf has it, or, on a reuse path with no draft, the reuse record
+ * standing in for one. A reuse build has no later requests, and its records
+ * carry its name as an app's do.
+ */
+async function anchorOf(
+  context: MethodContext,
+  name: string,
+): Promise<{ build: Build; reuse: ReuseRecord | null }> {
+  const raw = context.readResource ? await context.readResource(name) : null;
+  const draft = raw ? DraftSchema.safeParse(raw) : null;
+  if (draft?.success) {
+    return { build: await buildOf(context, draft.data), reuse: null };
+  }
+  const reuse = await reuseOf(context, name);
+  if (!reuse) {
+    throw new Error(
+      `No draft of "${name}" has been rendered by this model instance. ` +
+        "Run @puddleworks/puddleworks-factory-build for the spec first, or, " +
+        "for a recipe or workflow written into a repo Factory didn't build, " +
+        "@puddleworks/puddleworks-factory-reuse.",
+    );
+  }
+  return {
+    build: {
+      draft: {
+        name,
+        specSource:
+          `${reuse.specDir}/outcome-spec.v${reuse.source.version}.json`,
+        source: reuse.source,
+        targetDir: reuse.targetDir,
+        repository: reuse.repository,
+        modelType: reuse.extension,
+        entryPointRef: reuse.entryPointRef,
+        files: [],
+        overwrote: [],
+        renderedAt: reuse.recordedAt,
+      },
+      later: null,
+      recorded: null,
+      record: (prefix: string) => recordName(prefix, name, null),
+    },
+    reuse,
   };
 }
 
@@ -3257,6 +3360,13 @@ export const model = {
       lifetime: "infinite" as const,
       garbageCollection: 20,
     },
+    reuse: {
+      description:
+        "A build that writes a recipe or workflow into a repo Factory didn't build: what stands in for its draft, so visibility, round and result can work from it. Written once.",
+      schema: ReuseSchema,
+      lifetime: "infinite" as const,
+      garbageCollection: 20,
+    },
     publication: {
       description:
         "The last publication step of an app: the decision, who said yes to it, the visibility swamp reported before and after, and what the registry answered someone not signed in. A later request that changes the app has a record of its own.",
@@ -3268,7 +3378,8 @@ export const model = {
   checks: {
     "draft-rendered": {
       description:
-        "Before result, revise, extend, planReview, visibility, round, readiness and publication: this instance has rendered a draft. " +
+        "Before result, revise, extend, planReview, visibility, round, readiness and publication: this instance has rendered a draft, " +
+        "or recorded a reuse build that stands in for one. " +
         "Which app's draft is the method's own check, since checks get no arguments.",
       labels: ["policy"],
       appliesTo: [
@@ -3293,7 +3404,13 @@ export const model = {
           return { pass: true };
         }
         const prefixes = Object.values(RESOURCE_PREFIX);
-        if (names.some((n) => !prefixes.some((p) => n.startsWith(p)))) {
+        // A reuse record stands in for a draft (#183).
+        if (
+          names.some((n) =>
+            n.startsWith(RESOURCE_PREFIX.reuse) ||
+            !prefixes.some((p) => n.startsWith(p))
+          )
+        ) {
           return { pass: true };
         }
         return {
@@ -3618,24 +3735,15 @@ export const model = {
         context.logger.info("Recording the build result for {name}", {
           name: args.name,
         });
-        const raw = context.readResource
-          ? await context.readResource(args.name)
-          : null;
-        const draft = raw ? DraftSchema.safeParse(raw) : null;
-        if (!draft?.success) {
-          throw new Error(
-            `No draft of "${args.name}" has been rendered by this model instance. ` +
-              "Run @puddleworks/puddleworks-factory-build for the spec first.",
-          );
-        }
         if (!args.publishedVersion !== !args.publishedVisibility) {
           throw new Error(
             "Pass publishedVersion and publishedVisibility together, or neither.",
           );
         }
         // The request being built: the one the app was built for, or the
-        // later one extend recorded, with records of its own.
-        const build = await buildOf(context, draft.data);
+        // later one extend recorded, with records of its own. On a reuse
+        // path, the reuse record stands in for the draft (#183).
+        const { build, reuse } = await anchorOf(context, args.name);
         const built = build.draft;
         // published.visibility is who can see the package once the build is
         // done. The publication step asked swamp that: what it was told is
@@ -3655,7 +3763,7 @@ export const model = {
             throw new Error(
               `publishedVisibility is ${args.publishedVisibility}, but ` +
                 `${build.record(RESOURCE_PREFIX.publication)} says ` +
-                `${draft.data.modelType} is ${seen}, as swamp answered at ` +
+                `${built.modelType} is ${seen}, as swamp answered at ` +
                 `${publication.data!.checkedAt}. A build result's ` +
                 "published.visibility is who can see the package once the " +
                 "build is done, not how it was pushed: pass " +
@@ -3665,7 +3773,7 @@ export const model = {
             );
           }
         }
-        const repository = args.repository ?? draft.data.repository;
+        const repository = args.repository ?? built.repository;
         if (!repository) {
           throw new Error(
             `The draft of "${args.name}" records no repository. Pass repository.`,
@@ -3693,22 +3801,25 @@ export const model = {
           ? readiness.data!.targetDir
           : built.targetDir;
         // A result is filed under the request being built, so the checkout
-        // it is of must be that request's.
+        // it is of must be that request's. A reuse build's spec is in its
+        // scratch folder, not the checkout.
         const specs = build.recorded ? await specFiles(checkout) : [];
-        const wrong = checkoutProblem(args.name, specs, build);
+        const wrong = reuse ? null : checkoutProblem(args.name, specs, build);
         if (wrong) throw new Error(wrong);
         // A published version is recorded only once each check that could
         // only run on it has passed: each one readiness listed, and each one
         // the map still marks for after publishing.
         if (args.publishedVersion) {
-          const mapPath = `${checkout}/${
-            acceptancePath(
-              specDirFor(
-                build.recorded ? specs : await specFiles(checkout),
-                build,
-              ),
-            )
-          }`;
+          const mapPath = reuse
+            ? `${reuse.specDir}/acceptance.json`
+            : `${checkout}/${
+              acceptancePath(
+                specDirFor(
+                  build.recorded ? specs : await specFiles(checkout),
+                  build,
+                ),
+              )
+            }`;
           const map = await Deno.readTextFile(mapPath).catch(() => null);
           // What readiness listed for this version, from before a render too.
           const pending = afterPublishPending(
@@ -3745,17 +3856,16 @@ export const model = {
           )
           : undefined;
         // The app definition is the app's, in the checkout this build is of.
-        const definition = await shippedDefinition(
-          draft.data,
-          checkout,
-          context,
-        );
+        // A recipe or workflow in an existing extension adds none.
+        const definition = reuse
+          ? undefined
+          : await shippedDefinition(built, checkout, context);
         const candidate: BuildResultV2 = {
           apiVersion: BUILD_RESULT_V2,
           kind: "BuildResult",
           name: args.name,
-          extension: draft.data.modelType,
-          entryPointRef: draft.data.entryPointRef,
+          extension: built.modelType,
+          entryPointRef: built.entryPointRef,
           repository,
           buildRef: args.buildRef,
           ...(args.pullRequest ? { pullRequest: args.pullRequest } : {}),
@@ -4390,6 +4500,95 @@ export const model = {
         return { dataHandles: [handle] };
       }),
     },
+    reuse: {
+      description:
+        "For a reuse verdict that writes a recipe or workflow into a repo Factory didn't " +
+        "build (recipe-in-our-extension, recipe-in-pack, workflow-in-our-extension, " +
+        "workflow-app), record what stands in for a draft: the package, the workflow, " +
+        "the repository and checkout, the request and the scratch folder outside the " +
+        "checkout that holds its outcome spec and acceptance map. Writes the agreed " +
+        "outcome spec, with email addresses removed, to that folder, and nothing into " +
+        "the repo. visibility, round and result then work from it; readiness is checked " +
+        "by hand on this path. Written once: the same again changes nothing, anything " +
+        "else is refused, as is a name this instance drafted an app under.",
+      arguments: ReuseArgsSchema,
+      execute: method(async (args: ReuseArgs, context: MethodContext) => {
+        context.logger.info(
+          "Recording the reuse build {name} in {extension}",
+          { name: args.name, extension: args.extension },
+        );
+        const reserved = reservedPrefix(args.name);
+        if (reserved) throw new Error(reservedNameProblem(args.name, reserved));
+        if (await context.readResource?.(args.name)) {
+          throw new Error(
+            `This instance already has a draft of "${args.name}", an app Factory ` +
+              "built. Give the reuse build a name of its own.",
+          );
+        }
+        checkLink("repository", args.repository, REPO_EXAMPLE);
+        const root = args.targetDir.replace(/\/+$/, "");
+        await checkTarget(root, args.repository);
+        const specDir = args.specDir.replace(/\/+$/, "");
+        if (!specDir.startsWith("/")) {
+          throw new Error(
+            `specDir must be an absolute path; ${specDir} is relative.`,
+          );
+        }
+        if (specDir === root || specDir.startsWith(`${root}/`)) {
+          throw new Error(
+            `specDir ${specDir} is inside the checkout ${root}. Keep the outcome ` +
+              "spec and acceptance map in the run's scratch folder, outside the " +
+              "checkout, so nothing is added to a repo Factory didn't build.",
+          );
+        }
+        const { spec, raw } = await loadOutcomeSpec(args.outcomeSpec, io);
+        const source = {
+          url: spec.request.url,
+          version: spec.specification.version,
+          specHash: spec.agreement.specHash,
+        };
+        const record = {
+          name: args.name,
+          verdict: args.verdict,
+          extension: args.extension,
+          entryPointRef: args.entryPointRef,
+          repository: args.repository,
+          targetDir: root,
+          specDir,
+          request: spec.request.id,
+          source,
+        };
+        const held = await reuseOf(context, args.name);
+        if (held) {
+          const { recordedAt: _at, ...was } = held;
+          if (JSON.stringify(was) !== JSON.stringify(record)) {
+            throw new Error(
+              `"${args.name}" already has a reuse record, written at ` +
+                `${held.recordedAt}, that differs from this one. It is written ` +
+                "once; use another name for another build. Nothing was written.",
+            );
+          }
+          context.logger.info("The reuse record of {name} is unchanged", {
+            name: args.name,
+          });
+          return { dataHandles: [] };
+        }
+        await Deno.mkdir(specDir, { recursive: true });
+        await Deno.writeTextFile(
+          `${specDir}/outcome-spec.v${source.version}.json`,
+          JSON.stringify(withoutEmails(raw), null, 2) + "\n",
+        );
+        const handle = await context.writeResource(
+          "reuse",
+          `${RESOURCE_PREFIX.reuse}${args.name}`,
+          checkedResource("reuse", {
+            ...record,
+            recordedAt: new Date().toISOString(),
+          }),
+        );
+        return { dataHandles: [handle] };
+      }),
+    },
     visibility: {
       description:
         "Check the app's repo before publishing and recommend public or private. Every app " +
@@ -4407,22 +4606,14 @@ export const model = {
           "Checking whether {name} can be public, in {targetDir}",
           { name: args.name, targetDir: args.targetDir ?? DRAFT_CHECKOUT },
         );
-        const raw = context.readResource
-          ? await context.readResource(args.name)
-          : null;
-        const draft = raw ? DraftSchema.safeParse(raw) : null;
-        if (!draft?.success) {
-          throw new Error(
-            `No draft of "${args.name}" has been rendered by this model instance. ` +
-              "Run @puddleworks/puddleworks-factory-build for the spec first.",
-          );
-        }
-        const build = await buildOf(context, draft.data);
+        // On a reuse path the reuse record stands in for the draft, and the
+        // whole repo is checked, as for an app Factory built (#183).
+        const { build } = await anchorOf(context, args.name);
         const root = (args.targetDir ?? build.draft.targetDir).replace(
           /\/+$/,
           "",
         );
-        await checkDraftTarget(root, draft.data);
+        await checkDraftTarget(root, build.draft);
         context.logger.debug("Scanning {targetDir}", { targetDir: root });
         const { files, notRead } = await textFiles(root);
         warnNotRead(context, notRead);
@@ -4483,31 +4674,27 @@ export const model = {
             targetDir: args.targetDir ?? DRAFT_CHECKOUT,
           },
         );
-        const raw = context.readResource
-          ? await context.readResource(args.name)
-          : null;
-        const draft = raw ? DraftSchema.safeParse(raw) : null;
-        if (!draft?.success) {
-          throw new Error(
-            `No draft of "${args.name}" has been rendered by this model instance. ` +
-              "Run @puddleworks/puddleworks-factory-build for the spec first.",
-          );
-        }
-        const build = await buildOf(context, draft.data);
+        const { build, reuse } = await anchorOf(context, args.name);
         const root = (args.targetDir ?? build.draft.targetDir).replace(
           /\/+$/,
           "",
         );
-        await checkDraftTarget(root, draft.data);
+        await checkDraftTarget(root, build.draft);
         const run = context.runGit ?? realGit;
         const swamp = context.runSwamp ?? realSwamp;
         // A round is filed under the request being built, so the checkout
         // must be that request's. Its reviewer writes its acceptance map in
-        // the request's folder.
-        const specs = await specFiles(root);
-        const wrong = checkoutProblem(args.name, specs, build);
-        if (wrong) throw new Error(wrong);
-        const specDir = specDirFor(specs, build);
+        // the request's folder: on a reuse path, the scratch folder outside
+        // the repo.
+        let specDir: string;
+        if (reuse) {
+          specDir = reuse.specDir;
+        } else {
+          const specs = await specFiles(root);
+          const wrong = checkoutProblem(args.name, specs, build);
+          if (wrong) throw new Error(wrong);
+          specDir = specDirFor(specs, build);
+        }
 
         // A round is of one commit, so what it reviews can be shown later.
         const dirty = (await git(
@@ -4724,6 +4911,17 @@ export const model = {
           : null;
         const draft = raw ? DraftSchema.safeParse(raw) : null;
         if (!draft?.success) {
+          // A reuse build has no draft to check against: readiness is
+          // checked by hand on that path for now (#183, #197).
+          if (await reuseOf(context, args.name)) {
+            throw new Error(
+              `"${args.name}" is a recipe or workflow written into a repo ` +
+                "Factory didn't build, with no draft, so readiness is checked " +
+                "by hand on this path, as the factory-build skill's " +
+                "Reusing an existing extension section says. Nothing was " +
+                "recorded.",
+            );
+          }
           throw new Error(
             `No draft of "${args.name}" has been rendered by this model instance. ` +
               "Run @puddleworks/puddleworks-factory-build for the spec first.",
