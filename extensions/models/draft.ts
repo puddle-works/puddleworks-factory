@@ -62,6 +62,7 @@ import { prefillAppSpec, slugFrom } from "../lib/prefill.ts";
 import {
   assess,
   CandidateSchema,
+  ExtensionNameSchema,
   MatchSchema,
   OUR_COLLECTIVES,
 } from "../lib/assess.ts";
@@ -1352,12 +1353,12 @@ const AssessArgsSchema = z.object({
   name: optional(z.string().regex(/^[a-z0-9][a-z0-9-]*$/)),
   /**
    * One of our own extensions the request asks to change, e.g.
-   * `@puddleworks/stock-count`, when the builder knows it is for an app that
+   * `@puddleworks/stock-count` or `@puddleworks/aws/ec2`, when the builder knows it is for an app that
    * is already built. With no exact fit the verdict is then
    * extend-our-extension, not build-functionality. Ours are those of
    * `@puddleworks`, `@mesgme` and the model's own `typeScope`.
    */
-  extend: optional(z.string().regex(/^@[\w.-]+\/[\w.-]+$/)),
+  extend: optional(ExtensionNameSchema),
 });
 
 type AssessArgs = z.infer<typeof AssessArgsSchema>;

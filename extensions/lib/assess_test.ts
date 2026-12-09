@@ -7,7 +7,7 @@
  * @module
  */
 import { assertEquals, assertThrows } from "jsr:@std/assert@1.0.19";
-import { assess, type Candidate, ownerOf } from "./assess.ts";
+import { assess, type Candidate, CandidateSchema, ownerOf } from "./assess.ts";
 
 const ALL = {
   wholeJob: true,
@@ -33,6 +33,36 @@ Deno.test("assess: ours by collective, not by a name that starts the same", () =
   assertEquals(ownerOf("@mesgme/puddleworks-capture"), "ours");
   assertEquals(ownerOf("@puddleworksx/recipes"), "external");
   assertEquals(ownerOf("@webframp/github"), "external");
+});
+
+Deno.test("assess: a candidate's extension may have two or more parts, never an empty or .. one", () => {
+  const named = (extension: string) =>
+    CandidateSchema.safeParse(candidate(extension)).success;
+  for (const ok of ["@webframp/github", "@swamp/aws/ec2", "@a.b/c-d/e_f/g"]) {
+    assertEquals(named(ok), true, ok);
+  }
+  for (
+    const refused of [
+      "swamp/aws/ec2",
+      "@swamp",
+      "@swamp/",
+      "@swamp/aws/",
+      "@swamp//ec2",
+      "@swamp/..",
+      "@swamp/../ec2",
+      "@swamp/aws/.",
+      "@../aws",
+    ]
+  ) {
+    assertEquals(named(refused), false, refused);
+  }
+});
+
+Deno.test("assess: a nested name's owner is its scope alone", () => {
+  const ours = ["@puddleworks"];
+  assertEquals(ownerOf("@puddleworks/aws/ec2", ours), "ours");
+  assertEquals(ownerOf("@swamp/aws/ec2", ours), "external");
+  assertEquals(ownerOf("@swamp/puddleworks/ec2", ours), "external");
 });
 
 Deno.test("assess: no candidate, or none that fits every check, means build it", () => {

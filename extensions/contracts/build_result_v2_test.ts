@@ -174,3 +174,18 @@ Deno.test("build-result v2: the contract doc names recipes and how a reader chec
     ]
   ) assertStringIncludes(doc, text);
 });
+
+// puddleworks-factory#184: v2 takes its names from v1.
+Deno.test("build-result v2: the extension and entry point may be nested names", () => {
+  assertEquals(
+    problemsOf({
+      ...EXAMPLE,
+      extension: "@swamp/aws/ec2",
+      entryPointRef: "@acme/aws/ec2-amis",
+    }),
+    [],
+  );
+  const problems = problemsOf({ ...EXAMPLE, extension: "@swamp/aws/" });
+  assertEquals(problems.length, 1);
+  assertStringIncludes(problems[0], "extension");
+});

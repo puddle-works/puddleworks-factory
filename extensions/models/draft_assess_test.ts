@@ -95,6 +95,48 @@ Deno.test("assess: records the verdict under the request's title as a slug", asy
   });
 });
 
+// puddleworks-factory#184: registry names can be nested.
+Deno.test("assess: records a candidate from a nested package, with the checks it failed", async () => {
+  const candidates = [{
+    extension: "@swamp/aws/ec2",
+    type: "@swamp/aws/ec2/instance",
+    method: "get",
+    checks: {
+      wholeJob: false,
+      readOnly: true,
+      inputs: false,
+      settings: true,
+      output: false,
+    },
+    note: "no AMI model",
+  }];
+  await withCandidates(JSON.stringify(candidates), async (file, matches) => {
+    const ctx = makeContext();
+    await run(ctx, { candidates: file, matches });
+    const data = ctx.writes[0].data as {
+      verdict: string;
+      candidates: Array<{ extension: string; owner: string; failed: string[] }>;
+    };
+    assertEquals(data.verdict, "build-functionality");
+    assertEquals(data.candidates[0].extension, "@swamp/aws/ec2");
+    assertEquals(data.candidates[0].owner, "external");
+    assertEquals(data.candidates[0].failed, ["wholeJob", "inputs", "output"]);
+  });
+  // One of ours can be nested too, and extended.
+  await withCandidates("[]", async (file, matches) => {
+    const ctx = makeContext();
+    await run(ctx, {
+      candidates: file,
+      matches,
+      extend: "@puddleworks/aws/ec2",
+    });
+    assertEquals(
+      (ctx.writes[0].data as Record<string, unknown>).verdict,
+      "extend-our-extension",
+    );
+  });
+});
+
 Deno.test("assess: refuses candidates that aren't a list of them", async () => {
   for (const text of ["not json", '[{"extension":"@a/b"}]', "{}"]) {
     await withCandidates(text, async (file, matches) => {

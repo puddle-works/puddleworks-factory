@@ -79,8 +79,8 @@ is by design: there is no agreed request to record it against.
 | `apiVersion`    | yes      | Always `puddleworks.dev/build-result/v1`                                                                                                        |
 | `kind`          | yes      | Always `BuildResult`                                                                                                                            |
 | `name`          | yes      | The app spec's `name`: which spec was built. A slug                                                                                             |
-| `extension`     | yes      | Package name of the built extension, `@<scope>/<name>`                                                                                          |
-| `entryPointRef` | yes      | The workflow to run the app with, `@<scope>/<slug>`                                                                                             |
+| `extension`     | yes      | Package name of the built extension, `@<scope>/<name>`; the name may have parts, as in `@swamp/aws/ec2`                                         |
+| `entryPointRef` | yes      | The workflow to run the app with, `@<scope>/<slug>`, nested as the name may be                                                                  |
 | `repository`    | yes      | `https://` URL of the repository the build was written to                                                                                       |
 | `path`          | no       | Where in the repository the app's manifest is, if not at the root. Relative                                                                     |
 | `buildRef`      | yes      | Branch or commit the build is on; the commit once it is published                                                                               |
@@ -140,3 +140,6 @@ was checked. Factory leaves an empty list out.
 - Renaming, removing or tightening a field, or adding a required one, is a new
   version (`build-result/v2`). Writers then emit v2 and readers accept both
   until every reader has moved. Each app's copy changes in its own PR.
+- Accepting more, such as nested names in `extension` and `entryPointRef`
+  (puddleworks-factory#184), stays v1, but a writer should not emit what a
+  reader's copy still refuses: every reader's copy accepts it first.

@@ -34,9 +34,20 @@ export const FIT_CHECK_TEXT: Record<(typeof FIT_CHECKS)[number], string> = {
 /** Collectives whose extensions are ours: a recipe goes in their own repo. */
 export const OUR_COLLECTIVES = ["@puddleworks", "@mesgme"] as const;
 
+/**
+ * A registry package name: a scope, then one or more parts, such as
+ * `@webframp/github` or `@swamp/aws/ec2`. No part is empty, `.` or `..`.
+ */
+export const ExtensionNameSchema = z.string()
+  .regex(/^@[\w.-]+(\/[\w.-]+)+$/)
+  .refine(
+    (name) => !name.slice(1).split("/").some((p) => p === "." || p === ".."),
+    "no part of the name may be . or ..",
+  );
+
 export const CandidateSchema = z.object({
-  /** The extension package, e.g. `@webframp/github`. */
-  extension: z.string().regex(/^@[\w.-]+\/[\w.-]+$/),
+  /** The extension package, e.g. `@webframp/github` or `@swamp/aws/ec2`. */
+  extension: ExtensionNameSchema,
   /** The model type the method is on. */
   type: z.string().min(1),
   method: z.string().min(1),
