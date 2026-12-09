@@ -37,7 +37,7 @@ Do the steps in this order. The stages are those of
 | 7    | Generate and implement  | Build the behaviour test-first                                                |                                        |
 | 8    | Validate                | Format, tests, contracts, guardrails and quality all pass                     |                                        |
 | 9    | Decide visibility       | Recommend public or private                                                   | Always: public or private              |
-| 10   | Independent review      | A fresh agent reviews it, two rounds at most; readiness checks nothing is left | A third round                         |
+| 10   | Independent review      | A fresh agent reviews it, 8 rounds at most, run without asking; readiness checks nothing is left | A ninth round                         |
 | 11   | PR and publication      | Open the PR to the app repo                                                   |                                        |
 | 12   | PR and publication      | Publish private, carry out the decision, and write the build result with who can see it | Confirm the summary; the version changed |
 | 13   | Record                  | Record the build result in the tool the spec came from, and report            |                                        |
@@ -903,10 +903,13 @@ You built it, so you do not review it. A fresh agent that has seen none of the
 build reads only the spec and the repo, writes the review report, and maps each
 acceptance criterion to the tests that check it. It changes no code.
 
-**At most two rounds, publish included.** Every round starts through the
-`round` workflow, which counts it for the build and refuses a third. The limit
+**Up to 8 rounds, publish included.** You run them without asking the user:
+start a round, fix what it finds, and start the next, until the review is clean
+and readiness passes. You decide when the work is ready; the user is asked only
+to publish, in step 12, and never to merge. Every round starts through the
+`round` workflow, which counts it for the build and refuses a ninth. The limit
 covers the whole build: steps 11 and 12, a late change of visibility and a new
-version all count against the same two. Only a publish ends the build. A
+version all count against the same eight. Only a publish ends the build. A
 round reviews what ships as it is at one commit, named by its content hash, so
 settle everything first. Commit, then run the full publish dry run:
 
@@ -936,10 +939,10 @@ jq -r '.kind + " " + (.round | tostring) + " " + .file' SP/review.json
 - `Commit these`: commit them, and ask again.
 - `Fix what the publish dry run says`: fix each warning it lists, commit, and
   ask again. The same dry run would stop the publish.
-- `Round 3 would pass the limit`: what ships changed after round 2. Undo the
+- `Round 9 would pass the limit`: what ships changed after round 8. Undo the
   change, or ask the user with `AskUserQuestion` whether to have one more round,
   saying why (the blockers, or the change). Only on yes, run the round again
-  with `--input grant=true`. Each round past two needs its own yes.
+  with `--input grant=true`. Each round past eight needs its own yes.
 
 `succeeded` prints the kind:
 
@@ -959,11 +962,9 @@ committed (`git -C W status --porcelain swamp-extension-review/`), then start th
 reviewer with the `Agent` tool, `subagent_type: "general-purpose"`. Never
 `fork`: a fork carries this conversation, which is exactly what the reviewer
 must not see. Fill in `W`, `SPEC`, `RQ` and `SP`, and send this as the prompt
-(`RQ` is the round record's `specDir`). The
-words "adversarial reviewer" in its first line make the repo's hook ask the
-user before the round starts. That hook, builder-workbench's, only sees the
-`Agent` tool: with `REVIEWERS` at `herdr` it doesn't ask, and the round limit
-above is what holds.
+(`RQ` is the round record's `specDir`). Whichever
+tool starts the reviewer, `Agent` or, with `REVIEWERS` at `herdr`, `hc`, the
+round limit above is what holds.
 
 ```text
 You are the adversarial reviewer of a swamp extension before it is published.
@@ -1087,7 +1088,7 @@ again:
   this content`: what ships changed after the review (readiness compares the
   checkout's content hash with the report's). Commit, and ask for a round as
   above; never rename the report.
-- `after round 2, which froze it`: what ships changed after the last round the
+- `after round 8, which froze it`: what ships changed after the last round the
   build may have. Undo the change (the blocker names the `git diff`), or ask the
   user for another round, as above.
 - `test failed`, `<id>'s test "..." failed`, `did not run`, or `tests could
@@ -1118,10 +1119,11 @@ again:
 fix each finding the way step 7 does (test first), run step 8's checks and the
 dry run above, commit with the message `Fix review findings for NAME`, and, if
 any file changed, run step 9's visibility workflow again (ask again only if its
-answer changed). Then ask for round 2 and start a **new** agent; never send the
-fix back to the old one. After round 2, change nothing that ships: tests,
+answer changed). Then ask for the next round and start a **new** agent; never
+send the fix back to the old one. Round 2 and later review only what changed
+since the round before. After round 8, change nothing that ships: tests,
 `spec/`, `ci.yml`, `puddle.mk` and `contracts.ts` may change, since they don't
-move the hash. If it is still not ready after two rounds, stop and show the
+move the hash. If it is still not ready after eight rounds, stop and show the
 user the blockers; another round needs their yes.
 
 ## Step 11: Open the PR
@@ -1136,7 +1138,7 @@ Expect `dry run only; nothing was pushed`, after the tests, `deno check`,
 had it clean but for the review, so nothing else should show. A
 `declares visibility` error means step 9's change was not committed; an
 `adversarial-review` warning means what ships changed after the review: undo
-it, or ask for a round as step 10 says, which counts against the same two.
+it, or ask for a round as step 10 says, which counts against the same eight.
 Commit the report and the criteria map, push, and open the PR to the app
 repo:
 
@@ -1285,8 +1287,8 @@ report must match the new hash). A push that stops on a conflict, or on
 `Registry did not confirm private publication`, was a private push of a
 package that is public: check with step 9's command, and if so, set
 `visibility: public` as step 9 says, tell the user what that means, and repeat
-from step 10. That round counts against the build's two, so
-step 10 refuses a third without the user's yes. A version that is already
+from step 10. That round counts against the build's eight, so
+step 10 refuses a ninth without the user's yes. A version that is already
 published needs a new `version:` in the manifest; if nothing else that ships
 changed, step 10 carries the review over instead of starting a round. If the publish
 worked but the result did not (`Pass publishedVersion and publishedVisibility
@@ -1447,7 +1449,7 @@ serve`, which prints the page's address.
 | `implement`                              | Step 7, and any fix a later stage sends back                                                                                                          | `change-summary` with the full SHA you committed and `manifestVersion`                                                                                                                                                     |                                                                |
 | `check`                                  | Step 8                                                                                                                                                | `checks`, and `quality`: the output of `swamp extension quality manifest.yaml --json` plus `commit`                                                                                                                       |                                                                |
 | `visibility`                             | Step 9. Ask again only if the recommendation changed since the recorded `visibility-choice`                                                           | `package-visibility` (`extension`, and `before`: `PV`), `visibility-recommendation` (with `commit` and `canBePublic`), the user's `visibility-choice`, `manifest-visibility`                                                                                                     | `visibility-choice`                                            |
-| `round`                                  | Step 10 up to the round workflow                                                                                                                      | `round`: the round record's `.latest` round plus `name`, `record` (the record's own name), its `specDir` and `request` when it has them, and `outcome` (`review`, `skip` for `carried` or `committed`, `refused` with the workflow's `message`)                                                              | A third round (below)                                          |
+| `round`                                  | Step 10 up to the round workflow                                                                                                                      | `round`: the round record's `.latest` round plus `name`, `record` (the record's own name), its `specDir` and `request` when it has them, and `outcome` (`review`, `skip` for `carried` or `committed`, `refused` with the workflow's `message`)                                                              | A ninth round (below)                                          |
 | `code-review`                            | Step 10's review. Send the dispatched prompt as printed, not step 10's; the reviewer writes the review report, `RQ/acceptance.json` and the findings file | The reviewer's `code-review` file, and its usage with `record_usage`                                                                                                                                                       | `release-approval`: show the findings and the round            |
 | `pr`                                     | Step 10's readiness, then step 11, then step 12's first readiness check                                                                               | `pull-request` (`commit` is `change-summary`'s, `head` the commit you pushed), `readiness` (for `head`), and, only if it is ready, `publish-request` with readiness's `summary`                                          | `publish-approval`: show `publish-request` and the summary     |
 | `pre-publish`                            | Step 12's readiness on `head`, the PR's head and the spec version check. Publish nothing                                                              | `publish-check`, with `passed` true only if all three hold                                                                                                                                                                 |                                                                |
@@ -1461,8 +1463,9 @@ after you showed them what they decide on. `visibility-choice`, `reuse-choice`
 and `plan-feedback` are their words, recorded by you. A `(manual)` exit, such as
 `rework` from `pr`, also needs their word, with `--input confirm=true`.
 
-**A third review round.** When the round workflow says `Round 3 would pass the
-limit`, ask the user as step 10 does. On yes, give it twice: `grant_override`
+**A ninth review round.** Run rounds up to the eighth without asking, as step
+10 does. When the round workflow says `Round 9 would pass the limit`, ask the
+user as step 10 does. On yes, give it twice: `grant_override`
 with `--input kind=cycle --input stage=code-review` and their words as `note`,
 then the round workflow again with `grant=true`. Factory's count is the one that
 holds; if the two disagree (after a `reset`, say), follow Factory's.
@@ -1728,7 +1731,7 @@ swamp data query 'behavior("puddleworks-factory") && name == "requests-NAME"' \
   --select content --json | jq -r '.results[0].building'
 ```
 
-It prints `ID`. So the request gets its own two review rounds in step 10, the
+It prints `ID`. So the request gets its own eight review rounds in step 10, the
 reviewer maps its acceptance criteria in `W/RQ/acceptance.json`, readiness
 checks its criteria and its phrases, and the build result names it as `source`
 and carries the recipes that answer its phrases, which is what Capture checks.

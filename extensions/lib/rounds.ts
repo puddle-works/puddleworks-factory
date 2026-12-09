@@ -1,5 +1,5 @@
 /**
- * Review rounds: when one may start, and the limit of two per build.
+ * Review rounds: when one may start, and the limit of eight per build.
  *
  * Every adversarial review round of an app starts through the `round` method,
  * which records it here. A round is for one content hash: swamp names the
@@ -8,7 +8,8 @@
  * - Before any round, the publish dry run must have no warning except the
  *   review's own, and the version must not be published yet, so nothing
  *   found at publish forces another round.
- * - A build has at most `ROUND_LIMIT` rounds. One more needs the user's yes
+ * - A build has at most `ROUND_LIMIT` rounds, which the builder's agent runs
+ *   without asking (puddleworks-factory#181). One more needs the user's yes
  *   (`grant`), each time. Changing the version mid-build doesn't start a new
  *   count: a build ends only when it is published.
  * - Round 2 and later name the round before (`base`) and the files changed
@@ -24,7 +25,7 @@
 import { ciInput } from "./ci.ts";
 
 /** Rounds a build may have before the user must agree to another. */
-export const ROUND_LIMIT = 2;
+export const ROUND_LIMIT = 8;
 
 /** The dry-run warnings about the review itself, which a round answers. */
 const REVIEW_RULES = new Set([

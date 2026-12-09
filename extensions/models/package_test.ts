@@ -11,6 +11,7 @@ import { parse } from "jsr:@std/yaml@1.0.12";
 import { model as draftModel } from "./draft.ts";
 import { model as webModel } from "./web.ts";
 import { loadAppSpec } from "../lib/spec_source.ts";
+import { ROUND_LIMIT } from "../lib/rounds.ts";
 
 const ROOT = new URL("../../", import.meta.url);
 
@@ -657,7 +658,6 @@ Deno.test("package: with herdr, step 10's reviewer replies with the files and th
     const want of [
       "W/RQ/acceptance.json",
       "in your reply",
-      "only sees the `Agent` tool",
       "round limit",
     ]
   ) assertStringIncludes(flat, want);
@@ -667,6 +667,47 @@ Deno.test("package: Driving Stagecraft sends its review prompts to the herdr rev
   const flat = (await section("Driving Stagecraft")).replace(/\s+/g, " ");
   assertStringIncludes(flat, "`REVIEWERS` at `herdr`");
   assertStringIncludes(flat, "`plan-review` and `code-review` prompts");
+});
+
+// puddleworks-factory#181: Claude runs up to eight review rounds itself, and
+// the builder is asked only past them.
+Deno.test("package: step 10 runs up to the round limit without asking, and asks only past it", async () => {
+  const step10 = (await section("Step 10:")).replace(/\s+/g, " ");
+  assertStringIncludes(
+    step10,
+    `**Up to ${ROUND_LIMIT} rounds, publish included.**`,
+  );
+  assertStringIncludes(step10, "without asking the user");
+  assertStringIncludes(step10, "You decide when the work is ready");
+  assertStringIncludes(step10, `Round ${ROUND_LIMIT + 1} would pass the limit`);
+  assertEquals(/two rounds|third round|Round 3 /i.test(step10), false, step10);
+  assertEquals(step10.includes("repo's hook"), false, "the hook is gone");
+  const glance = (await Deno.readTextFile(SKILL)).split("\n")
+    .find((l) => l.startsWith("| 10 "))!;
+  assertStringIncludes(glance, `${ROUND_LIMIT} rounds at most`);
+});
+
+Deno.test("package: no hook asks before a review round", async () => {
+  const settings = await Deno.readTextFile(
+    new URL(".claude/settings.json", ROOT),
+  );
+  assertEquals(/adversarial reviewer/i.test(settings), false);
+  JSON.parse(settings);
+});
+
+Deno.test("package: the Stagecraft definition's review limit is the round workflow's", async () => {
+  const definition = parse(
+    await Deno.readTextFile(
+      new URL("docs/stagecraft/factory-build.yaml", ROOT),
+    ),
+  ) as {
+    definition: { stages: Array<{ id: string; maxCycles?: number }> };
+  };
+  const stage = (id: string) =>
+    definition.definition.stages.find((s) => s.id === id)!;
+  assertEquals(stage("code-review").maxCycles, ROUND_LIMIT);
+  const gates = JSON.stringify(stage("round"));
+  assertStringIncludes(gates, `payload.round <= ${ROUND_LIMIT}`);
 });
 
 Deno.test("package: as an hc lead, the skill may hand separate work to a claude-worker", async () => {

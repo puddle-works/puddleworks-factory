@@ -3597,7 +3597,7 @@ export const model = {
         "(recipes, each with the phrases it answers, when there are several). " +
         "Records it as a resource and, with out, as a JSON file. With publishedVersion " +
         "it also records that version on the app's review rounds, if it has any: the " +
-        "next build's two rounds count from there. When the app is being changed for " +
+        "next build's rounds count from there. When the app is being changed for " +
         "a later request (extend), the result is that request's: its source, the " +
         "recipes that answer its phrases, and a record of its own, and its " +
         "publishedVersion is kept on the requests record. publishedVisibility is who " +
@@ -4447,7 +4447,7 @@ export const model = {
         "Start an adversarial review round, or say why none may start, and record it. " +
         "The checkout must be committed (but for the reviewer's own files), and the " +
         "publish dry run clean but for the review: every other warning, and a version " +
-        "already published, is fixed first. A build has at most two rounds; a third " +
+        "already published, is fixed first. A build has at most eight rounds; a ninth " +
         "needs grant=true, the user's yes to that round. The same content as a round " +
         "already recorded is that round again. A complete report already committed " +
         "for this content needs no round, but only before the build's first round: " +
@@ -4458,7 +4458,7 @@ export const model = {
         "copy, is the one that review was for. Round 2 and later name the round " +
         "before, its report and the files changed since. Starts swamp and git. " +
         "Records the reviewRounds resource: one for the request the app was built " +
-        "for, and one of its own for each later request, with its own two rounds. " +
+        "for, and one of its own for each later request, with its own eight rounds. " +
         "Refuses a checkout that is not the request's being built: one without a " +
         "later request's outcome spec as recorded, or one that holds another later " +
         "request never published.",
