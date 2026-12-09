@@ -59,9 +59,10 @@ Deno.test("assess: a candidate's extension may have two or more parts, never an 
 });
 
 Deno.test("assess: a nested name's owner is its scope alone", () => {
-  assertEquals(ownerOf("@puddleworks/aws/ec2"), "ours");
-  assertEquals(ownerOf("@swamp/aws/ec2"), "external");
-  assertEquals(ownerOf("@swamp/puddleworks/ec2"), "external");
+  const ours = ["@puddleworks"];
+  assertEquals(ownerOf("@puddleworks/aws/ec2", ours), "ours");
+  assertEquals(ownerOf("@swamp/aws/ec2", ours), "external");
+  assertEquals(ownerOf("@swamp/puddleworks/ec2", ours), "external");
 });
 
 Deno.test("assess: no candidate, or none that fits every check, means build it", () => {
