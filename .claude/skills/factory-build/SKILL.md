@@ -80,7 +80,10 @@ you commit it, and end it with `hc kill` and `hc rm` once its part is done.
 
 Read these before step 1, from `factory-build.json` at the root of the swamp
 repo you run from (a key it leaves out keeps its default). An argument to
-`/factory-build` (`org=acme`) overrides both for that run.
+`/factory-build` (`org=acme`) overrides both for that run. With no
+`factory-build.json`, the block below stops unless the arguments give `org` and
+`collective`: the defaults are Puddleworks' settings, and a first build for
+another team must not take them.
 
 | Key          | Default                         | What it sets                                                  |
 | ------------ | ------------------------------- | ------------------------------------------------------------- |
@@ -109,18 +112,26 @@ S=$(jq -es --argjson a "$O" 'select(length == 2) |
   <(echo "$D") <(printf %s "$F")) || {
   W="the arguments (O=)"; [ -f factory-build.json ] && W="factory-build.json or the arguments (O=)"
   echo "$W must be one JSON object, with org a GitHub owner, template owner/repo, collective @name, engine steps or stagecraft, reviewers subagent or herdr, and secrets a list of secret names: fix whichever is wrong" >&2; exit 1; }
-[ -f factory-build.json ] || echo "no factory-build.json here: using the defaults" >&2
+[ -f factory-build.json ] || jq -e 'has("org") and has("collective")' <<<"$O" >/dev/null || {
+  echo "no factory-build.json here: ask the user which GitHub organisation owns their app repos and which collective they publish under, and write both to factory-build.json (org= and collective= in the arguments do for one run)" >&2; exit 1; }
 ORG=$(jq -r .org <<<"$S"); TEMPLATE=$(jq -r .template <<<"$S")
 SECRETS=$(jq -r '.secrets | join(" ")' <<<"$S"); COLLECTIVE=$(jq -r .collective <<<"$S")
 ENGINE=$(jq -r .engine <<<"$S"); REVIEWERS=$(jq -r .reviewers <<<"$S")
 ```
 
 Shell variables don't last between Bash calls, so run this block again, from
-the swamp repo root (not an app worktree, where it falls back to the defaults),
+the swamp repo root (not an app worktree, where it finds no factory-build.json),
 at the start of every Bash call that uses `$ORG`, `$TEMPLATE`, `$SECRETS`,
 `$COLLECTIVE`, `$ENGINE` or `$REVIEWERS`, with the user's `/factory-build` arguments in the first
 line every time. If it stops, show the user its message and wait for the file or
 the arguments to be fixed. Don't carry on with the defaults.
+
+When it stops because there is no `factory-build.json`, ask the user with
+`AskUserQuestion` for the GitHub organisation (or user) that will own each app
+repo and the collective the apps are published under, offering no answer as
+the default. Write what they say to `factory-build.json` at the swamp repo
+root, `{"org": "ORG", "collective": "@COLLECTIVE"}`, adding `template` if
+their template repo is not the default, and run the block again.
 
 The template must give each app a `Makefile` with `test`, `contracts-check`,
 `guardrails-check` and `publish` targets, and a `contracts.ts`.
@@ -226,6 +237,31 @@ swamp model get puddleworks-factory --json 2>&1 | jq -r '.type // .error'
 ```bash
 swamp model create @puddleworks/puddleworks-factory/draft puddleworks-factory --global-arg "typeScope=\\$COLLECTIVE" --json | jq -r .type
 ```
+
+Then check what a first build needs, so nothing is found missing partway
+through. Run the Settings block first, put the desk's absolute path in place of
+`DESK` (see Input), and leave out the desk's two lines for an app spec with no
+`specification.recipe`, which never uses the desk:
+
+```bash
+M=""
+swamp extension list --repo-dir DESK --json 2>/dev/null | jq -e 'any(.extensions[]; .name == "@puddleworks/recipes")' >/dev/null ||
+  M="$M; a desk: DESK must be a swamp repo with @puddleworks/recipes installed (swamp extension pull @puddleworks/recipes there)"
+if [ "$REVIEWERS" = herdr ]; then
+  if ! command -v hc >/dev/null; then
+    M="$M; hc, the Herdr CLI (herdr-core), on the PATH"
+  elif ! hc templates 2>/dev/null | grep -Eq '(^|[[:space:]])claude-reviewer([[:space:]]|$)'; then
+    M="$M; the claude-reviewer template: install Nightwire's role templates (sh extras/deploy-templates.sh in a Nightwire checkout)"
+  fi
+  X=${AGENT_EXCHANGE:-$HOME/git/agent-exchange}
+  git -C "$X" rev-parse --git-dir >/dev/null 2>&1 ||
+    M="$M; the agent exchange: a git checkout at $X, or AGENT_EXCHANGE set to yours"
+fi
+[ -z "$M" ] || { echo "This build can't start without:${M#;}" >&2; exit 1; }
+```
+
+If it stops, show the user what it names and wait until they have set it up,
+or, for the Herdr parts, until they set `reviewers` to `subagent`.
 
 A Factory workflow below that prints no status at all didn't run (this has
 happened straight after swamp updated itself). Confirm with
