@@ -1134,3 +1134,34 @@ Deno.test("revise: refuses another spec at the version on record, in a checkout 
     );
   });
 });
+
+// puddleworks-factory#199: a revision made in another checkout is recorded
+// there, so result reads it even before readiness runs again.
+Deno.test("revise: records the checkout it revised in, and result reads it before readiness", async () => {
+  await withApp(async (dir, ctx) => {
+    const there = await Deno.realPath(
+      await Deno.makeTempDir({ prefix: "factory-revise-there-" }),
+    );
+    try {
+      await new Deno.Command("cp", { args: ["-a", `${dir}/.`, there] })
+        .output();
+      await run(ctx, { outcomeSpec: v2(), targetDir: there });
+      const draft = ctx.store.get(NAME)! as { targetDir: string };
+      assertEquals(draft.targetDir, there);
+      // The old checkout no longer has the app definition; the new one does.
+      const file = `${NAME}.app-definition.json`;
+      await Deno.remove(`${dir}/${file}`);
+      await model.methods.result.execute(
+        model.methods.result.arguments.parse({
+          name: NAME,
+          buildRef: "revise/v2",
+        }),
+        ctx,
+      );
+      const result = ctx.store.get(`build-result-${NAME}`)!;
+      assertEquals(result.appDefinition, file);
+    } finally {
+      await Deno.remove(there, { recursive: true });
+    }
+  });
+});

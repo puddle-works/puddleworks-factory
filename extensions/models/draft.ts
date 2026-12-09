@@ -3733,9 +3733,9 @@ export const model = {
           }
         }
         // Once published, the recipe as the checkout's tag says: what the
-        // tool the spec came from compares with the agreed spec. A revision
-        // leaves the draft naming its old checkout, so read the one readiness
-        // checked.
+        // tool the spec came from compares with the agreed spec, read from
+        // the checkout readiness last checked, or the one the draft or its
+        // latest revision was made in.
         const published = args.publishedVersion
           ? await publishedRecipe(
             built,
@@ -4042,6 +4042,9 @@ export const model = {
         const draftRecord = later || turning ? null : checkedResource("draft", {
           ...draft.data,
           source,
+          // The checkout the revision was made in, as a later request's entry
+          // records it: result reads it until readiness checks another.
+          targetDir: root,
           ...(draft.data.recipe
             ? {
               recipe: {
