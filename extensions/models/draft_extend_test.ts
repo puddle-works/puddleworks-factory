@@ -641,6 +641,13 @@ Deno.test("extend: leave=true leaves the open build in hand, and records what wa
     );
     assertStringIncludes(here.message, "can't be built in this checkout");
     assertStringIncludes(here.message, "a branch from main");
+    // puddleworks-factory#180: when that request's work is on main because
+    // it was published, the way out is to record its publish.
+    assertStringIncludes(here.message, "already on main");
+    assertStringIncludes(
+      here.message,
+      "@puddleworks/puddleworks-factory-result with publishedVersion",
+    );
     assertEquals(await snapshot(dir), before);
     assertEquals(requests(ctx).building, B_ID);
     assertEquals(requests(ctx).left!.length, 1);
@@ -1051,5 +1058,22 @@ Deno.test("extend: refuses another spec at the version the records hold, where t
       (requests(ctx).requests[0] as { published?: string }).published,
       "2026.12.04.1",
     );
+  });
+});
+
+// puddleworks-factory#180: a requests record that doesn't parse is not "no
+// later request": that would file the next request's records as the first's.
+Deno.test("extend: a requests record that can't be read is refused, not taken as none", async () => {
+  await withApp("flat", async (dir, ctx) => {
+    ctx.store.set(`requests-${NAME}`, { building: 7 });
+    const before = await snapshot(dir);
+    const b = await requestB();
+    await assertRejects(
+      () => run(ctx, { outcomeSpec: b }),
+      Error,
+      `requests-${NAME} can't be read`,
+    );
+    assertEquals(await snapshot(dir), before);
+    assertEquals(ctx.store.get(`requests-${NAME}`), { building: 7 });
   });
 });

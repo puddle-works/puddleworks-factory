@@ -497,6 +497,38 @@ Deno.test("package: the skill says its settings don't last between Bash calls", 
   assertEquals(skill.replace(/\s+/g, " ").includes("every Bash call"), true);
 });
 
+// puddleworks-factory#180: a work item keeps the definition it started on, so
+// after a Factory update one that needs a new stage or route must be reset
+// onto the new definition, on the person's word.
+Deno.test("package: Driving Stagecraft says how to move a work item onto a newer definition", async () => {
+  const flat = (await section("Driving Stagecraft")).replace(/\s+/g, " ");
+  for (
+    const want of [
+      "--input confirm=reset --input repin=true",
+      "the user's word",
+      "starts again at `intake`",
+    ]
+  ) assertStringIncludes(flat, want);
+});
+
+// puddleworks-factory#180: for a package already public, a release recorded
+// private still takes released or make-public.
+Deno.test("package: released-public is not said to rule out the other release exits", async () => {
+  const skill = (await Deno.readTextFile(SKILL)).replace(/\s+/g, " ");
+  const definition = (await Deno.readTextFile(
+    new URL("docs/stagecraft/factory-build.yaml", ROOT),
+  )).replace(/\s+/g, " ");
+  assertEquals(skill.includes("then take neither of the other two"), false);
+  assertEquals(definition.includes("they take nothing else"), false);
+  for (const text of [skill, definition]) {
+    assertStringIncludes(text, "make-public");
+    assertEquals(
+      /still takes `?released`? or `?make-public`?/.test(text),
+      true,
+    );
+  }
+});
+
 Deno.test("package: the docs follow the settings, not Puddleworks' own values", async () => {
   const rest = await skillOutsideSettings();
   assertEquals(rest.includes("@puddleworks/NAME"), false, "SKILL.md");

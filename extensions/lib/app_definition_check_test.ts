@@ -131,3 +131,17 @@ Deno.test("app definition check: swamp failing to load the type blocks, saying w
     ],
   );
 });
+
+// puddleworks-factory#180: an app with finished code has no draft to render
+// again, so the way out is to write the file.
+Deno.test("app definition check: a missing file says to write one, not to render the draft again", async () => {
+  const { run, calls } = swamp();
+  const got = await appDefinitionBlockers("/checkout", [
+    { path: "manifest.yaml", text: MANIFEST },
+  ], run);
+  assertEquals(got.length, 1);
+  assertEquals(got[0].startsWith(`There is no ${FILE}`), true, got[0]);
+  assertEquals(got[0].includes("render the draft again"), false, got[0]);
+  assertEquals(got[0].includes("write one"), true, got[0]);
+  assertEquals(calls, []);
+});

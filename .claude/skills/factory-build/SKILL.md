@@ -1378,6 +1378,17 @@ swamp behavior run @swamp/stagecraft/work-item start "$KEY" --input factory=fact
   --input "title=TITLE"
 ```
 
+A work item keeps the definition it started on. If it was started before a
+Factory update added a stage or a route it now needs, that move is refused.
+Tell the user; only on the user's word, reset it onto the definition written
+above, with the three `expected…` inputs. It starts again at `intake` in a new
+era, so record each stage's products again from what `SP` already holds:
+
+```bash
+swamp behavior run @swamp/stagecraft/work-item reset "$KEY" --input confirm=reset --input repin=true \
+  --input expectedStage=S --input expectedCycle=N --input expectedEra=E --input onBehalfOf=USER
+```
+
 The user can watch it on the studio's Board: `swamp behavior create
 @swamp/stagecraft/studio studio --json` once, then `swamp behavior run studio
 serve`, which prints the page's address.
@@ -1434,8 +1445,10 @@ what `record` checks against the approval, and `visibility` is `MV`: how it
 was pushed. For `D` = `private`, take `released`. For `D` = `public`, take
 `make-public`. For a package that was public before this build (`visibility`
 `public`, `D` `public`), take `released-public`, which goes straight to
-`record`: the gates take it only when `package-visibility` says `public`, and
-then take neither of the other two.
+`record`: the gates take it only when `package-visibility` says `public`. A
+release pushed public takes neither of the other two; one recorded as pushed
+private still takes `released` or `make-public` as above, whatever
+`package-visibility` says.
 
 **Record.** Write step 12's build result with `publishedVisibility`
 `publish-request`'s `visibility`, which the `recorded` gate checks; after a

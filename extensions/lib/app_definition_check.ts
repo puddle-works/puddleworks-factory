@@ -38,7 +38,7 @@ export async function appDefinitionBlockers(
   const text = files.find((f) => f.path === file)?.text;
   if (text === undefined) {
     return [
-      `There is no ${file}, which a desk reads to set the app up: render the draft again, or write one as docs/contracts/app-definition.md in the Factory says.`,
+      `There is no ${file}, which a desk reads to set the app up: write one as docs/contracts/app-definition.md in the Factory says.`,
     ];
   }
   const blockers: string[] = [];

@@ -2038,10 +2038,16 @@ async function requestsOf(
   context: MethodContext,
   name: string,
 ): Promise<RequestsRecord | null> {
-  const parsed = RequestsSchema.safeParse(
-    await context.readResource?.(`${RESOURCE_PREFIX.requests}${name}`),
+  const instance = `${RESOURCE_PREFIX.requests}${name}`;
+  const held = await context.readResource?.(instance);
+  if (held === null || held === undefined) return null;
+  const parsed = RequestsSchema.safeParse(held);
+  if (parsed.success) return parsed.data;
+  // Taking it as none would file this request's records as the first's.
+  throw new Error(
+    `${instance} can't be read: ${parsed.error.issues[0]?.message}. ` +
+      "Nothing was written or recorded. Look at that record before going on.",
   );
-  return parsed.success ? parsed.data : null;
 }
 
 /**
@@ -2288,7 +2294,10 @@ function refuseHeld(
       } can't be built in this checkout: round, readiness and result would ` +
       "refuse what they find here. Nothing was written or recorded. Use a " +
       "branch from main, in a checkout without that request's work, and " +
-      "run this again there.",
+      "run this again there. If that request's work is already on main " +
+      "because it was published, record its publish instead: run " +
+      "@puddleworks/puddleworks-factory-result with publishedVersion for " +
+      `request ${other.id}, then run this again.`,
   );
 }
 
