@@ -82,9 +82,12 @@ optional, and so are `risk`, `complexity`, `security`, `approvers`,
 `environment` and `operationalExpectations`, which Factory keeps but doesn't act
 on yet. Factory does not read the requested phrase. It uses the recipe to draft
 the app's own recipe and to check each example phrase reaches the app, but not
-its `candidateExtensions`. An `app` spec may have no recipe, and then the app
-gets none. All the other fields are required. A spec with another `format`,
-including an app spec, is refused by name.
+its `candidateExtensions`. `kind` is `recipe` or `app`, and none means `recipe`.
+An `app` spec gets no recipe, even when it has one: `prefill` leaves it out and
+warns that it did, and the skill's last step says the outcome owner records an
+acceptance test, which releases an app in Capture, not a router test. All the
+other fields are required. A spec with another `format`, including an app spec,
+is refused by name.
 
 `agreement.specHash` is the SHA-256 of the specification as agreed: its JSON
 with keys sorted at every depth, without `version` and `changeSummary`, which

@@ -84,22 +84,22 @@ steps do, and you don't need Stagecraft to build.
 
 ## What is in the package
 
-| Kind     | Name                                           | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| -------- | ---------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Model    | `@puddleworks/puddleworks-factory/draft`       | `render` reads a spec and writes the extension, its tests, a workflow, the manifest, the app docs and a CI workflow; `planReview` records a review of the build plan; `visibility` recommends publishing it publicly or privately; `round` starts and counts each review round, two at most; `readiness` checks the review before publishing, against a fresh quality score and test run of the checkout, and the app definition against the type; `publication` makes a published package public, or checks it is not |
-| Model    | `@puddleworks/puddleworks-factory/web`         | `serve` shows every app by stage, and each app's records, on a read-only page on 127.0.0.1                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| Workflow | `@puddleworks/puddleworks-factory-assess`      | Runs `assess`: before anything is built, records whether an existing extension method or recipe already does what an outcome spec asks, and so whether to write a recipe or workflow for it, build nothing, extend one of our own extensions, or build an app                                                                                                                                                                                                                                                          |
-| Workflow | `@puddleworks/puddleworks-factory-prefill`     | Runs `prefill`: turns an `outcome-spec/v1` into a starter `app-spec/v1`                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| Workflow | `@puddleworks/puddleworks-factory-build`       | Runs `render` on the `puddleworks-factory` instance                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| Workflow | `@puddleworks/puddleworks-factory-revise`      | Runs `revise`: takes an app already built to a newly agreed version of a request's spec, writing the new spec and a change plan into that request's folder, never the code                                                                                                                                                                                                                                                                                                                                             |
-| Workflow | `@puddleworks/puddleworks-factory-extend`      | Runs `extend`: changes an app already built for another request, writing that request's spec and a change plan into a folder of its own and recording it as the request being built, never the code                                                                                                                                                                                                                                                                                                                    |
-| Workflow | `@puddleworks/puddleworks-factory-visibility`  | Runs `visibility`: checks the built app's repo and recommends public or private                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| Workflow | `@puddleworks/puddleworks-factory-publication` | Runs `publication`: after the first, private push, makes the package public on the outcome owner's decision and a named person's yes, then checks the registry from outside; for private, checks it is not public                                                                                                                                                                                                                                                                                                      |
-| Workflow | `@puddleworks/puddleworks-factory-plan-review` | Runs `planReview`: records a review of the build plan against the spec, with the plan's hash, so it stays with that version of the plan                                                                                                                                                                                                                                                                                                                                                                                |
-| Workflow | `@puddleworks/puddleworks-factory-readiness`   | Runs `readiness`: scores and tests the checkout itself, checks the review report is for its current content hash and that each acceptance criterion's tests passed, and writes a one-screen summary                                                                                                                                                                                                                                                                                                                    |
-| Workflow | `@puddleworks/puddleworks-factory-round`       | Runs `round`: starts a review round once the publish dry run is clean but for the review, counts it against the limit of two, and carries the last review over a change that only bumps the version                                                                                                                                                                                                                                                                                                                    |
-| Workflow | `@puddleworks/puddleworks-factory-result`      | Runs `result`: writes a `build-result/v2` for the last draft of a spec, with what was published                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| Skill    | `factory-build`                                | Takes a spec to a published extension: check for reuse, agree the spec, make the app repo, generate, build test-first, check, decide visibility, publish                                                                                                                                                                                                                                                                                                                                                               |
+| Kind     | Name                                           | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| -------- | ---------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Model    | `@puddleworks/puddleworks-factory/draft`       | `render` reads a spec and writes the extension, its tests, a workflow, the manifest, the app docs and a CI workflow; `planReview` records a review of the build plan; `visibility` recommends publishing it publicly or privately; `round` starts and counts each review round, eight at most, which the builder's agent runs without asking; `readiness` checks the review before publishing, against a fresh quality score and test run of the checkout, and the app definition against the type; `publication` makes a published package public, or checks it is not |
+| Model    | `@puddleworks/puddleworks-factory/web`         | `serve` shows every app by stage, and each app's records, on a read-only page on 127.0.0.1                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| Workflow | `@puddleworks/puddleworks-factory-assess`      | Runs `assess`: before anything is built, records whether an existing extension method or recipe already does what an outcome spec asks, and so whether to write a recipe or workflow for it, build nothing, extend one of our own extensions, or build an app                                                                                                                                                                                                                                                                                                           |
+| Workflow | `@puddleworks/puddleworks-factory-prefill`     | Runs `prefill`: turns an `outcome-spec/v1` into a starter `app-spec/v1`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| Workflow | `@puddleworks/puddleworks-factory-build`       | Runs `render` on the `puddleworks-factory` instance                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| Workflow | `@puddleworks/puddleworks-factory-revise`      | Runs `revise`: takes an app already built to a newly agreed version of a request's spec, writing the new spec and a change plan into that request's folder, never the code                                                                                                                                                                                                                                                                                                                                                                                              |
+| Workflow | `@puddleworks/puddleworks-factory-extend`      | Runs `extend`: changes an app already built for another request, writing that request's spec and a change plan into a folder of its own and recording it as the request being built, never the code                                                                                                                                                                                                                                                                                                                                                                     |
+| Workflow | `@puddleworks/puddleworks-factory-visibility`  | Runs `visibility`: checks the built app's repo and recommends public or private                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| Workflow | `@puddleworks/puddleworks-factory-publication` | Runs `publication`: after the first, private push, makes the package public on the outcome owner's decision and a named person's yes, then checks the registry from outside; for private, checks it is not public                                                                                                                                                                                                                                                                                                                                                       |
+| Workflow | `@puddleworks/puddleworks-factory-plan-review` | Runs `planReview`: records a review of the build plan against the spec, with the plan's hash, so it stays with that version of the plan                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| Workflow | `@puddleworks/puddleworks-factory-readiness`   | Runs `readiness`: scores and tests the checkout itself, checks the review report is for its current content hash and that each acceptance criterion's tests passed, and writes a one-screen summary                                                                                                                                                                                                                                                                                                                                                                     |
+| Workflow | `@puddleworks/puddleworks-factory-round`       | Runs `round`: starts a review round once the publish dry run is clean but for the review, counts it against the limit of eight, and carries the last review over a change that only bumps the version                                                                                                                                                                                                                                                                                                                                                                   |
+| Workflow | `@puddleworks/puddleworks-factory-result`      | Runs `result`: writes a `build-result/v2` for the last draft of a spec, with what was published                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| Skill    | `factory-build`                                | Takes a spec to a published extension: check for reuse, agree the spec, make the app repo, generate, build test-first, check, decide visibility, publish                                                                                                                                                                                                                                                                                                                                                                                                                |
 
 ## Use
 
@@ -116,8 +116,38 @@ swamp model create @puddleworks/puddleworks-factory/draft puddleworks-factory --
 model type, manifest name and workflow name. It defaults to `@puddleworks`, and
 `swamp extension push` refuses a package named for a collective you are not a
 member of. `assess` counts an extension as one of our own, to write a recipe in
-its repo or to extend it, when its collective is one of `@puddleworks`,
-`@mesgme` and the model's `typeScope`.
+its repo or to extend it, when its collective is the model's `typeScope` or one
+the model's `ourCollectives` lists. `ourCollectives` defaults to none, so
+another team's extensions, Puddleworks' included, are external. To count another
+collective of yours, add
+`--global-arg 'ourCollectives:json=["@YOUR-OTHER-COLLECTIVE"]'` when you create
+the model. An instance made before Factory 2026.12.09.1 is given `@puddleworks`
+and `@mesgme` when it upgrades, so its verdicts don't change; remove them from
+its definition if they aren't yours
+([ADR 0005](https://github.com/puddle-works/puddleworks-factory/blob/main/docs/adr/0005-our-collectives-per-instance.md)).
+
+### Before your first build
+
+A first `/factory-build` needs three more things. The skill checks each before
+it starts and stops, naming what is missing, rather than finding out partway
+through:
+
+- **`factory-build.json`** at the root of the swamp repo you run from, with at
+  least your GitHub organisation and your collective:
+  `{"org": "acme", "collective": "@acme"}`. Every other setting has a default
+  (the table below). Without the file the skill stops and asks you for both,
+  because the defaults are Puddleworks' settings and would set the run up for
+  the wrong organisation.
+- **A desk**: a swamp repo where `@puddleworks/recipes` is installed
+  (`swamp extension pull @puddleworks/recipes` there), usually the one the
+  router runs in. Step 2 uses it to find a recipe that already answers the
+  request, and readiness uses it to check the app's recipe answers each agreed
+  phrase. An app with no recipe doesn't need one.
+- **With `reviewers` set to `herdr` only**: Herdr's `hc` CLI on the `PATH`, the
+  `claude-reviewer` role template (install Nightwire's templates with
+  `sh extras/deploy-templates.sh`), and a git checkout of the agent exchange at
+  `$AGENT_EXCHANGE`, else `~/git/agent-exchange`, where each review's verdict is
+  committed. The default, `subagent`, needs none of these.
 
 ### From an outcome spec
 
@@ -299,8 +329,11 @@ fix, and the version isn't published yet, so publishing can't need another
 round. A warning the app accepts on purpose is named in `ci.yml`'s
 `accepted-warnings:`, as the publish job takes it. `kind` is `review` for a
 round, with `round` its number; round 2 names the round before in `base` and the
-files changed since in `changed`. A third round fails until the user agrees and
-you run it with `--input grant=true`, and each one after needs a yes of its own.
+files changed since in `changed`. The skill runs rounds up to the eighth without
+asking you, fixing what each finds; you are asked only to publish. A ninth round
+fails until you agree and it is run with `--input grant=true`, and each one
+after needs a yes of its own
+([ADR 0006](https://github.com/puddle-works/puddleworks-factory/blob/main/docs/adr/0006-claude-runs-review-rounds.md)).
 The same content again is the same round. After a version is published, the next
 version is a new build: `result` with `publishedVersion` records the version on
 the rounds, and the count starts again after it. A change that only bumps the
@@ -382,6 +415,12 @@ matches, as puddlerouter matches them. If a phrase is matched by no recipe or by
 two, the result leaves the recipes out and logs why.
 [build-result-v2.md](https://github.com/puddle-works/puddleworks-factory/blob/main/docs/contracts/build-result-v2.md)
 says how.
+
+An outcome spec for an app (`specification.kind: app`) gets no recipe, even if
+it has phrases: `prefill` leaves the recipe out and warns that it did, and the
+result logs that it has none. Such a request is released once its outcome owner
+has tried the published version against each acceptance criterion, not on a test
+of phrases through puddlerouter.
 
 The build result names the app's definition (`appDefinition`), and `result`
 writes a copy of it beside `out`. `render` writes that file,
@@ -503,12 +542,12 @@ one the records would not keep as it is given, such as a link with a fragment or
 text that looks like a secret. An app with no later request is revised whatever
 its request's id; when the id is too long to name a folder, that request's files
 stay in `spec/`. Both refuse a first request's folder that is not named this
-way. It has its own two review rounds, readiness checks its acceptance criteria,
-its map and its phrases, and its build result names it as the `source` and
-carries the recipes that answer its phrases. The records of the request the app
-was built for keep the app's own names (`readiness-NAME`) and are not changed.
-Which request is being built is in `requests-NAME`; `revise` for another of the
-app's requests makes that one the request being built again.
+way. It has its own eight review rounds, readiness checks its acceptance
+criteria, its map and its phrases, and its build result names it as the `source`
+and carries the recipes that answer its phrases. The records of the request the
+app was built for keep the app's own names (`readiness-NAME`) and are not
+changed. Which request is being built is in `requests-NAME`; `revise` for
+another of the app's requests makes that one the request being built again.
 
 One request is built at a time, and `round`, `readiness` and `result` file what
 they find under it, so each request needs a branch and checkout of its own.

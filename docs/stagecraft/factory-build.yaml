@@ -13,7 +13,7 @@ definition:
     implement, check, code-review, release, duplicate) are kept as written,
     so a diff against the example shows only what is listed here:
     plan is no longer the initial stage; check's passed exits go to
-    visibility; code-review allows two reviews (maxCycles 2), its prompt
+    visibility; code-review allows eight reviews (maxCycles 8), its prompt
     names the round, the spec and the report, and round 2 reviews only the
     change since round 1; code-review's accept goes to pr; release pushes
     private first (ADR 0004): its prompt says so, its release evidence
@@ -35,8 +35,10 @@ definition:
     package that is already public, so a later version of one is pushed
     public. The visibility stage records what the registry said before the
     person was asked (package-visibility). Only when that says public do
-    the gates take a manifest that says public and a release pushed public,
-    and then they take nothing else; without it everything is as above.
+    the gates take a manifest that says public and a release pushed public.
+    A release recorded as pushed private still takes released or
+    make-public, whatever package-visibility says. Without it everything is
+    as above.
 
     A request that changes an app another request built (the assessment's
     extend-our-extension, with the person's yes) takes intake's extend exit
@@ -45,10 +47,10 @@ definition:
     app's repo. Nothing is generated, and the repo must exist.
 
     Change first: nothing here. The review limit is Factory's: its round
-    workflow counts two reviews per build until a publish, and code-review's
-    maxCycles mirrors it. A third review needs the person's yes, given both
-    as a cycle override for code-review and as grant=true to the round
-    workflow.
+    workflow counts eight reviews per build until a publish, which the
+    driver runs without asking, and code-review's maxCycles mirrors it. A
+    ninth review needs the person's yes, given both as a cycle override for
+    code-review and as grant=true to the round workflow.
 
     People decide at: reusing what the assessment found (reuse-approval),
     changing an app that is already built (extend-approval), the spec
@@ -1069,12 +1071,12 @@ definition:
     - id: round
       tracker: { status: in_progress }
       description: >-
-        Start a review round with Factory's round workflow, which counts two
+        Start a review round with Factory's round workflow, which counts eight
         rounds per build until a publish; code-review's maxCycles mirrors it.
         A real review round goes on to code-review. A review carried over
         (only the version changed) or already committed for this content
         skips it. A refusal (uncommitted files, a publish dry run warning, a
-        version already published, a third round the person did not grant)
+        version already published, a ninth round the person did not grant)
         goes back to implement.
       work:
         mode: interactive
@@ -1083,7 +1085,8 @@ definition:
           uncommitted, run make publish VISIBILITY={{manifestVisibility}} DRY_RUN=1.
           Then run Factory's round workflow and record round from its record's
           latest round, adding the app name, the record's own name as record,
-          and its specDir and request when it has them. A third round needs
+          and its specDir and request when it has them. Run each round up to
+          the eighth without asking the person. A ninth round needs
           the person's yes: on it, grant a cycle override for code-review and
           run the round workflow again with grant=true. If the dry run or the round workflow
           refuses, record round with outcome refused, the commit and its
@@ -1179,11 +1182,11 @@ definition:
                   (evidence["round"].payload.kind == "unrecorded" &&
                   evidence["target"].payload.route == "reuse")) &&
                   evidence["round"].payload.round >= 1 &&
-                  (evidence["round"].payload.round <= 2 ||
+                  (evidence["round"].payload.round <= 8 ||
                   evidence["round"].payload.granted))
                 message: >-
                   the round must be a review round of the change-summary
-                  commit and version, and a third round needs the person's
+                  commit and version, and a ninth round needs the person's
                   grant
         - name: carried
           to: pr
@@ -1224,7 +1227,7 @@ definition:
                 message: the refusal must be for the change-summary commit
 
     - id: code-review
-      maxCycles: 2
+      maxCycles: 8
       tracker:
         status: in_progress
         entries:
@@ -1249,7 +1252,7 @@ definition:
           You are an adversarial reviewer. Review commit {{commit}}:
           {{changeSummary}}
           Check it against the approved plan.
-          This is review round {{roundNumber}} of 2, of the app checkout
+          This is review round {{roundNumber}} of 8, of the app checkout
           {{checkout}}. {{scope}}
           Check it against the spec too ({{spec}}, and every file in spec/ in
           the checkout): inputs and settings as the spec names them, nothing on
@@ -1953,7 +1956,7 @@ definition:
 
 scenarios:
   - scenario: new-build-to-record
-    description: "A new build walks every stage: intake, the example's plan, plan review, implement and check, visibility, round 1 of 2 and code review, the PR, the check before publishing, the release, pushed private, and the build result. Each person's stop blocks until given."
+    description: "A new build walks every stage: intake, the example's plan, plan review, implement and check, visibility, round 1 of 8 and code review, the PR, the check before publishing, the release, pushed private, and the build result. Each person's stop blocks until given."
     steps:
       - {
           "record": { "artifact": "spec" },
@@ -2654,7 +2657,7 @@ scenarios:
       - { "move": "recorded" }
       - { "expect": { "stage": "done" } }
   - scenario: two-review-rounds
-    description: "Code review finds a high finding twice. Round 2 reviews only the change since round 1. A third review needs the person's yes twice over: Factory's grant on the round and a cycle override for code-review."
+    description: "Code review finds a high finding twice. Round 2 reviews only the change since round 1. A third review starts without asking the person: the driver runs up to eight. Past eight, a review needs the person's yes twice over: Factory's grant on the round and a cycle override for code-review."
     steps:
       - {
           "record": { "artifact": "spec" },
@@ -2919,28 +2922,6 @@ scenarios:
             "granted": false,
           },
         }
-      - { "move": "review", "expect": { "refused": "grant" } }
-      - {
-          "record": { "evidence": "round" },
-          "payload": {
-            "outcome": "review",
-            "name": "tide-times",
-            "kind": "review",
-            "round": 3,
-            "version": "2026.11.12.1",
-            "contentHash": "hash3",
-            "commit": "3333333333333333333333333333333333333333",
-            "file": "swamp-extension-review/_puddleworks_tide-times-hash3.json",
-            "base": "2222222222222222222222222222222222222222",
-            "changed": ["extensions/models/tide_times.ts"],
-            "granted": true,
-          },
-        }
-      - {
-          "move": "review",
-          "expect": { "refused": "cycle override for 'code-review'" },
-        }
-      - { "override": { "stage": "code-review", "note": "one more review" } }
       - { "move": "review" }
       - { "expect": { "stage": "code-review" } }
   - scenario: carried-review-skips-code-review

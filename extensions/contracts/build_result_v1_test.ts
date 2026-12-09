@@ -69,6 +69,25 @@ Deno.test("build-result: the extension is a scoped package name", () => {
   assertStringIncludes(problems[0], "extension");
 });
 
+Deno.test("build-result: the extension and entry point may be nested names", () => {
+  const nested = {
+    ...EXAMPLE,
+    extension: "@swamp/aws/ec2",
+    entryPointRef: "@acme/aws/ec2-amis",
+  };
+  assertEquals(problemsOf(nested), []);
+  for (const name of ["@swamp", "@swamp/", "@swamp/aws/", "@swamp//ec2"]) {
+    const problems = problemsOf({
+      ...EXAMPLE,
+      extension: name,
+      entryPointRef: name,
+    });
+    assertEquals(problems.length, 2, name);
+    assertStringIncludes(problems.join(" "), "extension");
+    assertStringIncludes(problems.join(" "), "entryPointRef");
+  }
+});
+
 Deno.test("build-result: the path stays inside the repository", () => {
   for (const path of ["/etc", "../elsewhere", "puddles/../../x"]) {
     const problems = problemsOf({ ...EXAMPLE, path });

@@ -18,10 +18,10 @@ const OUTCOME = await Deno.readTextFile(
   new URL("../../docs/contracts/outcome-spec.v1.example.json", import.meta.url),
 );
 
-function makeContext(typeScope = "@puddleworks") {
+function makeContext(typeScope = "@puddleworks", ourCollectives?: string[]) {
   const writes: Array<{ specName: string; name: string; data: unknown }> = [];
   return {
-    globalArgs: { typeScope },
+    globalArgs: { typeScope, ourCollectives },
     logger: { debug: () => {}, info: () => {}, warning: () => {} },
     writeResource(specName: string, name: string, data: unknown) {
       writes.push({ specName, name, data });
@@ -92,6 +92,48 @@ Deno.test("assess: records the verdict under the request's title as a slug", asy
     assertEquals(data.candidates[0].failed, ["wholeJob", "output"]);
     assertEquals(data.candidates[0].owner, "external");
     assertEquals(data.candidates[0].note, "No file path in the answer");
+  });
+});
+
+// puddleworks-factory#184: registry names can be nested.
+Deno.test("assess: records a candidate from a nested package, with the checks it failed", async () => {
+  const candidates = [{
+    extension: "@swamp/aws/ec2",
+    type: "@swamp/aws/ec2/instance",
+    method: "get",
+    checks: {
+      wholeJob: false,
+      readOnly: true,
+      inputs: false,
+      settings: true,
+      output: false,
+    },
+    note: "no AMI model",
+  }];
+  await withCandidates(JSON.stringify(candidates), async (file, matches) => {
+    const ctx = makeContext();
+    await run(ctx, { candidates: file, matches });
+    const data = ctx.writes[0].data as {
+      verdict: string;
+      candidates: Array<{ extension: string; owner: string; failed: string[] }>;
+    };
+    assertEquals(data.verdict, "build-functionality");
+    assertEquals(data.candidates[0].extension, "@swamp/aws/ec2");
+    assertEquals(data.candidates[0].owner, "external");
+    assertEquals(data.candidates[0].failed, ["wholeJob", "inputs", "output"]);
+  });
+  // One of ours can be nested too, and extended.
+  await withCandidates("[]", async (file, matches) => {
+    const ctx = makeContext();
+    await run(ctx, {
+      candidates: file,
+      matches,
+      extend: "@puddleworks/aws/ec2",
+    });
+    assertEquals(
+      (ctx.writes[0].data as Record<string, unknown>).verdict,
+      "extend-our-extension",
+    );
   });
 });
 
@@ -197,26 +239,39 @@ Deno.test("assess: the model's own collective is ours, for extend and for a cand
       type: null,
       method: null,
     });
-    // The collectives the package ships with still are.
-    const ours = makeContext("@acme");
-    await run(ours, {
+    // Puddleworks' collectives are not: they are another team's (#186).
+    const theirs = makeContext("@acme");
+    const refused = await assertRejects(
+      () =>
+        run(theirs, {
+          candidates: file,
+          matches,
+          extend: "@puddleworks/stock-count",
+        }),
+      Error,
+      "not in one of our collectives",
+    );
+    assertStringIncludes(refused.message, "(@acme)");
+    assertEquals(theirs.writes, []);
+    // ourCollectives adds more, and the message names each one counted.
+    const more = makeContext("@acme", ["@puddleworks", "@mesgme"]);
+    await run(more, {
       candidates: file,
       matches,
       extend: "@puddleworks/stock-count",
     });
     assertEquals(
-      (ours.writes[0].data as Record<string, unknown>).verdict,
+      (more.writes[0].data as Record<string, unknown>).verdict,
       "extend-our-extension",
     );
-    // Another one is refused, by a message that names each one counted.
-    const other = makeContext("@acme");
-    const refused = await assertRejects(
+    const other = makeContext("@acme", ["@puddleworks", "@mesgme"]);
+    const named = await assertRejects(
       () =>
         run(other, { candidates: file, matches, extend: "@webframp/github" }),
       Error,
       "not in one of our collectives",
     );
-    assertStringIncludes(refused.message, "(@puddleworks, @mesgme, @acme)");
+    assertStringIncludes(named.message, "(@puddleworks, @mesgme, @acme)");
     assertEquals(other.writes, []);
   });
   // A candidate that fits, in the model's collective, is our own extension.
@@ -247,4 +302,63 @@ Deno.test("assess: the model's own collective is ours, for extend and for a cand
       "recipe-in-pack",
     );
   });
+});
+
+// puddleworks-factory#186: an @acme instance judges a fitting @puddleworks
+// extension external, so the verdict is a recipe in that pack, not a pull
+// request to a Puddleworks repo.
+Deno.test("assess: on an @acme instance, a fitting @puddleworks extension is external", async () => {
+  const fits = JSON.stringify([{
+    extension: "@puddleworks/stock",
+    type: "@puddleworks/stock",
+    method: "low",
+    checks: {
+      wholeJob: true,
+      readOnly: true,
+      inputs: true,
+      settings: true,
+      output: true,
+    },
+  }]);
+  await withCandidates(fits, async (file, matches) => {
+    const ctx = makeContext("@acme");
+    await run(ctx, { candidates: file, matches });
+    const data = ctx.writes[0].data as {
+      verdict: string;
+      candidates: Array<{ owner: string }>;
+    };
+    assertEquals(data.verdict, "recipe-in-pack");
+    assertEquals(data.candidates[0].owner, "external");
+  });
+});
+
+Deno.test("assess: ourCollectives defaults to none besides typeScope", () => {
+  const args = model.globalArguments.parse({ typeScope: "@acme" });
+  assertEquals(args.ourCollectives, []);
+  assertEquals(
+    model.globalArguments.safeParse({ ourCollectives: ["acme"] }).success,
+    false,
+  );
+});
+
+// Instances made before ourCollectives keep today's list, so nothing changes
+// for them.
+Deno.test("assess: the upgrade gives an existing instance @puddleworks and @mesgme", () => {
+  const n = (v: string) => v.split(".").map(Number);
+  const after = (a: string, b: string) => {
+    const [x, y] = [n(a), n(b)];
+    const i = x.findIndex((p, j) => p !== y[j]);
+    return i >= 0 && x[i] > y[i];
+  };
+  const upgrade = (old: Record<string, unknown>) =>
+    model.upgrades.filter((u) => after(u.toVersion, "2026.12.04.2"))
+      .reduce((args, u) => u.upgradeAttributes(args), old);
+  assertEquals(upgrade({ typeScope: "@acme" }), {
+    typeScope: "@acme",
+    ourCollectives: ["@puddleworks", "@mesgme"],
+  });
+  assertEquals(
+    upgrade({ typeScope: "@acme", ourCollectives: ["@acme-labs"] }),
+    { typeScope: "@acme", ourCollectives: ["@acme-labs"] },
+  );
 });

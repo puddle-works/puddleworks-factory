@@ -7,7 +7,10 @@
  * @module
  */
 import { assertEquals, assertThrows } from "jsr:@std/assert@1.0.19";
-import { assess, type Candidate, ownerOf } from "./assess.ts";
+import { assess, type Candidate, CandidateSchema, ownerOf } from "./assess.ts";
+
+/** Puddleworks' own instance's collectives. */
+const OURS = ["@puddleworks", "@mesgme"];
 
 const ALL = {
   wholeJob: true,
@@ -29,10 +32,52 @@ const candidate = (
 });
 
 Deno.test("assess: ours by collective, not by a name that starts the same", () => {
-  assertEquals(ownerOf("@puddleworks/recipes"), "ours");
-  assertEquals(ownerOf("@mesgme/puddleworks-capture"), "ours");
-  assertEquals(ownerOf("@puddleworksx/recipes"), "external");
-  assertEquals(ownerOf("@webframp/github"), "external");
+  assertEquals(ownerOf("@puddleworks/recipes", OURS), "ours");
+  assertEquals(ownerOf("@mesgme/puddleworks-capture", OURS), "ours");
+  assertEquals(ownerOf("@puddleworksx/recipes", OURS), "external");
+  assertEquals(ownerOf("@webframp/github", OURS), "external");
+});
+
+// puddleworks-factory#186: which collectives are ours is the instance's
+// setting, not Puddleworks' for every team.
+Deno.test("assess: only the collectives it is given are ours", () => {
+  const fits = [candidate("@puddleworks/notes")];
+  const acme = assess(fits, "packaged_script", [], ["@acme"]);
+  assertEquals(acme.verdict, "recipe-in-pack");
+  assertEquals(acme.candidates[0].owner, "external");
+  const none = assess(fits, "packaged_script");
+  assertEquals(none.candidates[0].owner, "external");
+  assertEquals(ownerOf("@puddleworks/notes", ["@acme"]), "external");
+});
+
+Deno.test("assess: a candidate's extension may have two or more parts, never an empty or .. one", () => {
+  const named = (extension: string) =>
+    CandidateSchema.safeParse(candidate(extension)).success;
+  for (const ok of ["@webframp/github", "@swamp/aws/ec2", "@a.b/c-d/e_f/g"]) {
+    assertEquals(named(ok), true, ok);
+  }
+  for (
+    const refused of [
+      "swamp/aws/ec2",
+      "@swamp",
+      "@swamp/",
+      "@swamp/aws/",
+      "@swamp//ec2",
+      "@swamp/..",
+      "@swamp/../ec2",
+      "@swamp/aws/.",
+      "@../aws",
+    ]
+  ) {
+    assertEquals(named(refused), false, refused);
+  }
+});
+
+Deno.test("assess: a nested name's owner is its scope alone", () => {
+  const ours = ["@puddleworks"];
+  assertEquals(ownerOf("@puddleworks/aws/ec2", ours), "ours");
+  assertEquals(ownerOf("@swamp/aws/ec2", ours), "external");
+  assertEquals(ownerOf("@swamp/puddleworks/ec2", ours), "external");
 });
 
 Deno.test("assess: no candidate, or none that fits every check, means build it", () => {
@@ -51,6 +96,8 @@ Deno.test("assess: our own exact fit wins over an external one listed first", ()
   const a = assess(
     [candidate("@webframp/github"), candidate("@puddleworks/notes")],
     "packaged_script",
+    [],
+    OURS,
   );
   assertEquals(a.verdict, "recipe-in-our-extension");
   assertEquals(a.chosen?.extension, "@puddleworks/notes");
@@ -70,8 +117,12 @@ Deno.test("assess: a recipe needs a read-only method, a schedule doesn't", () =>
   );
   assertEquals(assess(writes, "scheduled_workflow").verdict, "workflow-app");
   assertEquals(
-    assess([candidate("@mesgme/x", { readOnly: false })], "scheduled_workflow")
-      .verdict,
+    assess(
+      [candidate("@mesgme/x", { readOnly: false })],
+      "scheduled_workflow",
+      [],
+      OURS,
+    ).verdict,
     "workflow-in-our-extension",
   );
 });
@@ -104,7 +155,7 @@ Deno.test("assess: not done when a phrasing is unmatched or two recipes split th
     ]
   ) {
     assertEquals(
-      assess(fit, "packaged_script", matches).verdict,
+      assess(fit, "packaged_script", matches, OURS).verdict,
       "recipe-in-our-extension",
     );
   }
@@ -122,7 +173,7 @@ Deno.test("assess: with no fit and one of our extensions named, extend it", () =
     [candidate("@puddleworks/exchange", { wholeJob: false })],
     "packaged_script",
     [{ phrase: "start a lead for 12", recipe: null, extension: null }],
-    undefined,
+    OURS,
     "@puddleworks/exchange",
   );
   assertEquals(a.verdict, "extend-our-extension");
@@ -135,7 +186,7 @@ Deno.test("assess: with no fit and one of our extensions named, extend it", () =
   assertEquals(a.reason.includes("@puddleworks/exchange"), true);
   // No candidate of it was looked at, so no type is known either.
   assertEquals(
-    assess([], "scheduled_workflow", [], undefined, "@mesgme/notes").chosen,
+    assess([], "scheduled_workflow", [], OURS, "@mesgme/notes").chosen,
     { extension: "@mesgme/notes", type: null, method: null },
   );
 });
@@ -154,7 +205,7 @@ Deno.test("assess: an exact fit, or a recipe that already answers, wins over ext
     [candidate("@webframp/github")],
     "packaged_script",
     [],
-    undefined,
+    OURS,
     "@puddleworks/exchange",
   );
   assertEquals(fit.verdict, "recipe-in-pack");
@@ -162,7 +213,7 @@ Deno.test("assess: an exact fit, or a recipe that already answers, wins over ext
     [],
     "packaged_script",
     [{ phrase: "open prs", recipe: "github-open-prs", extension: null }],
-    undefined,
+    OURS,
     "@puddleworks/exchange",
   );
   assertEquals(done.verdict, "done");
@@ -170,7 +221,7 @@ Deno.test("assess: an exact fit, or a recipe that already answers, wins over ext
 
 Deno.test("assess: only one of our own extensions can be extended", () => {
   assertThrows(
-    () => assess([], "packaged_script", [], undefined, "@webframp/github"),
+    () => assess([], "packaged_script", [], OURS, "@webframp/github"),
     Error,
     "not in one of our collectives",
   );

@@ -37,7 +37,7 @@ Do the steps in this order. The stages are those of
 | 7    | Generate and implement  | Build the behaviour test-first                                                |                                        |
 | 8    | Validate                | Format, tests, contracts, guardrails and quality all pass                     |                                        |
 | 9    | Decide visibility       | Recommend public or private                                                   | Always: public or private              |
-| 10   | Independent review      | A fresh agent reviews it, two rounds at most; readiness checks nothing is left | A third round                         |
+| 10   | Independent review      | A fresh agent reviews it, 8 rounds at most, run without asking; readiness checks nothing is left | A ninth round                         |
 | 11   | PR and publication      | Open the PR to the app repo                                                   |                                        |
 | 12   | PR and publication      | Publish private, carry out the decision, and write the build result with who can see it | Confirm the summary; the version changed |
 | 13   | Record                  | Record the build result in the tool the spec came from, and report            |                                        |
@@ -51,7 +51,8 @@ another request built).
 **Finished** means the extension is published at the version the readiness
 summary names, the PR is open for the user to merge, and the build result from
 step 12 is recorded against the request. In Capture the request then waits at
-Building for its outcome owner's router test; step 13 says so.
+Building for its outcome owner: a router test for a recipe spec, an acceptance
+test for an app spec (`specification.kind: app`); step 13 says which.
 
 Creating a repo, making it public and pushing to the registry are outward
 steps: ask before each one. Never merge the PR; the user does.
@@ -80,7 +81,10 @@ you commit it, and end it with `hc kill` and `hc rm` once its part is done.
 
 Read these before step 1, from `factory-build.json` at the root of the swamp
 repo you run from (a key it leaves out keeps its default). An argument to
-`/factory-build` (`org=acme`) overrides both for that run.
+`/factory-build` (`org=acme`) overrides both for that run. With no
+`factory-build.json`, the block below stops unless the arguments give `org` and
+`collective`: the defaults are Puddleworks' settings, and a first build for
+another team must not take them.
 
 | Key          | Default                         | What it sets                                                  |
 | ------------ | ------------------------------- | ------------------------------------------------------------- |
@@ -109,18 +113,26 @@ S=$(jq -es --argjson a "$O" 'select(length == 2) |
   <(echo "$D") <(printf %s "$F")) || {
   W="the arguments (O=)"; [ -f factory-build.json ] && W="factory-build.json or the arguments (O=)"
   echo "$W must be one JSON object, with org a GitHub owner, template owner/repo, collective @name, engine steps or stagecraft, reviewers subagent or herdr, and secrets a list of secret names: fix whichever is wrong" >&2; exit 1; }
-[ -f factory-build.json ] || echo "no factory-build.json here: using the defaults" >&2
+[ -f factory-build.json ] || jq -e 'has("org") and has("collective")' <<<"$O" >/dev/null || {
+  echo "no factory-build.json here: ask the user which GitHub organisation owns their app repos and which collective they publish under, and write both to factory-build.json (org= and collective= in the arguments do for one run)" >&2; exit 1; }
 ORG=$(jq -r .org <<<"$S"); TEMPLATE=$(jq -r .template <<<"$S")
 SECRETS=$(jq -r '.secrets | join(" ")' <<<"$S"); COLLECTIVE=$(jq -r .collective <<<"$S")
 ENGINE=$(jq -r .engine <<<"$S"); REVIEWERS=$(jq -r .reviewers <<<"$S")
 ```
 
 Shell variables don't last between Bash calls, so run this block again, from
-the swamp repo root (not an app worktree, where it falls back to the defaults),
+the swamp repo root (not an app worktree, where it finds no factory-build.json),
 at the start of every Bash call that uses `$ORG`, `$TEMPLATE`, `$SECRETS`,
 `$COLLECTIVE`, `$ENGINE` or `$REVIEWERS`, with the user's `/factory-build` arguments in the first
 line every time. If it stops, show the user its message and wait for the file or
 the arguments to be fixed. Don't carry on with the defaults.
+
+When it stops because there is no `factory-build.json`, ask the user with
+`AskUserQuestion` for the GitHub organisation (or user) that will own each app
+repo and the collective the apps are published under, offering no answer as
+the default. Write what they say to `factory-build.json` at the swamp repo
+root, `{"org": "ORG", "collective": "@COLLECTIVE"}`, adding `template` if
+their template repo is not the default, and run the block again.
 
 The template must give each app a `Makefile` with `test`, `contracts-check`,
 `guardrails-check` and `publish` targets, and a `contracts.ts`.
@@ -236,6 +248,31 @@ swamp model get puddleworks-factory --json 2>&1 | jq -r '.type // .error'
 swamp model create @puddleworks/puddleworks-factory/draft puddleworks-factory --global-arg "typeScope=\\$COLLECTIVE" --json | jq -r .type
 ```
 
+Then check what a first build needs, so nothing is found missing partway
+through. Run the Settings block first, put the desk's absolute path in place of
+`DESK` (see Input), and leave out the desk's two lines for an app spec with no
+`specification.recipe`, which never uses the desk:
+
+```bash
+M=""
+swamp extension list --repo-dir DESK --json 2>/dev/null | jq -e 'any(.extensions[]; .name == "@puddleworks/recipes")' >/dev/null ||
+  M="$M; a desk: DESK must be a swamp repo with @puddleworks/recipes installed (swamp extension pull @puddleworks/recipes there)"
+if [ "$REVIEWERS" = herdr ]; then
+  if ! command -v hc >/dev/null; then
+    M="$M; hc, the Herdr CLI (herdr-core), on the PATH"
+  elif ! hc templates 2>/dev/null | grep -Eq '(^|[[:space:]])claude-reviewer([[:space:]]|$)'; then
+    M="$M; the claude-reviewer template: install Nightwire's role templates (sh extras/deploy-templates.sh in a Nightwire checkout)"
+  fi
+  X=${AGENT_EXCHANGE:-$HOME/git/agent-exchange}
+  git -C "$X" rev-parse --git-dir >/dev/null 2>&1 ||
+    M="$M; the agent exchange: a git checkout at $X, or AGENT_EXCHANGE set to yours"
+fi
+[ -z "$M" ] || { echo "This build can't start without:${M#;}" >&2; exit 1; }
+```
+
+If it stops, show the user what it names and wait until they have set it up,
+or, for the Herdr parts, until they set `reviewers` to `subagent`.
+
 A Factory workflow below that prints no status at all didn't run (this has
 happened straight after swamp updated itself). Confirm with
 `swamp workflow history get WORKFLOW --json | jq -r '[.id, .status, .startedAt // ""] | join(" ")'`,
@@ -319,8 +356,8 @@ examples, a phrase with no line in it stops the run. When the request is to
 change one of our own extensions that is already built, add
 `--input extend=$COLLECTIVE/NAME`, with `NAME` that app's name: if nothing
 existing fits exactly, the verdict is then `extend-our-extension` rather than
-`build-functionality`. An extension outside our collectives (`@puddleworks`,
-`@mesgme` and `$COLLECTIVE`) is refused. Show the user the verdict,
+`build-functionality`. An extension outside our collectives (`$COLLECTIVE`
+and any the model's `ourCollectives` lists) is refused. Show the user the verdict,
 its reason, the recipe each phrase matched and each candidate with the checks it
 failed, and ask with `AskUserQuestion` whether to act on it; choosing someone
 else's extension over a new build is their call.
@@ -368,7 +405,8 @@ swamp data query "behavior(\"puddleworks-factory\") && name == \"prefill-$(jq -r
 ```
 
 If `warnings` lists open questions, show them and ask whether to go on; they are
-better answered by whoever agreed the spec first. Then read the whole outcome
+better answered by whoever agreed the spec first. A warning that an app's
+recipe was left out needs nothing: an app spec (`kind: app`) has no recipe. Then read the whole outcome
 spec (problem, desired outcome, scope, constraints, assumptions, acceptance
 criteria) and **propose** a value for each `toDecide` field, in one message:
 
@@ -874,10 +912,13 @@ You built it, so you do not review it. A fresh agent that has seen none of the
 build reads only the spec and the repo, writes the review report, and maps each
 acceptance criterion to the tests that check it. It changes no code.
 
-**At most two rounds, publish included.** Every round starts through the
-`round` workflow, which counts it for the build and refuses a third. The limit
+**Up to 8 rounds, publish included.** You run them without asking the user:
+start a round, fix what it finds, and start the next, until the review is clean
+and readiness passes. You decide when the work is ready; the user is asked only
+to publish, in step 12, and never to merge. Every round starts through the
+`round` workflow, which counts it for the build and refuses a ninth. The limit
 covers the whole build: steps 11 and 12, a late change of visibility and a new
-version all count against the same two. Only a publish ends the build. A
+version all count against the same eight. Only a publish ends the build. A
 round reviews what ships as it is at one commit, named by its content hash, so
 settle everything first. Commit, then run the full publish dry run:
 
@@ -907,10 +948,10 @@ jq -r '.kind + " " + (.round | tostring) + " " + .file' SP/review.json
 - `Commit these`: commit them, and ask again.
 - `Fix what the publish dry run says`: fix each warning it lists, commit, and
   ask again. The same dry run would stop the publish.
-- `Round 3 would pass the limit`: what ships changed after round 2. Undo the
+- `Round 9 would pass the limit`: what ships changed after round 8. Undo the
   change, or ask the user with `AskUserQuestion` whether to have one more round,
   saying why (the blockers, or the change). Only on yes, run the round again
-  with `--input grant=true`. Each round past two needs its own yes.
+  with `--input grant=true`. Each round past eight needs its own yes.
 
 `succeeded` prints the kind:
 
@@ -930,11 +971,9 @@ committed (`git -C W status --porcelain swamp-extension-review/`), then start th
 reviewer with the `Agent` tool, `subagent_type: "general-purpose"`. Never
 `fork`: a fork carries this conversation, which is exactly what the reviewer
 must not see. Fill in `W`, `SPEC`, `RQ` and `SP`, and send this as the prompt
-(`RQ` is the round record's `specDir`). The
-words "adversarial reviewer" in its first line make the repo's hook ask the
-user before the round starts. That hook, builder-workbench's, only sees the
-`Agent` tool: with `REVIEWERS` at `herdr` it doesn't ask, and the round limit
-above is what holds.
+(`RQ` is the round record's `specDir`). Whichever
+tool starts the reviewer, `Agent` or, with `REVIEWERS` at `herdr`, `hc`, the
+round limit above is what holds.
 
 ```text
 You are the adversarial reviewer of a swamp extension before it is published.
@@ -1058,7 +1097,7 @@ again:
   this content`: what ships changed after the review (readiness compares the
   checkout's content hash with the report's). Commit, and ask for a round as
   above; never rename the report.
-- `after round 2, which froze it`: what ships changed after the last round the
+- `after round 8, which froze it`: what ships changed after the last round the
   build may have. Undo the change (the blocker names the `git diff`), or ask the
   user for another round, as above.
 - `test failed`, `<id>'s test "..." failed`, `did not run`, or `tests could
@@ -1089,10 +1128,11 @@ again:
 fix each finding the way step 7 does (test first), run step 8's checks and the
 dry run above, commit with the message `Fix review findings for NAME`, and, if
 any file changed, run step 9's visibility workflow again (ask again only if its
-answer changed). Then ask for round 2 and start a **new** agent; never send the
-fix back to the old one. After round 2, change nothing that ships: tests,
+answer changed). Then ask for the next round and start a **new** agent; never
+send the fix back to the old one. Round 2 and later review only what changed
+since the round before. After round 8, change nothing that ships: tests,
 `spec/`, `ci.yml`, `puddle.mk` and `contracts.ts` may change, since they don't
-move the hash. If it is still not ready after two rounds, stop and show the
+move the hash. If it is still not ready after eight rounds, stop and show the
 user the blockers; another round needs their yes.
 
 ## Step 11: Open the PR
@@ -1107,7 +1147,7 @@ Expect `dry run only; nothing was pushed`, after the tests, `deno check`,
 had it clean but for the review, so nothing else should show. A
 `declares visibility` error means step 9's change was not committed; an
 `adversarial-review` warning means what ships changed after the review: undo
-it, or ask for a round as step 10 says, which counts against the same two.
+it, or ask for a round as step 10 says, which counts against the same eight.
 Commit the report and the criteria map, push, and open the PR to the app
 repo:
 
@@ -1256,8 +1296,8 @@ report must match the new hash). A push that stops on a conflict, or on
 `Registry did not confirm private publication`, was a private push of a
 package that is public: check with step 9's command, and if so, set
 `visibility: public` as step 9 says, tell the user what that means, and repeat
-from step 10. That round counts against the build's two, so
-step 10 refuses a third without the user's yes. A version that is already
+from step 10. That round counts against the build's eight, so
+step 10 refuses a ninth without the user's yes. A version that is already
 published needs a new `version:` in the manifest; if nothing else that ships
 changed, step 10 carries the review over instead of starting a round. If the publish
 worked but the result did not (`Pass publishedVersion and publishedVisibility
@@ -1289,16 +1329,30 @@ Capture at all: say so to the user, rather than treating it as a failure. If
 Capture refuses the version, the request was revised during the build; tell the
 user, and don't edit the result to fit.
 
-Recording the published result doesn't release the request. Once published,
-the build result carries the recipe from the checkout's tag (`recipe`: its
-`id`, the agreed phrases readiness found it answers, and its `empty`; with
-several recipe workflows, `recipes`, each with the phrases its pattern
-matches), and Capture checks those against the agreed spec, exactly. Then the request's
-outcome owner, not you, installs the published version on their own desk,
-sends each agreed phrase through puddlerouter, and records what happened with
-Capture's `record_router_test` (the Capture steps' `### Record a router test`).
-Until they do, Capture keeps the request at Building. If the result's log said
-it left out the recipe, Capture can't release it either: tell the user why.
+Recording the published result doesn't release the request. What does
+depends on the outcome spec's kind, which an older spec leaves out:
+
+```bash
+jq -r '.specification.kind // "recipe"' OUTCOME
+```
+
+- `recipe`: once published, the build result carries the recipe from the
+  checkout's tag (`recipe`: its `id`, the agreed phrases readiness found it
+  answers, and its `empty`; with several recipe workflows, `recipes`, each with
+  the phrases its pattern matches), and Capture checks those against the agreed
+  spec, exactly. Then the request's outcome owner, not you, installs the
+  published version on their own desk, sends each agreed phrase through
+  puddlerouter, and records what happened with Capture's `record_router_test`
+  (the Capture steps' `### Record a router test`). Until they do, Capture keeps
+  the request at Building. If the result's log said it left out the recipe,
+  Capture can't release it either: tell the user why.
+- `app`: the app has no recipe, so the result's log saying it left out the
+  recipe is expected, and Capture refuses a router test of it. Instead the
+  request's outcome owner, not you, tries the published version against each
+  agreed acceptance criterion and records how each came out, `passed` or
+  `failed`, with Capture's `record_acceptance_test` (Capture's README,
+  `### A spec for an app, not a recipe`). Until every criterion passes, Capture
+  keeps the request at Building.
 
 Tell the user: the package and version, its visibility and why (for private,
 that a copy already pulled keeps working after someone leaves the collective), the PR (which
@@ -1306,9 +1360,10 @@ they merge), the build result file and whether Capture took it, how long the
 run took, and anything skipped (the real run, a check). The build result's
 `examples` come from the last readiness check, and each passed one's `detail`
 says whether the app ran: say if a recipe's answers were not tried for real,
-and if `Recipe: none`, say why. For a request in Capture, say the outcome owner
-must test the phrases through puddlerouter and record it before the request is
-Released.
+and if `Recipe: none`, say why. For a request in Capture, say what the outcome
+owner must record before the request is Released: for a recipe, a test of the
+phrases through puddlerouter; for an app, an acceptance test of the published
+version against each agreed acceptance criterion.
 
 ## Driving Stagecraft
 
@@ -1387,6 +1442,17 @@ swamp behavior run @swamp/stagecraft/work-item start "$KEY" --input factory=fact
   --input "title=TITLE"
 ```
 
+A work item keeps the definition it started on. If it was started before a
+Factory update added a stage or a route it now needs, that move is refused.
+Tell the user; only on the user's word, reset it onto the definition written
+above, with the three `expected…` inputs. It starts again at `intake` in a new
+era, so record each stage's products again from what `SP` already holds:
+
+```bash
+swamp behavior run @swamp/stagecraft/work-item reset "$KEY" --input confirm=reset --input repin=true \
+  --input expectedStage=S --input expectedCycle=N --input expectedEra=E --input onBehalfOf=USER
+```
+
 The user can watch it on the studio's Board: `swamp behavior create
 @swamp/stagecraft/studio studio --json` once, then `swamp behavior run studio
 serve`, which prints the page's address.
@@ -1403,7 +1469,7 @@ serve`, which prints the page's address.
 | `implement`                              | Step 7, and any fix a later stage sends back                                                                                                          | `change-summary` with the full SHA you committed and `manifestVersion`                                                                                                                                                     |                                                                |
 | `check`                                  | Step 8                                                                                                                                                | `checks`, and `quality`: the output of `swamp extension quality manifest.yaml --json` plus `commit`                                                                                                                       |                                                                |
 | `visibility`                             | Step 9. Ask again only if the recommendation changed since the recorded `visibility-choice`                                                           | `package-visibility` (`extension`, and `before`: `PV`), `visibility-recommendation` (with `commit` and `canBePublic`), the user's `visibility-choice`, `manifest-visibility`                                                                                                     | `visibility-choice`                                            |
-| `round`                                  | Step 10 up to the round workflow                                                                                                                      | `round`: the round record's `.latest` round plus `name`, `record` (the record's own name), its `specDir` and `request` when it has them, and `outcome` (`review`, `skip` for `carried` or `committed`, `refused` with the workflow's `message`)                                                              | A third round (below)                                          |
+| `round`                                  | Step 10 up to the round workflow                                                                                                                      | `round`: the round record's `.latest` round plus `name`, `record` (the record's own name), its `specDir` and `request` when it has them, and `outcome` (`review`, `skip` for `carried` or `committed`, `refused` with the workflow's `message`)                                                              | A ninth round (below)                                          |
 | `code-review`                            | Step 10's review. Send the dispatched prompt as printed, not step 10's; the reviewer writes the review report, `RQ/acceptance.json` and the findings file | The reviewer's `code-review` file, and its usage with `record_usage`                                                                                                                                                       | `release-approval`: show the findings and the round            |
 | `pr`                                     | Step 10's readiness, then step 11, then step 12's first readiness check                                                                               | `pull-request` (`commit` is `change-summary`'s, `head` the commit you pushed), `readiness` (for `head`), and, only if it is ready, `publish-request` with readiness's `summary`                                          | `publish-approval`: show `publish-request` and the summary     |
 | `pre-publish`                            | Step 12's readiness on `head`, the PR's head and the spec version check. Publish nothing                                                              | `publish-check`, with `passed` true only if all three hold                                                                                                                                                                 |                                                                |
@@ -1417,8 +1483,9 @@ after you showed them what they decide on. `visibility-choice`, `reuse-choice`
 and `plan-feedback` are their words, recorded by you. A `(manual)` exit, such as
 `rework` from `pr`, also needs their word, with `--input confirm=true`.
 
-**A third review round.** When the round workflow says `Round 3 would pass the
-limit`, ask the user as step 10 does. On yes, give it twice: `grant_override`
+**A ninth review round.** Run rounds up to the eighth without asking, as step
+10 does. When the round workflow says `Round 9 would pass the limit`, ask the
+user as step 10 does. On yes, give it twice: `grant_override`
 with `--input kind=cycle --input stage=code-review` and their words as `note`,
 then the round workflow again with `grant=true`. Factory's count is the one that
 holds; if the two disagree (after a `reset`, say), follow Factory's.
@@ -1443,8 +1510,10 @@ what `record` checks against the approval, and `visibility` is `MV`: how it
 was pushed. For `D` = `private`, take `released`. For `D` = `public`, take
 `make-public`. For a package that was public before this build (`visibility`
 `public`, `D` `public`), take `released-public`, which goes straight to
-`record`: the gates take it only when `package-visibility` says `public`, and
-then take neither of the other two.
+`record`: the gates take it only when `package-visibility` says `public`. A
+release pushed public takes neither of the other two; one recorded as pushed
+private still takes `released` or `make-public` as above, whatever
+`package-visibility` says.
 
 **Record.** Write step 12's build result with `publishedVisibility`
 `publish-request`'s `visibility`, which the `recorded` gate checks; after a
@@ -1530,8 +1599,9 @@ missing, and add a row to the README's recipe table. Run its `make test`,
 `make contracts-check` and `make guardrails-check`, run the workflow by hand
 against a model definition of the extension, and for a recipe run
 `@puddleworks/recipes` `match` and `execute` in `DESK` with each phrase in the
-spec. An extension outside `@swamp/*`, `@mesgme/*`, `@webframp/*` and
-`@puddleworks/*` also needs an `allow:` entry in the user's
+spec. An extension outside puddlerouter's default allowlist (`@swamp/*`,
+`@mesgme/*`, `@webframp/*` and `@puddleworks/*`, whoever's collectives count as
+ours) also needs an `allow:` entry in the user's
 `puddlerouter.yaml`: say so, and don't edit it. Then do steps 10 to 13 against
 that repo, asking before creating a repo, opening the PR and publishing. Write
 the build-result/v2 by hand: `extension` is the package the workflow went into,
@@ -1683,7 +1753,7 @@ swamp data query 'behavior("puddleworks-factory") && name == "requests-NAME"' \
   --select content --json | jq -r '.results[0].building'
 ```
 
-It prints `ID`. So the request gets its own two review rounds in step 10, the
+It prints `ID`. So the request gets its own eight review rounds in step 10, the
 reviewer maps its acceptance criteria in `W/RQ/acceptance.json`, readiness
 checks its criteria and its phrases, and the build result names it as `source`
 and carries the recipes that answer its phrases, which is what Capture checks.

@@ -255,3 +255,30 @@ Deno.test("prefill: a recipe with no phrases, or none at all, stays out", () => 
     assertEquals(toDecide.some((t) => t.includes("recipe")), false);
   }
 });
+
+// puddleworks-factory#185: Capture releases an app on its outcome owner's
+// acceptance test, never on a recipe, so an app spec gets none.
+Deno.test("prefill: an app spec gets no recipe, even with phrases, and the warnings say why", () => {
+  const app: OutcomeSpec = {
+    ...WITH_PIECES,
+    specification: { ...WITH_PIECES.specification, kind: "app" },
+  };
+  const { spec, toDecide, warnings } = prefillAppSpec(app);
+  assertEquals("recipe" in spec.specification, false);
+  assertEquals(toDecide.some((t) => t.includes("recipe")), false);
+  const why = warnings.find((w) => w.includes("kind: app"));
+  assertStringIncludes(why ?? "", "recipe was left out");
+  assertStringIncludes(why ?? "", "acceptance test");
+});
+
+Deno.test("prefill: a recipe spec, or one with no kind, keeps its recipe and warns of nothing", () => {
+  for (const kind of ["recipe", undefined] as const) {
+    const outcome: OutcomeSpec = {
+      ...WITH_PIECES,
+      specification: { ...WITH_PIECES.specification, kind },
+    };
+    const { spec, warnings } = prefillAppSpec(outcome);
+    assertEquals(spec.specification.recipe, WITH_PIECES.specification.recipe);
+    assertEquals(warnings, [], String(kind));
+  }
+});
