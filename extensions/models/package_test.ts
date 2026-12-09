@@ -2,7 +2,11 @@
  * The published package ships the README but not the rest of the repo, so
  * what the README points at must be shipped too, or be an absolute URL.
  */
-import { assertEquals, assertStringIncludes } from "jsr:@std/assert@1.0.19";
+import {
+  assertEquals,
+  assertObjectMatch,
+  assertStringIncludes,
+} from "jsr:@std/assert@1.0.19";
 import { parse } from "jsr:@std/yaml@1.0.12";
 import { model as draftModel } from "./draft.ts";
 import { model as webModel } from "./web.ts";
@@ -11,7 +15,8 @@ import { loadAppSpec } from "../lib/spec_source.ts";
 const ROOT = new URL("../../", import.meta.url);
 
 // An instance only moves to a new behavior version through an upgrade entry,
-// and swamp warns at publish about a behavior that has none.
+// and swamp warns at publish about a behavior that has none. The entry may add
+// a setting, but keeps every one the instance had.
 Deno.test("package: each behavior is at the manifest's version, with an upgrade to it", async () => {
   const { version } = parse(
     await Deno.readTextFile(new URL("manifest.yaml", ROOT)),
@@ -20,7 +25,7 @@ Deno.test("package: each behavior is at the manifest's version, with an upgrade 
     assertEquals(model.version, version, model.type);
     assertEquals(model.upgrades.at(-1)?.toVersion, version, model.type);
     const old = { draft: "kept" };
-    assertEquals(model.upgrades.at(-1)?.upgradeAttributes(old), old);
+    assertObjectMatch(model.upgrades.at(-1)!.upgradeAttributes(old), old);
   }
 });
 
@@ -1049,8 +1054,14 @@ Deno.test("package: the docs say which collectives are ours, and what publicatio
   )).replace(/\s+/g, " ");
   const readme = (await Deno.readTextFile(new URL("README.md", ROOT)))
     .replace(/\s+/g, " ");
-  assertStringIncludes(skill, "`@puddleworks`, `@mesgme` and `$COLLECTIVE`");
-  assertStringIncludes(readme, "`@puddleworks`, `@mesgme` and the model's");
+  assertStringIncludes(
+    skill,
+    "(`$COLLECTIVE` and any the model's `ourCollectives` lists)",
+  );
+  assertStringIncludes(
+    readme,
+    "the model's `typeScope` or one the model's `ourCollectives` lists",
+  );
   assertStringIncludes(readme, "a version below the one on record");
   assertStringIncludes(readme, "`targetDir`, any folder that exists");
   assertStringIncludes(readme, "30 seconds");

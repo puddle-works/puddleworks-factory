@@ -63,7 +63,7 @@ import {
   assess,
   CandidateSchema,
   MatchSchema,
-  OUR_COLLECTIVES,
+  PUDDLEWORKS_COLLECTIVES,
 } from "../lib/assess.ts";
 import { changePlan, extensionPlan, specChanges } from "../lib/revision.ts";
 import {
@@ -1249,6 +1249,16 @@ const GlobalArgsSchema = z.object({
       "starts the app's model type, manifest name and workflow name; " +
       "swamp extension push refuses one you are not a member of.",
   ),
+  /**
+   * Collectives besides `typeScope` whose extensions are ours, e.g.
+   * `["@puddleworks", "@mesgme"]` for Puddleworks' own instance.
+   */
+  ourCollectives: z.array(z.string().regex(/^@[a-z0-9-]+$/)).default([])
+    .describe(
+      "Other collectives whose extensions assess counts as our own, to write " +
+        'a recipe in their repo or extend them, e.g. ["@your-other-collective"]. ' +
+        "typeScope always is. Defaults to none: typeScope alone.",
+    ),
 });
 
 const PrefillArgsSchema = z.object({
@@ -1354,8 +1364,8 @@ const AssessArgsSchema = z.object({
    * One of our own extensions the request asks to change, e.g.
    * `@puddleworks/stock-count`, when the builder knows it is for an app that
    * is already built. With no exact fit the verdict is then
-   * extend-our-extension, not build-functionality. Ours are those of
-   * `@puddleworks`, `@mesgme` and the model's own `typeScope`.
+   * extend-our-extension, not build-functionality. Ours are those of the
+   * model's own `typeScope` and its `ourCollectives`.
    */
   extend: optional(z.string().regex(/^@[\w.-]+\/[\w.-]+$/)),
 });
@@ -1668,7 +1678,7 @@ export const io: SpecIo = {
 };
 
 interface MethodContext {
-  globalArgs: { typeScope: string };
+  globalArgs: { typeScope: string; ourCollectives?: string[] };
   logger: {
     debug: (msg: string, props?: Record<string, unknown>) => void;
     info: (msg: string, props?: Record<string, unknown>) => void;
@@ -2772,7 +2782,7 @@ async function carriedReview(
  */
 export const model = {
   type: "@puddleworks/puddleworks-factory/draft",
-  version: "2026.12.04.2",
+  version: "2026.12.09.1",
   upgrades: [
     {
       toVersion: "2026.10.16.2",
@@ -3158,6 +3168,19 @@ export const model = {
         "required: records written before are read as before.",
       upgradeAttributes: (old: Record<string, unknown>) => old,
     },
+    {
+      toVersion: "2026.12.09.1",
+      description:
+        "Adds the ourCollectives setting: the collectives besides typeScope " +
+        "whose extensions assess counts as our own. A new instance has none, " +
+        "so @puddleworks and @mesgme are no longer ours for every team. This " +
+        "upgrade gives an existing instance that has no ourCollectives " +
+        "@puddleworks and @mesgme, so its verdicts don't change.",
+      upgradeAttributes: (old: Record<string, unknown>) =>
+        "ourCollectives" in old
+          ? old
+          : { ...old, ourCollectives: [...PUDDLEWORKS_COLLECTIVES] },
+    },
   ],
   globalArguments: GlobalArgsSchema,
   resources: {
@@ -3281,7 +3304,7 @@ export const model = {
         "workflow) in our own extension's repo or in an external pack or app repo. When " +
         "none fits, the verdict is extend-our-extension if extend names one of our own " +
         "extensions that the request changes, and build-functionality if not. Our own " +
-        "are those of @puddleworks, @mesgme and this model's typeScope. Changes " +
+        "are those of this model's typeScope and ourCollectives. Changes " +
         "nothing; records the assessment resource.",
       arguments: AssessArgsSchema,
       execute: method(async (args: AssessArgs, context: MethodContext) => {
@@ -3312,13 +3335,15 @@ export const model = {
           );
         }
         const name = args.name ?? slugFrom(outcome.request.title);
-        // The collective this model publishes under is ours too: the README
-        // has each user set it to their own.
+        // Ours are the collective this model publishes under, which the
+        // README has each user set to their own, and any ourCollectives
+        // names. Another team's are not (#186).
+        const { typeScope, ourCollectives = [] } = context.globalArgs;
         const assessment = assess(
           candidates,
           args.delivery,
           matches,
-          [...new Set([...OUR_COLLECTIVES, context.globalArgs.typeScope])],
+          [...new Set([...ourCollectives, typeScope])],
           args.extend,
         );
         const record = checkedResource("assessment", {

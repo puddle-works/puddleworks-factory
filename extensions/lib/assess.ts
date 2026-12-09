@@ -31,8 +31,12 @@ export const FIT_CHECK_TEXT: Record<(typeof FIT_CHECKS)[number], string> = {
     "the output can be shown as text with each, template and empty (for a schedule: it is what the spec's output asks for)",
 };
 
-/** Collectives whose extensions are ours: a recipe goes in their own repo. */
-export const OUR_COLLECTIVES = ["@puddleworks", "@mesgme"] as const;
+/**
+ * Puddleworks' own collectives. An instance counts them as ours only when its
+ * `ourCollectives` setting names them; instances made before that setting get
+ * them by upgrade.
+ */
+export const PUDDLEWORKS_COLLECTIVES = ["@puddleworks", "@mesgme"] as const;
 
 export const CandidateSchema = z.object({
   /** The extension package, e.g. `@webframp/github`. */
@@ -79,10 +83,13 @@ export const VERDICTS = [
 
 export type Verdict = (typeof VERDICTS)[number];
 
-/** `ours` for an extension in one of our collectives, else `external`. */
+/**
+ * `ours` for an extension in one of our collectives (a recipe then goes in its
+ * own repo), else `external`.
+ */
 export function ownerOf(
   extension: string,
-  ours: readonly string[] = OUR_COLLECTIVES,
+  ours: readonly string[],
 ): "ours" | "external" {
   const scope = extension.slice(0, extension.indexOf("/"));
   return ours.includes(scope) ? "ours" : "external";
@@ -129,13 +136,14 @@ export interface Assessment {
  * otherwise an exact fit in our own extension first, then an external one.
  * With none, extend the extension `extend` names, which must be one of ours
  * (the builder names it when the request changes an app that is already
- * built); with no `extend`, build it.
+ * built); with no `extend`, build it. `ours` lists our collectives: none
+ * unless given.
  */
 export function assess(
   candidates: Candidate[],
   delivery: Delivery,
   matches: Match[] = [],
-  ours: readonly string[] = OUR_COLLECTIVES,
+  ours: readonly string[] = [],
   extend?: string,
 ): Assessment {
   if (extend !== undefined && ownerOf(extend, ours) !== "ours") {

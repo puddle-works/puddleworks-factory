@@ -116,8 +116,15 @@ swamp model create @puddleworks/puddleworks-factory/draft puddleworks-factory --
 model type, manifest name and workflow name. It defaults to `@puddleworks`, and
 `swamp extension push` refuses a package named for a collective you are not a
 member of. `assess` counts an extension as one of our own, to write a recipe in
-its repo or to extend it, when its collective is one of `@puddleworks`,
-`@mesgme` and the model's `typeScope`.
+its repo or to extend it, when its collective is the model's `typeScope` or one
+the model's `ourCollectives` lists. `ourCollectives` defaults to none, so
+another team's extensions, Puddleworks' included, are external. To count another
+collective of yours, add
+`--global-arg 'ourCollectives:json=["@YOUR-OTHER-COLLECTIVE"]'` when you create
+the model. An instance made before Factory 2026.12.09.1 is given `@puddleworks`
+and `@mesgme` when it upgrades, so its verdicts don't change; remove them from
+its definition if they aren't yours
+([ADR 0005](https://github.com/puddle-works/puddleworks-factory/blob/main/docs/adr/0005-our-collectives-per-instance.md)).
 
 ### From an outcome spec
 
