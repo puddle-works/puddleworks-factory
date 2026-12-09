@@ -94,6 +94,9 @@ Deno.test("package: a factory-build.json that still sets worktrees is read as be
 });
 
 const SKILL = new URL(".claude/skills/factory-build/SKILL.md", ROOT);
+/** The public page with Capture's steps for a factory build. */
+const CAPTURE_STEPS =
+  "https://raw.githubusercontent.com/puddle-works/agent-exchange/main/docs/capture-steps.md";
 const SETTINGS_KEYS = [
   "org",
   "template",
@@ -115,7 +118,10 @@ Deno.test("package: the skill has no Puddleworks setup outside its Settings sect
   const skill = await Deno.readTextFile(SKILL);
   const rest = await skillOutsideSettings();
   assertEquals(skill.includes("\n## Settings"), true, "no Settings section");
-  assertEquals(/puddle-works/.test(rest), false, "a literal org or template");
+  // The one exception: the public page Capture's steps are on, wherever the
+  // apps are built.
+  const rest2 = rest.replaceAll(CAPTURE_STEPS, "");
+  assertEquals(/puddle-works/.test(rest2), false, "a literal org or template");
   assertEquals(/Puddleworks' own/.test(skill), false, "the own-procedure line");
   assertEquals(rest.includes('--author="Claude Code'), false, "fixed author");
   assertEquals(/Co-Authored-By: Claude/.test(rest), false, "fixed trailer");
@@ -761,9 +767,7 @@ Deno.test("package: the skill's steps are numbered 1 to N in the order they run"
 
 Deno.test("package: the skill takes Capture's commands from a public page, and stops when it can't read it", async () => {
   const skill = await Deno.readTextFile(SKILL);
-  const page =
-    "https://github.com/puddle-works/agent-exchange/blob/main/docs/capture-steps.md";
-  assertEquals(skill.includes(page), true, "links the public page");
+  assertEquals(skill.includes(CAPTURE_STEPS), true, "links the public page");
   // A team that installs Factory from the registry can't read a private file.
   for (const gone of ["QUICKSTART", "quick start"]) {
     assertEquals(skill.includes(gone), false, gone);
@@ -772,9 +776,11 @@ Deno.test("package: the skill takes Capture's commands from a public page, and s
     skill.indexOf("\n## Input"),
     skill.indexOf("\n## Step 1:"),
   );
-  const raw =
-    "https://raw.githubusercontent.com/puddle-works/agent-exchange/main/docs/capture-steps.md";
-  assertEquals(input.includes(`curl -fsSL ${raw}`), true, "reads the page");
+  assertEquals(
+    input.includes(`curl -fsSL ${CAPTURE_STEPS}`),
+    true,
+    "reads the page",
+  );
   assertEquals(/stop/i.test(input), true, "stops when it can't");
 });
 

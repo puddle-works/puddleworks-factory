@@ -204,7 +204,7 @@ Below:
 - The contracts are in `docs/contracts/` in the puddleworks-factory repo.
 
 **When the spec came from Capture**, take Capture's own commands from the
-public page [Capture steps for a factory build](https://github.com/puddle-works/agent-exchange/blob/main/docs/capture-steps.md),
+public page [Capture steps for a factory build](https://raw.githubusercontent.com/puddle-works/agent-exchange/main/docs/capture-steps.md),
 under `## Capture steps`: `### Get the agreed spec` for the spec itself,
 `### Get the spec again to check the version` for steps 3 and 12,
 `### Record a build result` for steps 5 and 13 and the reuse paths,
