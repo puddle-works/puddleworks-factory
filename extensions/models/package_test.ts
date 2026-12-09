@@ -188,7 +188,7 @@ echo "${print}"`;
 }
 
 Deno.test("package: the skill's settings block uses a good factory-build.json and stops on a bad one", async () => {
-  const none = await readSettings(null);
+  const none = await readSettings("{}");
   assertEquals(none.code, 0, none.stderr);
   assertEquals(
     none.stdout,
@@ -260,6 +260,185 @@ Deno.test("package: the settings block refuses a setting it can't use, and a fil
   );
   assertEquals(good.code, 0, good.stderr);
   assertEquals(good.stdout, "Acme-2|acme/app.template|A_1|@acme-2");
+});
+
+// puddleworks-factory#187: with no factory-build.json, a first build asks for
+// the organisation and collective rather than taking Puddleworks'.
+for (
+  const shell of [["bash"], ...(await hasShell("zsh") ? [["zsh", "-f"]] : [])]
+) {
+  Deno.test(
+    `package: with no factory-build.json, the settings block stops for the org and collective in ${
+      shell[0]
+    }`,
+    async () => {
+      for (const args of ["{}", '{"org":"acme"}', '{"collective":"@acme"}']) {
+        const got = await readSettings(null, args, shell);
+        assertEquals(got.code === 0, false, `${args}: ${got.stdout}`);
+        assertEquals(got.stdout, "", args);
+        assertStringIncludes(got.stderr, "no factory-build.json");
+        assertStringIncludes(got.stderr, "organisation");
+        assertStringIncludes(got.stderr, "collective");
+        assertEquals(got.stderr.includes("using the defaults"), false, args);
+      }
+      const given = await readSettings(
+        null,
+        '{"org":"acme","collective":"@acme"}',
+        shell,
+      );
+      assertEquals(given.code, 0, given.stderr);
+      assertEquals(
+        given.stdout,
+        "acme|puddle-works/puddle-template|SWAMP_API_KEY SWAMP_SIGNIN_TOKEN|@acme",
+      );
+    },
+  );
+}
+
+/** Step 1's check of what a first build needs, as the builder runs it. */
+async function firstBuildCheck(): Promise<string> {
+  const skill = await Deno.readTextFile(SKILL);
+  const at = skill.indexOf('```bash\nM=""');
+  assertEquals(at > 0, true, "step 1 has the check");
+  return skill.slice(at + "```bash\n".length, skill.indexOf("\n```", at));
+}
+
+/**
+ * Runs step 1's check after the settings block, with `swamp` and `hc` stubs:
+ * the desk lists `extensions`, and `hc templates` prints `templates` (no hc
+ * at all when null). `exchange` makes a git checkout at $AGENT_EXCHANGE.
+ */
+async function checkFirstBuild(
+  shell: string[],
+  opts: {
+    reviewers: string;
+    extensions: string[];
+    templates: string | null;
+    exchange: boolean;
+  },
+) {
+  const dir = await Deno.makeTempDir({ prefix: "factory-first-" });
+  try {
+    await Deno.mkdir(`${dir}/bin`);
+    await Deno.mkdir(`${dir}/desk`);
+    await Deno.writeTextFile(
+      `${dir}/factory-build.json`,
+      JSON.stringify({
+        org: "acme",
+        collective: "@acme",
+        reviewers: opts.reviewers,
+      }),
+    );
+    const list = JSON.stringify({
+      extensions: opts.extensions.map((name) => ({ name })),
+    });
+    await Deno.writeTextFile(
+      `${dir}/bin/swamp`,
+      `#!/bin/sh\n[ "$1 $2 $3 $4" = "extension list --repo-dir ${dir}/desk" ] || exit 1\necho '${list}'\n`,
+    );
+    if (opts.templates !== null) {
+      await Deno.writeTextFile(
+        `${dir}/bin/hc`,
+        `#!/bin/sh\n[ "$1" = templates ] && printf '%s\\n' "${opts.templates}"\n`,
+      );
+    }
+    for await (const f of Deno.readDir(`${dir}/bin`)) {
+      await Deno.chmod(`${dir}/bin/${f.name}`, 0o755);
+    }
+    const exchange = `${dir}/exchange`;
+    if (opts.exchange) {
+      await Deno.mkdir(exchange);
+      await new Deno.Command("git", { args: ["init", "-q", exchange] })
+        .output();
+    }
+    const check = (await firstBuildCheck()).replaceAll("DESK", `${dir}/desk`);
+    const out = await new Deno.Command(shell[0], {
+      args: [...shell.slice(1), "-c", `${await settingsBlock()}\n${check}`],
+      cwd: dir,
+      env: {
+        PATH: `${dir}/bin:/usr/bin:/bin`,
+        HOME: dir,
+        AGENT_EXCHANGE: exchange,
+      },
+      stdout: "piped",
+      stderr: "piped",
+    }).output();
+    return { code: out.code, stderr: new TextDecoder().decode(out.stderr) };
+  } finally {
+    await Deno.remove(dir, { recursive: true });
+  }
+}
+
+for (
+  const shell of [["bash"], ...(await hasShell("zsh") ? [["zsh", "-f"]] : [])]
+) {
+  Deno.test(
+    `package: step 1 stops on what a first build is missing, and names each, in ${
+      shell[0]
+    }`,
+    async () => {
+      const ready: Parameters<typeof checkFirstBuild>[1] = {
+        reviewers: "herdr",
+        extensions: ["@puddleworks/recipes"],
+        templates: "claude-reviewer\nclaude-worker",
+        exchange: true,
+      };
+      const ok = await checkFirstBuild(shell, ready);
+      assertEquals(ok.code, 0, ok.stderr);
+      // A subagent reviewer needs none of Herdr.
+      const subagent = await checkFirstBuild(shell, {
+        ...ready,
+        reviewers: "subagent",
+        templates: null,
+        exchange: false,
+      });
+      assertEquals(subagent.code, 0, subagent.stderr);
+      const cases: Array<[Partial<typeof ready>, string]> = [
+        [{ extensions: ["@webframp/github"] }, "@puddleworks/recipes"],
+        [{ templates: null }, "hc"],
+        [
+          { templates: "claude-worker\nclaude-reviewer-old" },
+          "claude-reviewer",
+        ],
+        [{ exchange: false }, "agent exchange"],
+      ];
+      for (const [change, named] of cases) {
+        const got = await checkFirstBuild(shell, { ...ready, ...change });
+        assertEquals(got.code === 0, false, JSON.stringify(change));
+        assertStringIncludes(got.stderr, named);
+      }
+      // Everything missing is named at once.
+      const none = await checkFirstBuild(shell, {
+        reviewers: "herdr",
+        extensions: [],
+        templates: null,
+        exchange: false,
+      });
+      for (const named of ["@puddleworks/recipes", "hc", "agent exchange"]) {
+        assertStringIncludes(none.stderr, named);
+      }
+    },
+  );
+}
+
+Deno.test("package: the README says what a first build needs before it starts", async () => {
+  const readme = await Deno.readTextFile(new URL("README.md", ROOT));
+  const at = readme.indexOf("\n### Before your first build");
+  assertEquals(at > 0, true, "no Before your first build section");
+  const section = readme.slice(at, readme.indexOf("\n### ", at + 1))
+    .replace(/\s+/g, " ");
+  for (
+    const named of [
+      "factory-build.json",
+      "desk",
+      "@puddleworks/recipes",
+      "`hc`",
+      "`claude-reviewer`",
+      "AGENT_EXCHANGE",
+    ]
+  ) {
+    assertStringIncludes(section, named);
+  }
 });
 
 /** What the skill's secret grant asks of gh in this shell, after its settings block. */
@@ -371,7 +550,7 @@ for (
 Deno.test("package: the reviewers setting is subagent by default, or herdr, and nothing else", async () => {
   const read = (file: string | null, args = "{}") =>
     readSettings(file, args, ["bash"], "$ENGINE|$REVIEWERS");
-  const none = await read(null);
+  const none = await read("{}");
   assertEquals(none.code, 0, none.stderr);
   assertEquals(none.stdout, "steps|subagent");
   for (const value of ["subagent", "herdr"]) {

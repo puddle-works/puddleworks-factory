@@ -126,6 +126,29 @@ and `@mesgme` when it upgrades, so its verdicts don't change; remove them from
 its definition if they aren't yours
 ([ADR 0005](https://github.com/puddle-works/puddleworks-factory/blob/main/docs/adr/0005-our-collectives-per-instance.md)).
 
+### Before your first build
+
+A first `/factory-build` needs three more things. The skill checks each before
+it starts and stops, naming what is missing, rather than finding out partway
+through:
+
+- **`factory-build.json`** at the root of the swamp repo you run from, with at
+  least your GitHub organisation and your collective:
+  `{"org": "acme", "collective": "@acme"}`. Every other setting has a default
+  (the table below). Without the file the skill stops and asks you for both,
+  because the defaults are Puddleworks' settings and would set the run up for
+  the wrong organisation.
+- **A desk**: a swamp repo where `@puddleworks/recipes` is installed
+  (`swamp extension pull @puddleworks/recipes` there), usually the one the
+  router runs in. Step 2 uses it to find a recipe that already answers the
+  request, and readiness uses it to check the app's recipe answers each agreed
+  phrase. An app with no recipe doesn't need one.
+- **With `reviewers` set to `herdr` only**: Herdr's `hc` CLI on the `PATH`, the
+  `claude-reviewer` role template (install Nightwire's templates with
+  `sh extras/deploy-templates.sh`), and a git checkout of the agent exchange at
+  `$AGENT_EXCHANGE`, else `~/git/agent-exchange`, where each review's verdict is
+  committed. The default, `subagent`, needs none of these.
+
 ### From an outcome spec
 
 Run `/factory-build <path to the outcome spec>` in Claude Code. It uses these
