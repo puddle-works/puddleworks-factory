@@ -72,10 +72,13 @@ export const BuildResultSchema = z.object({
   kind: z.literal("BuildResult"),
   /** The app spec's `name`: which spec was built. */
   name: z.string().regex(/^[a-z0-9][a-z0-9-]*$/),
-  /** Package name of the built extension, `@<scope>/<name>`. */
-  extension: z.string().regex(/^@[a-z0-9-]+\/[a-z0-9-]+$/),
-  /** The workflow to run the app with, `@<scope>/<slug>`. */
-  entryPointRef: z.string().regex(/^@[a-z0-9-]+\/[a-z0-9-]+$/),
+  /**
+   * Package name of the built extension, `@<scope>/<name>`, where the name
+   * may itself have parts, such as `@swamp/aws/ec2`.
+   */
+  extension: z.string().regex(/^@[a-z0-9-]+(\/[a-z0-9-]+)+$/),
+  /** The workflow to run the app with, `@<scope>/<slug>`, nested as the name may be. */
+  entryPointRef: z.string().regex(/^@[a-z0-9-]+(\/[a-z0-9-]+)+$/),
   /** The repository the build was written to. */
   repository: httpsUrl,
   /** Where in the repository the app's docs and manifest are. */
