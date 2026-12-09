@@ -26,7 +26,7 @@ export type GlobalArgs = z.infer<typeof GlobalArgsSchema>;
 /** The behavior type: serves the read-only Factory page. */
 export const model = {
   type: "@puddleworks/puddleworks-factory/web",
-  version: "2026.12.04.2",
+  version: "2026.12.09.1",
   upgrades: [
     {
       toVersion: "2026.11.06.1",
@@ -102,6 +102,13 @@ export const model = {
         "visibility, readiness and build result, and which request it is " +
         "being changed for. A later request's records never show as an app " +
         "of their own. No data migration required.",
+      upgradeAttributes: (old: Record<string, unknown>) => old,
+    },
+    {
+      toVersion: "2026.12.09.1",
+      description:
+        "Version bump with the draft behavior's ourCollectives setting. " +
+        "No data migration required.",
       upgradeAttributes: (old: Record<string, unknown>) => old,
     },
   ],

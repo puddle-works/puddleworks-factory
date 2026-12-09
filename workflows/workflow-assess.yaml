@@ -51,7 +51,7 @@ inputs:
         One of our own extensions the request asks to change, e.g.
         @puddleworks/stock-count, when it is for an app that is already
         built. With no exact fit the verdict is then extend-our-extension.
-        Ours are those of @puddleworks, @mesgme and the model's typeScope.
+        Ours are those of the model's typeScope and its ourCollectives.
         Leave blank for a request that isn't about an existing app.
       default: ""
   required:

@@ -311,8 +311,8 @@ examples, a phrase with no line in it stops the run. When the request is to
 change one of our own extensions that is already built, add
 `--input extend=$COLLECTIVE/NAME`, with `NAME` that app's name: if nothing
 existing fits exactly, the verdict is then `extend-our-extension` rather than
-`build-functionality`. An extension outside our collectives (`@puddleworks`,
-`@mesgme` and `$COLLECTIVE`) is refused. Show the user the verdict,
+`build-functionality`. An extension outside our collectives (`$COLLECTIVE`
+and any the model's `ourCollectives` lists) is refused. Show the user the verdict,
 its reason, the recipe each phrase matched and each candidate with the checks it
 failed, and ask with `AskUserQuestion` whether to act on it; choosing someone
 else's extension over a new build is their call.
@@ -1538,8 +1538,9 @@ missing, and add a row to the README's recipe table. Run its `make test`,
 `make contracts-check` and `make guardrails-check`, run the workflow by hand
 against a model definition of the extension, and for a recipe run
 `@puddleworks/recipes` `match` and `execute` in `DESK` with each phrase in the
-spec. An extension outside `@swamp/*`, `@mesgme/*`, `@webframp/*` and
-`@puddleworks/*` also needs an `allow:` entry in the user's
+spec. An extension outside puddlerouter's default allowlist (`@swamp/*`,
+`@mesgme/*`, `@webframp/*` and `@puddleworks/*`, whoever's collectives count as
+ours) also needs an `allow:` entry in the user's
 `puddlerouter.yaml`: say so, and don't edit it. Then do steps 10 to 13 against
 that repo, asking before creating a repo, opening the PR and publishing. Write
 the build-result/v2 by hand: `extension` is the package the workflow went into,
