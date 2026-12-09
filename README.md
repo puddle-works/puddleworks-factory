@@ -383,6 +383,12 @@ two, the result leaves the recipes out and logs why.
 [build-result-v2.md](https://github.com/puddle-works/puddleworks-factory/blob/main/docs/contracts/build-result-v2.md)
 says how.
 
+An outcome spec for an app (`specification.kind: app`) gets no recipe, even if
+it has phrases: `prefill` leaves the recipe out and warns that it did, and the
+result logs that it has none. Such a request is released once its outcome owner
+has tried the published version against each acceptance criterion, not on a test
+of phrases through puddlerouter.
+
 The build result names the app's definition (`appDefinition`), and `result`
 writes a copy of it beside `out`. `render` writes that file,
 `NAME.app-definition.json`, at the root of the app's repo and ships it in the

@@ -1135,3 +1135,28 @@ Deno.test("package: a later version of a public package is pushed public, settle
     for (const want of wants) assertStringIncludes(text, want, doc);
   }
 });
+
+// puddleworks-factory#185: Capture releases an app on its outcome owner's
+// acceptance test and refuses a router test of one.
+Deno.test("package: step 13 reads the outcome spec's kind, and says how each kind is released", async () => {
+  const skill = await Deno.readTextFile(SKILL);
+  const at = skill.indexOf("\n## Step 13:");
+  const step13 = skill.slice(at, skill.indexOf("\n## ", at + 1))
+    .replace(/\s+/g, " ");
+  assertEquals(
+    step13.includes(`jq -r '.specification.kind // "recipe"' OUTCOME`),
+    true,
+    "step 13 reads the kind",
+  );
+  for (const method of ["record_router_test", "record_acceptance_test"]) {
+    assertEquals(step13.includes(method), true, method);
+  }
+  assertEquals(
+    step13.includes("each agreed acceptance criterion"),
+    true,
+    "an app is tried against each acceptance criterion",
+  );
+  const finished = skill.slice(skill.indexOf("**Finished**"))
+    .split("\n\n")[0].replace(/\s+/g, " ");
+  assertEquals(finished.includes("acceptance test"), true, finished);
+});

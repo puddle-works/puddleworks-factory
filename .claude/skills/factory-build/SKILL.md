@@ -51,7 +51,8 @@ another request built).
 **Finished** means the extension is published at the version the readiness
 summary names, the PR is open for the user to merge, and the build result from
 step 12 is recorded against the request. In Capture the request then waits at
-Building for its outcome owner's router test; step 13 says so.
+Building for its outcome owner: a router test for a recipe spec, an acceptance
+test for an app spec (`specification.kind: app`); step 13 says which.
 
 Creating a repo, making it public and pushing to the registry are outward
 steps: ask before each one. Never merge the PR; the user does.
@@ -359,7 +360,8 @@ swamp data query "behavior(\"puddleworks-factory\") && name == \"prefill-$(jq -r
 ```
 
 If `warnings` lists open questions, show them and ask whether to go on; they are
-better answered by whoever agreed the spec first. Then read the whole outcome
+better answered by whoever agreed the spec first. A warning that an app's
+recipe was left out needs nothing: an app spec (`kind: app`) has no recipe. Then read the whole outcome
 spec (problem, desired outcome, scope, constraints, assumptions, acceptance
 criteria) and **propose** a value for each `toDecide` field, in one message:
 
@@ -1280,16 +1282,30 @@ Capture at all: say so to the user, rather than treating it as a failure. If
 Capture refuses the version, the request was revised during the build; tell the
 user, and don't edit the result to fit.
 
-Recording the published result doesn't release the request. Once published,
-the build result carries the recipe from the checkout's tag (`recipe`: its
-`id`, the agreed phrases readiness found it answers, and its `empty`; with
-several recipe workflows, `recipes`, each with the phrases its pattern
-matches), and Capture checks those against the agreed spec, exactly. Then the request's
-outcome owner, not you, installs the published version on their own desk,
-sends each agreed phrase through puddlerouter, and records what happened with
-Capture's `record_router_test` (the quick start's `### Record a router test`).
-Until they do, Capture keeps the request at Building. If the result's log said
-it left out the recipe, Capture can't release it either: tell the user why.
+Recording the published result doesn't release the request. What does
+depends on the outcome spec's kind, which an older spec leaves out:
+
+```bash
+jq -r '.specification.kind // "recipe"' OUTCOME
+```
+
+- `recipe`: once published, the build result carries the recipe from the
+  checkout's tag (`recipe`: its `id`, the agreed phrases readiness found it
+  answers, and its `empty`; with several recipe workflows, `recipes`, each with
+  the phrases its pattern matches), and Capture checks those against the agreed
+  spec, exactly. Then the request's outcome owner, not you, installs the
+  published version on their own desk, sends each agreed phrase through
+  puddlerouter, and records what happened with Capture's `record_router_test`
+  (the quick start's `### Record a router test`). Until they do, Capture keeps
+  the request at Building. If the result's log said it left out the recipe,
+  Capture can't release it either: tell the user why.
+- `app`: the app has no recipe, so the result's log saying it left out the
+  recipe is expected, and Capture refuses a router test of it. Instead the
+  request's outcome owner, not you, tries the published version against each
+  agreed acceptance criterion and records how each came out, `passed` or
+  `failed`, with Capture's `record_acceptance_test` (Capture's README,
+  `### A spec for an app, not a recipe`). Until every criterion passes, Capture
+  keeps the request at Building.
 
 Tell the user: the package and version, its visibility and why (for private,
 that a copy already pulled keeps working after someone leaves the collective), the PR (which
@@ -1297,9 +1313,10 @@ they merge), the build result file and whether Capture took it, how long the
 run took, and anything skipped (the real run, a check). The build result's
 `examples` come from the last readiness check, and each passed one's `detail`
 says whether the app ran: say if a recipe's answers were not tried for real,
-and if `Recipe: none`, say why. For a request in Capture, say the outcome owner
-must test the phrases through puddlerouter and record it before the request is
-Released.
+and if `Recipe: none`, say why. For a request in Capture, say what the outcome
+owner must record before the request is Released: for a recipe, a test of the
+phrases through puddlerouter; for an app, an acceptance test of the published
+version against each agreed acceptance criterion.
 
 ## Driving Stagecraft
 
