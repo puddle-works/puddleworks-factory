@@ -759,6 +759,25 @@ Deno.test("package: the skill's steps are numbered 1 to N in the order they run"
   assertEquals(/^## Step 13: Report$/m.test(skill), true, "## Step 13");
 });
 
+Deno.test("package: the skill takes Capture's commands from a public page, and stops when it can't read it", async () => {
+  const skill = await Deno.readTextFile(SKILL);
+  const page =
+    "https://github.com/puddle-works/agent-exchange/blob/main/docs/capture-steps.md";
+  assertEquals(skill.includes(page), true, "links the public page");
+  // A team that installs Factory from the registry can't read a private file.
+  for (const gone of ["QUICKSTART", "quick start"]) {
+    assertEquals(skill.includes(gone), false, gone);
+  }
+  const input = skill.slice(
+    skill.indexOf("\n## Input"),
+    skill.indexOf("\n## Step 1:"),
+  );
+  const raw =
+    "https://raw.githubusercontent.com/puddle-works/agent-exchange/main/docs/capture-steps.md";
+  assertEquals(input.includes(`curl -fsSL ${raw}`), true, "reads the page");
+  assertEquals(/stop/i.test(input), true, "stops when it can't");
+});
+
 /** What sh prints for a command run in a folder holding spec.json. */
 async function shIn(dir: string, script: string): Promise<string> {
   const out = await new Deno.Command("sh", {

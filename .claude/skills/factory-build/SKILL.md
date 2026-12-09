@@ -204,12 +204,21 @@ Below:
 - The contracts are in `docs/contracts/` in the puddleworks-factory repo.
 
 **When the spec came from Capture**, take Capture's own commands from the
-builder quick start (`QUICKSTART.md` in builder-workbench, the repo you run
-/factory-build from), under `## Capture steps`: `### Get the spec again to check
-the version` for steps 3 and 12, `### Record a build result` for steps 5 and 13
-and the reuse paths, and `### Propose a revision`. This skill doesn't repeat
-them. For a spec from another tool, use that tool's own way to export a request
-and to record a result.
+public page [Capture steps for a factory build](https://github.com/puddle-works/agent-exchange/blob/main/docs/capture-steps.md),
+under `## Capture steps`: `### Get the agreed spec` for the spec itself,
+`### Get the spec again to check the version` for steps 3 and 12,
+`### Record a build result` for steps 5 and 13 and the reuse paths,
+`### Record a router test` and `### Propose a revision`. This skill doesn't
+repeat them. Check you can read it before step 1:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/puddle-works/agent-exchange/main/docs/capture-steps.md | grep -q '^## Capture steps' && echo readable
+```
+
+If that doesn't print `readable`, stop: tell the user the Capture steps are at
+that address, and wait until they can open it or give you the page. Don't guess
+Capture's commands. For a spec from another tool, use that tool's own way to
+export a request and to record a result.
 
 ## Step 1: Make sure the factory model exists
 
@@ -389,7 +398,7 @@ agreed at. Whoever handed over the spec may have revised it in the tool it came
 from since, and that tool then refuses a build result for the old version, after
 the whole build. This is the cheapest point to stop. Get the request's outcome
 spec again the way you got `OUTCOME`, and save it as
-`SP/outcome-spec.latest.json`. From Capture, the quick start's `### Get the
+`SP/outcome-spec.latest.json`. From Capture, the Capture steps' `### Get the
 spec again to check the version` writes that file; from a URL, fetch it again.
 Factory shares no code with that tool, so it reads only what the tool exports.
 Then, with `A` the app spec (step 12 runs this again with `W/spec/app-spec.json`):
@@ -1268,7 +1277,7 @@ swamp workflow run @puddleworks/puddleworks-factory-result --input name=NAME \
 
 The last step is to record the file against the request, in the tool the spec
 came from. Factory doesn't call that tool; the builder runs its own method,
-which for Capture is the quick start's `### Record a build result`. Give the
+which for Capture is the Capture steps' `### Record a build result`. Give the
 user the file's full path (`echo SP/NAME.build-result.json`, with `SP`
 absolute), because Capture reads a relative path from its own repo, not this
 one. Record the result from step 5 and the one from step 12 the same way.
@@ -1287,7 +1296,7 @@ several recipe workflows, `recipes`, each with the phrases its pattern
 matches), and Capture checks those against the agreed spec, exactly. Then the request's
 outcome owner, not you, installs the published version on their own desk,
 sends each agreed phrase through puddlerouter, and records what happened with
-Capture's `record_router_test` (the quick start's `### Record a router test`).
+Capture's `record_router_test` (the Capture steps' `### Record a router test`).
 Until they do, Capture keeps the request at Building. If the result's log said
 it left out the recipe, Capture can't release it either: tell the user why.
 
@@ -1595,7 +1604,7 @@ write them:
 
 If building shows the agreed spec has to change, propose the change in Capture
 rather than building past it: edit `W/RQ/outcome-spec.vN.json` (the highest
-version) and propose it with the quick start's `### Propose a revision`, giving
+version) and propose it with the Capture steps' `### Propose a revision`, giving
 that file's **absolute** path and a one-sentence reason. Capture proposes it to
 the outcome owner as version `N+1`; once they agree and it is exported, revise
 the app from that export as above.
