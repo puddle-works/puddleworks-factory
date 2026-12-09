@@ -35,8 +35,10 @@ definition:
     package that is already public, so a later version of one is pushed
     public. The visibility stage records what the registry said before the
     person was asked (package-visibility). Only when that says public do
-    the gates take a manifest that says public and a release pushed public,
-    and then they take nothing else; without it everything is as above.
+    the gates take a manifest that says public and a release pushed public.
+    A release recorded as pushed private still takes released or
+    make-public, whatever package-visibility says. Without it everything is
+    as above.
 
     A request that changes an app another request built (the assessment's
     extend-our-extension, with the person's yes) takes intake's extend exit
