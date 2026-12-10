@@ -1677,8 +1677,8 @@ too, so wherever steps 10 to 13 say `W/RQ`, use `SP`. `already has a reuse
 record` means the name was used for another build: pick another.
 
 Then do steps 9 to 13 against that repo, asking before creating a repo, opening
-the PR and publishing. The visibility, round and result workflows take `NAME`
-and work from the record:
+the PR and publishing. The visibility, round, publication and result workflows
+take `NAME` and work from the record:
 
 - **Step 9's visibility check reads the whole repo**, not only this branch's
   changes, so it can fail on something that was there before. Each finding

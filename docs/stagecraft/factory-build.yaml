@@ -269,8 +269,8 @@ definition:
           checkout exists, here or in create-repo, run Factory's reuse
           workflow (@puddleworks/puddleworks-factory-reuse) once, with the
           outcome spec recorded as spec and the run's scratch folder, outside
-          the checkout, as specDir. Factory's visibility, round and result
-          workflows then work from that record; readiness is checked by hand.
+          the checkout, as specDir. Factory's visibility, round, publication
+          and result workflows then work from that record; readiness is checked by hand.
       evidence:
         - name: target
           schema:

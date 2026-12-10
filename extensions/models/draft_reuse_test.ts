@@ -17,7 +17,8 @@ import {
   assertRejects,
   assertStringIncludes,
 } from "jsr:@std/assert@1.0.19";
-import { model } from "./draft.ts";
+import { stub } from "jsr:@std/testing@1.0.21/mock";
+import { io, model } from "./draft.ts";
 import { gitCheckout, gitIn } from "../lib/target_testing.ts";
 import type { SwampRun } from "../lib/recipe_check.ts";
 
@@ -389,13 +390,50 @@ Deno.test("readiness: on the reuse path, says it is checked by hand", async () =
   });
 });
 
-Deno.test("visibility, round and result: with neither a draft nor a reuse record, say what to run", async () => {
+Deno.test("publication: runs from the reuse record, on the package the recipe went into", async () => {
+  await withExisting(async (w, ctx) => {
+    await reuse(ctx, w);
+    const asked: string[] = [];
+    const fetched: string[] = [];
+    using _fetch = stub(io, "fetch", (url) => {
+      fetched.push(String(url));
+      return Promise.resolve(new Response("{}", { status: 404 }));
+    });
+    const run: SwampRun = (args, dir) => {
+      asked.push(`${args.join(" ")} in ${dir}`);
+      return Promise.resolve({
+        code: 0,
+        stdout: JSON.stringify({ before: "private", after: "private" }),
+        stderr: "",
+      });
+    };
+    await call({ ...ctx, runSwamp: run }, "publication", {
+      decision: "private",
+    });
+    assertEquals(asked, [
+      `extension visibility ${PKG} --json in ${w.dir}`,
+    ]);
+    assertEquals(fetched.length, 1);
+    assertStringIncludes(fetched[0], PKG);
+    const record = ctx.store.get(`publication-${NAME}`) as {
+      extension: string;
+      decision: string;
+      problems: string[];
+    };
+    assertEquals(record.extension, PKG);
+    assertEquals(record.decision, "private");
+    assertEquals(record.problems, []);
+  });
+});
+
+Deno.test("visibility, round, result and publication: with neither a draft nor a reuse record, say what to run", async () => {
   await withExisting(async (_w, ctx) => {
     for (
       const [method, args] of [
         ["visibility", { quality: 100, repoVisibility: "private" }],
         ["round", {}],
         ["result", { buildRef: "main" }],
+        ["publication", { decision: "private" }],
       ] as const
     ) {
       const e = await assertRejects(() => call(ctx, method, args));
