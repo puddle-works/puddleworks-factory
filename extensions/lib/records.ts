@@ -51,6 +51,35 @@ export const DraftSchema = z.object({
   renderedAt: z.iso.datetime(),
 });
 
+/**
+ * A build that writes a recipe or workflow into a repo Factory didn't build
+ * (a reuse verdict): what stands in for its draft, so visibility, round and
+ * result have something to work from. Written once, by `reuse`.
+ */
+export const ReuseSchema = z.object({
+  /** The build's name: the build result's `name`, and its records' suffix. */
+  name: z.string(),
+  /** The assessment's verdict the user said yes to. */
+  verdict: z.string(),
+  /** The package the recipe or workflow goes into. */
+  extension: z.string(),
+  /** The workflow written: the build result's `entryPointRef`. */
+  entryPointRef: z.string(),
+  repository: z.string(),
+  /** The checkout of that repository the build is in. */
+  targetDir: z.string(),
+  /**
+   * The folder, outside the checkout, of the request's outcome spec and
+   * acceptance map: the run's scratch folder.
+   */
+  specDir: z.string(),
+  /** The request's id. */
+  request: z.string(),
+  /** Where the outcome spec was agreed. */
+  source: SpecSourceSchema,
+  recordedAt: z.iso.datetime(),
+});
+
 export const PrefillSchema = z.object({
   /** The app name the starter suggests. */
   name: z.string(),
@@ -329,6 +358,8 @@ export type AssessmentRecord = z.infer<typeof AssessmentSchema>;
 
 /** A draft record: which files were written where. */
 export type DraftRecord = z.infer<typeof DraftSchema>;
+/** A reuse record: what stands in for the draft on a reuse path. */
+export type ReuseRecord = z.infer<typeof ReuseSchema>;
 /** A prefill record: the starter app spec and what is left to decide. */
 export type PrefillRecord = z.infer<typeof PrefillSchema>;
 /** A plan review record: the verdict on one version of the build plan. */

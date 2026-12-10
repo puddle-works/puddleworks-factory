@@ -1,0 +1,52 @@
+# ADR 0007: A reuse record stands in for a draft on the reuse paths
+
+## Status
+
+Proposed (2026-12-09), for
+[puddleworks-factory#183](https://github.com/puddle-works/puddleworks-factory/issues/183).
+Mark chose these options on 9 Dec 2026 at 15:29 UTC (RU1 a, RU2 a, RU3 a, RU4
+b). Accepted when Mark merges its pull request.
+
+## Context
+
+When the assessment finds that a recipe or scheduled workflow in an extension
+that already exists would do the job (`recipe-in-our-extension`,
+`recipe-in-pack`, `workflow-in-our-extension`, `workflow-app`), the skill writes
+it into that extension's own repo. Factory didn't build that repo, so there is
+no Factory draft, and the visibility, round, readiness and result workflows all
+stopped with `No draft of "NAME"`. A build into `@puddleworks/capture` needed
+about 30 minutes of by-hand work at those four steps, and the Stagecraft
+definition took the review round as `kind: unrecorded`.
+
+## Decision
+
+1. **A small `reuse` record stands in for the draft** (RU1 a, RU3 a). The new
+   `reuse` method and `@puddleworks/puddleworks-factory-reuse` workflow write it
+   once, when the branch's checkout exists: the build's name, the verdict, the
+   package, the workflow, the repository, the checkout, the request and its
+   source. The same record again changes nothing; a different one under the same
+   name is refused.
+2. **Visibility, round and result work from it.** Round writes a real round
+   record from the publish dry run's review skeleton, so Stagecraft no longer
+   takes `kind: unrecorded`. Result writes the build result from the record and
+   the recipe that answers the agreed phrases.
+3. **The outcome spec and acceptance map stay in the run's scratch folder**,
+   outside the repo (RU2 a). Nothing is written into a repo Factory didn't
+   build.
+4. **Visibility checks the whole repo** (RU4 b), not only the branch's changes,
+   as it does for Factory's own apps.
+5. **Readiness is checked by hand on this path for now.** The readiness workflow
+   says so and records nothing, and the skill lists the checks.
+   [#197](https://github.com/puddle-works/puddleworks-factory/issues/197) tracks
+   making it run here.
+
+## Consequences
+
+- A reuse build no longer needs workarounds at visibility, round and result.
+- The visibility check can fail on problems that were in the repo before the
+  build. Its findings name each file, and the skill shows the builder how to
+  tell whether the branch touched it; fixing older problems is the user's call.
+- Readiness stays a by-hand step on this path until #197 is settled, which waits
+  on what Mark meant by "the same as usual" for RU5.
+- The `reuse-` prefix is reserved for Factory's records, so an app can't be
+  named with it.

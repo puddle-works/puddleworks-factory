@@ -95,6 +95,7 @@ steps do, and you don't need Stagecraft to build.
 | Workflow | `@puddleworks/puddleworks-factory-extend`      | Runs `extend`: changes an app already built for another request, writing that request's spec and a change plan into a folder of its own and recording it as the request being built, never the code                                                                                                                                                                                                                                                                                                                                                                     |
 | Workflow | `@puddleworks/puddleworks-factory-visibility`  | Runs `visibility`: checks the built app's repo and recommends public or private                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | Workflow | `@puddleworks/puddleworks-factory-publication` | Runs `publication`: after the first, private push, makes the package public on the outcome owner's decision and a named person's yes, then checks the registry from outside; for private, checks it is not public                                                                                                                                                                                                                                                                                                                                                       |
+| Workflow | `@puddleworks/puddleworks-factory-reuse`       | Runs `reuse`: for a recipe or workflow written into a repo Factory didn't build, records what stands in for a draft, so `visibility`, `round` and `result` work without one                                                                                                                                                                                                                                                                                                                                                                                             |
 | Workflow | `@puddleworks/puddleworks-factory-plan-review` | Runs `planReview`: records a review of the build plan against the spec, with the plan's hash, so it stays with that version of the plan                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | Workflow | `@puddleworks/puddleworks-factory-readiness`   | Runs `readiness`: scores and tests the checkout itself, checks the review report is for its current content hash and that each acceptance criterion's tests passed, and writes a one-screen summary                                                                                                                                                                                                                                                                                                                                                                     |
 | Workflow | `@puddleworks/puddleworks-factory-round`       | Runs `round`: starts a review round once the publish dry run is clean but for the review, counts it against the limit of eight, and carries the last review over a change that only bumps the version                                                                                                                                                                                                                                                                                                                                                                   |
@@ -206,11 +207,8 @@ SHA-256 of the spec a person approved, taken when they approved it; here
 `DIGEST` stands for it:
 
 ```bash
-# When the person approves spec.json:
-sha256sum spec.json | cut -d' ' -f1   # this is DIGEST
-# $(cat spec.json) drops the file's last newline, so the inline spec's
-# digest is taken from the same text:
-printf %s "$(cat spec.json)" | sha256sum | cut -d' ' -f1   # DIGEST for the inline spec
+# When the person approves spec.json, its SHA-256 is DIGEST:
+sha256sum $HOME/specs/spec.json | cut -d' ' -f1
 
 swamp workflow run @puddleworks/puddleworks-factory-build \
   --input spec=$HOME/specs/spec.json --input specDigest=DIGEST \
@@ -222,8 +220,11 @@ swamp workflow run @puddleworks/puddleworks-factory-build \
   --input targetDir=$HOME/dev/obsidian-puddle-scanner \
   --input repository=https://github.com/example/obsidian-puddle-scanner
 
+# Inline JSON is hashed exactly as passed, and $(cat) drops the last newline,
+# so DIGEST is the SHA-256 of the same text:
+S=$(cat $HOME/specs/spec.json); printf %s "$S" | sha256sum | cut -d' ' -f1
 swamp workflow run @puddleworks/puddleworks-factory-build \
-  --input "spec=$(cat spec.json)" --input specDigest=DIGEST \
+  --input "spec=$S" --input specDigest=DIGEST \
   --input targetDir=$HOME/dev/obsidian-puddle-scanner \
   --input repository=https://github.com/example/obsidian-puddle-scanner
 ```
@@ -480,6 +481,37 @@ method for it. Record the first result too, written once the draft is pushed, so
 the request shows the build is under way. A tool that matches a result to its
 request by `source`, version and spec hash can't take a build from a
 hand-written app spec, which has no `source`.
+
+### Reuse an existing extension
+
+When the check finds that a recipe or scheduled workflow in an extension that
+already exists would do the job
+([ADR 0007](https://github.com/puddle-works/puddleworks-factory/blob/main/docs/adr/0007-reuse-record-stands-in-for-a-draft.md)),
+nothing new is drafted: the skill writes the recipe or workflow into that
+extension's own repo, on a branch. Factory didn't build that repo, so it has no
+Factory draft. Record the build once, right after you make the branch, and
+`visibility`, `round` and `result` then work from that record as they do for an
+app Factory built:
+
+```bash
+swamp workflow run @puddleworks/puddleworks-factory-reuse \
+  --input name=standup-recipe --input verdict=recipe-in-our-extension \
+  --input 'extension=\@puddleworks/capture' --input 'entryPointRef=\@puddleworks/capture-standup' \
+  --input repository=https://github.com/puddle-works/puddleworks-capture \
+  --input targetDir=$HOME/w/capture-standup --input outcomeSpec=$HOME/sp/outcome.json \
+  --input specDir=$HOME/sp
+```
+
+- **Nothing is added to the repo.** The agreed outcome spec, and the acceptance
+  map the reviewer writes, stay in the run's scratch folder (`specDir`), outside
+  the checkout.
+- **The visibility check looks at the whole repo**, not only this branch's
+  changes. In an older repo it can fail on something that was there before this
+  build: its findings name each file, and `git log` on that file shows whether
+  this branch touched it.
+- **Readiness is checked by hand on this path for now.** The readiness workflow
+  says so and records nothing; the skill lists the checks. Issue #197 tracks
+  making it work here too.
 
 ## Change an app that is already built
 
