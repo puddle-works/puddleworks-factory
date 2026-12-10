@@ -2186,7 +2186,7 @@ async function reuseOf(
 }
 
 /**
- * The build visibility, round and result work on: the app's draft, as
+ * The build visibility, round, publication and result work on: the app's draft, as
  * buildOf has it, or, on a reuse path with no draft, the reuse record
  * standing in for one. A reuse build has no later requests, and its records
  * carry its name as an app's do.
@@ -3375,7 +3375,7 @@ export const model = {
     },
     reuse: {
       description:
-        "A build that writes a recipe or workflow into a repo Factory didn't build: what stands in for its draft, so visibility, round and result can work from it. Written once.",
+        "A build that writes a recipe or workflow into a repo Factory didn't build: what stands in for its draft, so visibility, round, publication and result can work from it. Written once.",
       schema: ReuseSchema,
       lifetime: "infinite" as const,
       garbageCollection: 20,
@@ -4537,7 +4537,7 @@ export const model = {
         "the repository and checkout, the request and the scratch folder outside the " +
         "checkout that holds its outcome spec and acceptance map. Writes the agreed " +
         "outcome spec, with email addresses removed, to that folder, and nothing into " +
-        "the repo. visibility, round and result then work from it; readiness is checked " +
+        "the repo. visibility, round, publication and result then work from it; readiness is checked " +
         "by hand on this path. Written once: the same again changes nothing, anything " +
         "else is refused, as is a name this instance drafted an app under.",
       arguments: ReuseArgsSchema,
@@ -5098,20 +5098,11 @@ export const model = {
           name: args.name,
           decision: args.decision,
         });
-        const raw = context.readResource
-          ? await context.readResource(args.name)
-          : null;
-        const draft = raw ? DraftSchema.safeParse(raw) : null;
-        if (!draft?.success) {
-          throw new Error(
-            `No draft of "${args.name}" has been rendered by this model instance. ` +
-              "Run @puddleworks/puddleworks-factory-build for the spec first.",
-          );
-        }
         // The decision is one build's: the request's being built, with a
-        // record of its own, in that build's checkout.
-        const build = await buildOf(context, draft.data);
-        const pkg = draft.data.modelType;
+        // record of its own, in that build's checkout. On a reuse path the
+        // package is the one the recipe or workflow went into.
+        const { build } = await anchorOf(context, args.name);
+        const pkg = build.draft.modelType;
         // swamp needs a folder to start in, and the build's checkout may be
         // gone: say so before anything is asked or set.
         const cwd = (args.targetDir ?? build.draft.targetDir).replace(
