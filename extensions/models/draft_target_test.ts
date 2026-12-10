@@ -379,3 +379,32 @@ Deno.test("target: visibility accepts another checkout of the same repo", async 
     }
   });
 });
+
+const hex = async (text: string) =>
+  [
+    ...new Uint8Array(
+      await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)),
+    ),
+  ].map((b) => b.toString(16).padStart(2, "0")).join("");
+
+// `--input "spec=$(cat spec.json)"` passes the file without its last newline,
+// so the file's sha256sum is not the inline text's (round 3 of 2026.11.30.1).
+Deno.test("target: an inline spec says its digest is of the text exactly as passed", async () => {
+  const dir = await appCheckout(REPO);
+  try {
+    const inline = EXAMPLE_TEXT.replace(/\n+$/, "");
+    await refuses(dir, "pass the file's path", dir, {
+      spec: inline,
+      specDigest: EXAMPLE_SHA256,
+    });
+    await refuses(dir, 'printf %s "$S" | sha256sum', dir, {
+      spec: inline,
+      specDigest: EXAMPLE_SHA256,
+    });
+    const ctx = makeContext();
+    await render(dir, { spec: inline, specDigest: await hex(inline) }, ctx);
+    assertEquals(ctx.writes, ["obsidian-puddle-scanner"]);
+  } finally {
+    await Deno.remove(dir, { recursive: true });
+  }
+});

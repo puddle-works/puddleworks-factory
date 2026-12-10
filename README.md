@@ -207,11 +207,8 @@ SHA-256 of the spec a person approved, taken when they approved it; here
 `DIGEST` stands for it:
 
 ```bash
-# When the person approves spec.json:
-sha256sum spec.json | cut -d' ' -f1   # this is DIGEST
-# $(cat spec.json) drops the file's last newline, so the inline spec's
-# digest is taken from the same text:
-printf %s "$(cat spec.json)" | sha256sum | cut -d' ' -f1   # DIGEST for the inline spec
+# When the person approves spec.json, its SHA-256 is DIGEST:
+sha256sum $HOME/specs/spec.json | cut -d' ' -f1
 
 swamp workflow run @puddleworks/puddleworks-factory-build \
   --input spec=$HOME/specs/spec.json --input specDigest=DIGEST \
@@ -223,8 +220,11 @@ swamp workflow run @puddleworks/puddleworks-factory-build \
   --input targetDir=$HOME/dev/obsidian-puddle-scanner \
   --input repository=https://github.com/example/obsidian-puddle-scanner
 
+# Inline JSON is hashed exactly as passed, and $(cat) drops the last newline,
+# so DIGEST is the SHA-256 of the same text:
+S=$(cat $HOME/specs/spec.json); printf %s "$S" | sha256sum | cut -d' ' -f1
 swamp workflow run @puddleworks/puddleworks-factory-build \
-  --input "spec=$(cat spec.json)" --input specDigest=DIGEST \
+  --input "spec=$S" --input specDigest=DIGEST \
   --input targetDir=$HOME/dev/obsidian-puddle-scanner \
   --input repository=https://github.com/example/obsidian-puddle-scanner
 ```

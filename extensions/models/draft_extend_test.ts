@@ -198,6 +198,34 @@ Deno.test("extend: writes the request's spec and plan in its own folder, and nev
   });
 });
 
+// The change plan is written into the app's repo, which may be public one day,
+// so an email in the request's own text is hidden there as in the spec copy.
+Deno.test("extend: an email in the request's text is hidden in the change plan and the copy", async () => {
+  await withApp("flat", async (dir, ctx) => {
+    await run(ctx, {
+      outcomeSpec: await requestB((b) => {
+        b.specification.acceptanceCriteria = [
+          { id: "L1", text: "A copy goes to orders@acme-stores.co.uk" },
+        ];
+        b.specification.recipe!.examples = [
+          { phrase: "email ops@acme.co.uk the orders", answer: "Sent." },
+        ];
+      }),
+    });
+    const after = await snapshot(dir);
+    for (
+      const path of [
+        `${B_DIR}/change-plan.v1.md`,
+        `${B_DIR}/outcome-spec.v1.json`,
+      ]
+    ) {
+      assertEquals(after[path].includes("acme-stores.co.uk"), false, path);
+      assertEquals(after[path].includes("acme.co.uk"), false, path);
+      assertStringIncludes(after[path], "(email hidden)", path);
+    }
+  });
+});
+
 Deno.test("extend: moves an old-layout app's first request into its folder, as plain renames", async () => {
   await withApp("flat", async (dir, ctx) => {
     const before = await snapshot(dir);

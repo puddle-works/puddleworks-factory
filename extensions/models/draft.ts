@@ -2064,8 +2064,9 @@ async function specFiles(root: string): Promise<RepoFile[]> {
 function latestAgreed(
   files: RepoFile[],
   dir: string,
-): { path: string; spec: OutcomeSpec } | null {
-  let best: { path: string; spec: OutcomeSpec } | null = null;
+): { path: string; spec: OutcomeSpec; raw: OutcomeSpec } | null {
+  // raw is the copy as read, with the fields parsing drops.
+  let best: { path: string; spec: OutcomeSpec; raw: OutcomeSpec } | null = null;
   for (const f of files) {
     if (!f.path.startsWith(`${dir}/`)) continue;
     if (!/^outcome-spec\.[^/]*\.json$/.test(f.path.slice(dir.length + 1))) {
@@ -2083,7 +2084,7 @@ function latestAgreed(
       !best ||
       parsed.spec.specification.version > best.spec.specification.version
     ) {
-      best = { path: f.path, spec: parsed.spec };
+      best = { path: f.path, spec: parsed.spec, raw: value as OutcomeSpec };
     }
   }
   return best;
@@ -2593,7 +2594,7 @@ function firstRequest(
   files: RepoFile[],
   recorded: RequestsRecord | null,
 ): {
-  first: { path: string; spec: OutcomeSpec } | null;
+  first: { path: string; spec: OutcomeSpec; raw: OutcomeSpec } | null;
   /** Where the first request's outcome spec is now, before any move. */
   at: string | null;
   moves: Array<[string, string]>;
@@ -3166,7 +3167,8 @@ export const model = {
         "Factory doesn't know and still matches its specHash. When the draft " +
         "record names no recipe, result takes the one tagged workflow the " +
         "manifest lists, and logs why whenever it still leaves the recipe " +
-        "out. The factory-build skill no longer uses Orca, and has a " +
+        "out. The factory-build skill no longer uses a separate worktree " +
+        "manager, and has a " +
         "reviewers setting: subagent, the default, or herdr, which starts a " +
         "fresh read-only Herdr reviewer per round in steps 6 and 10 and " +
         "records its verdict in the agent exchange. No data migration " +
@@ -3288,7 +3290,18 @@ export const model = {
         "whose extensions assess counts as our own. A new instance has none, " +
         "so @puddleworks and @mesgme are no longer ours for every team. This " +
         "upgrade gives an existing instance that has no ourCollectives " +
-        "@puddleworks and @mesgme, so its verdicts don't change.",
+        "@puddleworks and @mesgme, so its verdicts don't change. " +
+        "revise and extend hide an email written anywhere in the outcome " +
+        "spec's free text as (email hidden) in the copy and the change " +
+        "plan; revise compares the two copies as kept, so its plan lists " +
+        "every field that changed, recipe answers and fields this copy of " +
+        "the contract doesn't name included, and says when one it can't " +
+        "show did. readiness blocks an agreed phrase whose email the copy " +
+        "hides when spec/app-spec.json's recipe examples don't carry it. " +
+        "render's refusal of an inline spec says its digest is of the text " +
+        "exactly as passed. The factory-build skill finds a re-draft's " +
+        "branch on origin, as a local branch or in a worktree, and checks " +
+        "the app spec for an email before anything is committed.",
       upgradeAttributes: (old: Record<string, unknown>) =>
         "ourCollectives" in old
           ? old
@@ -3573,9 +3586,18 @@ export const model = {
         });
         const { spec, source, digest } = await loadAppSpec(args.spec, io);
         if (digest !== args.specDigest) {
+          // `$(cat FILE)` drops the file's last newline, so an inline spec
+          // never has the file's sha256sum.
+          const inline = source === "inline"
+            ? " An inline spec is hashed exactly as passed, and " +
+              '"spec=$(cat FILE)" drops the file\'s last newline: pass the ' +
+              "file's path instead, or take the digest with " +
+              'S=$(cat FILE); printf %s "$S" | sha256sum.'
+            : "";
           throw new Error(
             `The spec at ${from} has changed since it was approved: its SHA-256 is ` +
-              `${digest}, not ${args.specDigest}. Agree and approve it again, then render.`,
+              `${digest}, not ${args.specDigest}. Agree and approve it again, then render.` +
+              inline,
           );
         }
         const files = renderDraft(spec, {
@@ -4111,7 +4133,12 @@ export const model = {
           root,
           "revise",
         );
-        const changes = specChanges(old.spec, now);
+        // The old copy has its emails hidden, so compare it with the new one
+        // hidden the same way: an unchanged item then stays unchanged, and no
+        // address reaches the change plan.
+        const shownOld = withoutEmails(old.raw);
+        const shownNow = withoutEmails(agreed);
+        const changes = specChanges(shownOld, shownNow);
         const source = {
           url: now.request.url,
           version: to,
@@ -4200,7 +4227,7 @@ export const model = {
             appSpecFile,
             [
               `${dir}/change-plan.v${to}.md`,
-              changePlan(args.name, old.spec, now, changes, { later }),
+              changePlan(args.name, shownOld, shownNow, changes, { later }),
             ],
             [
               `${dir}/outcome-spec.v${to}.json`,
@@ -4407,7 +4434,9 @@ export const model = {
             extensionPlan(args.name, {
               purpose: checked.spec.specification.purpose,
               outOfScope: checked.spec.specification.outOfScope,
-            }, now),
+              // The plan goes in the app's repo, so it shows the request's
+              // text with its emails hidden, as the copy beside it does.
+            }, withoutEmails(now)),
           ]);
         }
         if (!old) {
