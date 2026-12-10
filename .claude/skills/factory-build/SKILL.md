@@ -49,13 +49,14 @@ is already built** (a newer version of a request that already has an app) and
 another request built).
 
 **Finished** means the extension is published at the version the readiness
-summary names, the PR is open for the user to merge, and the build result from
-step 12 is recorded against the request. In Capture the request then waits at
+summary names, the build result from step 12 is recorded against the request,
+and the PR is merged once its CI passes (step 13). In Capture the request then waits at
 Building for its outcome owner: a router test for a recipe spec, an acceptance
 test for an app spec (`specification.kind: app`); step 13 says which.
 
 Creating a repo, making it public and pushing to the registry are outward
-steps: ask before each one. Never merge the PR; the user does.
+steps: ask before each one. Merge the PR yourself, but only once the release is
+recorded and its CI passes (step 13); never before publishing.
 
 With the `engine` setting at `steps`, the default, the order is kept by
 following these steps, and nothing else enforces it. With `engine` at
@@ -1397,6 +1398,22 @@ owner must record before the request is Released: for a recipe, a test of the
 phrases through puddlerouter; for an app, an acceptance test of the published
 version against each agreed acceptance criterion.
 
+**Then merge the PR**, once its CI passes on the head that was published, and
+only after the build result is recorded. Check first what a merge runs in the
+app repo's CI: the template's `publish` job is a dry run, so a merge pushes
+nothing. Where the repo's CI does publish on merge (a release by pull request),
+the merge is the publish, and only the user's publish approval covers it.
+
+```bash
+gh pr checks PR_URL                      # every check pass
+gh pr merge PR_URL --merge --match-head-commit HEAD
+```
+
+`HEAD` is the head that was published (`git -C W rev-parse HEAD`). A failing or
+pending check, or a head that moved, means don't merge: tell the user. Then
+remove `W` and the `draft/NAME` branch, local and remote, after
+`git -C W log --oneline origin/main..HEAD` prints nothing once fetched.
+
 ## Driving Stagecraft
 
 Follow this instead of the step order above when `ENGINE` is `stagecraft`, for
@@ -1528,7 +1545,8 @@ unless `package-visibility` says the package was public before this build. With
 `publish-request`'s `head` and `version`, from `W` checked out at
 `head`, run `(cd W && make publish VISIBILITY=MV)`, whatever the user
 decided. Don't touch the GitHub repo's visibility here. Never pass
-`--visibility` or `--yes`, and never merge the PR. Record `release`, with `D`
+`--visibility` or `--yes`, and don't merge the PR yet: step 13 merges it once
+`record` is done. Record `release`, with `D`
 `publish-request`'s `visibility`, the user's decision:
 
 ```json
@@ -1555,6 +1573,7 @@ because the package is public, stop and tell the user (`rework`, manual),
 rather than record `private` for a package that is public. After
 `released-public` there was none either: run step 12's check for `PV` =
 `public` first, with the name of the person who gave `publish-approval`.
+Once `recorded` takes it to `done`, merge the PR as step 13 says.
 
 **Publication.** Only for a public decision. Making it public can't be undone,
 so ask the user again with `AskUserQuestion`, naming the package. Only on yes,

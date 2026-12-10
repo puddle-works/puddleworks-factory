@@ -62,8 +62,9 @@ definition:
     public-go-ahead), a review past the limit (a cycle override), a duplicate
     (duplicate-confirmation) and abandoning (abandon-confirmation). Each
     approval is bound to the products recorded before it, so changing what
-    was approved voids it. Approving publishing is never approval to merge;
-    the person merges the PR.
+    was approved voids it. Approving publishing is never approval to merge
+    before the release: the driver merges the PR once the release is
+    recorded and its CI passes (the skill's step 13).
 
   stages:
     - id: intake
@@ -1370,7 +1371,7 @@ definition:
           repo (route reuse) it says readiness is checked by hand: do the
           skill's by-hand checks and record readiness from them. Only if it is ready, record
           publish-request, show the person it and readiness's summary exactly,
-          and ask for publish-approval. Never merge the PR.
+          and ask for publish-approval. Don't merge the PR here.
         let:
           commit: artifacts["change-summary"].payload.commit
           # What manifest.yaml says, not the person's choice: the publish

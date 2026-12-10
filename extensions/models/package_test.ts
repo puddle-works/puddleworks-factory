@@ -1869,3 +1869,25 @@ Deno.test("package: a revision is proposed from the export, not the app repo's c
   assertStringIncludes(section, "SP/outcome-spec.latest.json");
   assertStringIncludes(section, "(email hidden)");
 });
+
+// The operator merges the PRs the Factory opens once their CI passes: the
+// builder merges the app's PR after the release, never before it.
+Deno.test("package: the skill merges the PR once its CI passes, after the release", async () => {
+  const skill = (await Deno.readTextFile(SKILL)).replace(/\s+/g, " ");
+  assertEquals(skill.includes("Never merge the PR; the user does."), false);
+  assertEquals(skill.includes("the PR is open for the user to merge"), false);
+  assertEquals(skill.includes("and never merge the PR."), false);
+  const report = (await section("Step 13: Report")).replace(/\s+/g, " ");
+  for (
+    const want of [
+      "gh pr merge",
+      "--match-head-commit",
+      "once its CI passes",
+      "publish on merge",
+    ]
+  ) assertStringIncludes(report, want);
+  const definition = (await Deno.readTextFile(
+    new URL("docs/stagecraft/factory-build.yaml", ROOT),
+  )).replace(/\s+/g, " ");
+  assertEquals(definition.includes("the person merges the PR"), false);
+});
