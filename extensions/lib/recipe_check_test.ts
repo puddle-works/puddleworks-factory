@@ -309,6 +309,7 @@ const readingApp = () => [READ_MANIFEST, ...files().slice(1)];
 /** A `swamp` that also loads the app and runs it, on a clock it moves itself. */
 function appSwamp(over: {
   methods?: string[];
+  required?: string[];
   runSeconds?: number;
   runResult?: Record<string, unknown>;
   cutOff?: boolean;
@@ -326,6 +327,13 @@ function appSwamp(over: {
         code: 0,
         stdout: JSON.stringify({
           methods: (over.methods ?? ["run"]).map((name) => ({ name })),
+          globalArguments: {
+            type: "object",
+            properties: Object.fromEntries(
+              (over.required ?? []).map((name) => [name, {}]),
+            ),
+            required: over.required ?? [],
+          },
         }),
         stderr: "",
       };
@@ -470,6 +478,89 @@ Deno.test("speed: an app that may change things is never run", async () => {
   assertStringIncludes(got.line!, "Speed not timed");
   assertStringIncludes(got.line!, "may change things");
   assertEquals(got.examples?.map((e) => e.detail), [NOT_RUN, NOT_RUN]);
+});
+
+Deno.test("speed: the recipe's instance is made before it is timed", async () => {
+  const seen: string[][] = [];
+  const reads: unknown[] = [];
+  const { run, now } = appSwamp({ seen, reads });
+  const got = await recipeReadiness(
+    readingApp(),
+    draft(["show issue 42"]),
+    run,
+    {
+      dir: "/w/app",
+      now,
+    },
+  );
+  assertEquals(reads, [["@acme/my-app run"]]);
+  assertStringIncludes(got.line!, "Slowest run");
+  const create = seen.findIndex((a) =>
+    a.join(" ") === "behavior create @acme/my-app my-app-model --json"
+  );
+  assertEquals(create >= 0, true);
+  assertEquals(create < seen.findLastIndex((a) => a.includes("execute")), true);
+});
+
+Deno.test("speed: a required setting is copied from the app's committed instance", async () => {
+  const seen: string[][] = [];
+  const reads: unknown[] = [];
+  const { run, now } = appSwamp({ seen, reads, required: ["allowedOwners"] });
+  const instance = {
+    path: "models/@acme/my-app/my-app-model.yaml",
+    text:
+      "type: '@acme/my-app'\nname: my-app-model\nglobalArguments:\n  allowedOwners: [acme, puddle]\n  label: x\n",
+  };
+  // Another type's instance with the same name must not be used.
+  const other = {
+    path: "models/@acme/other/my-app-model.yaml",
+    text:
+      "type: '@acme/other'\nname: my-app-model\nglobalArguments:\n  allowedOwners: [wrong]\n",
+  };
+  const got = await recipeReadiness(
+    [...readingApp(), other, instance],
+    draft(["show issue 42"]),
+    run,
+    { dir: "/w/app", now },
+  );
+  assertEquals(reads, [["@acme/my-app run"]]);
+  assertStringIncludes(got.line!, "Slowest run");
+  assertEquals(
+    seen.find((a) =>
+      a[0] === "behavior" && a[1] === "create" && a[2] === "@acme/my-app"
+    ),
+    [
+      "behavior",
+      "create",
+      "@acme/my-app",
+      "my-app-model",
+      "--global-arg",
+      'allowedOwners:json=["acme","puddle"]',
+      "--global-arg",
+      'label:json="x"',
+      "--json",
+    ],
+  );
+});
+
+Deno.test("speed: a required setting with no value is named, and nothing is run", async () => {
+  const seen: string[][] = [];
+  const reads: unknown[] = [];
+  const { run, now } = appSwamp({ seen, reads, required: ["allowedOwners"] });
+  const got = await recipeReadiness(readingApp(), draft(), run, {
+    dir: "/w/app",
+    now,
+  });
+  assertEquals(reads, []);
+  assertEquals(got.blockers, []);
+  assertStringIncludes(
+    got.line!,
+    "Speed not timed: allowedOwners is required and readiness has no value for it",
+  );
+  assertEquals(
+    seen.some((a) => a.join(" ").startsWith("behavior create @acme/my-app")),
+    false,
+  );
 });
 
 Deno.test("speed: only effects-read without effects-write counts as only reading", async () => {
