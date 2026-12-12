@@ -825,14 +825,22 @@ async function deno(cwd: string, ...args: string[]): Promise<void> {
   assertEquals(out.code, 0, `deno ${args.join(" ")} failed:\n${text}`);
 }
 
-for (const input of [OBSIDIAN, AWKWARD]) {
-  Deno.test(`acceptance: ${input.name} draft passes deno check, fmt and its own tests`, async () => {
+/** An app with no settings (puddleworks-factory#208). */
+const NO_SETTINGS: AppSpec = {
+  ...OBSIDIAN,
+  name: "settings-free",
+  specification: { ...OBSIDIAN_SPEC, settings: [] },
+};
+
+for (const input of [OBSIDIAN, AWKWARD, NO_SETTINGS]) {
+  Deno.test(`acceptance: ${input.name} draft passes deno check, fmt, lint and its own tests`, async () => {
     const dir = await Deno.makeTempDir({ prefix: "puddle-draft-" });
     try {
       await writeDraft(dir, input);
       const base = input.name.replaceAll("-", "_");
       // swamp extension quality and push refuse source deno fmt would change.
       await deno(dir, "fmt", "--check", "extensions/");
+      await deno(dir, "lint", "extensions/");
       await deno(
         dir,
         "check",
