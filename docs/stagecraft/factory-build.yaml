@@ -62,8 +62,9 @@ definition:
     public-go-ahead), a review past the limit (a cycle override), a duplicate
     (duplicate-confirmation) and abandoning (abandon-confirmation). Each
     approval is bound to the products recorded before it, so changing what
-    was approved voids it. Approving publishing is never approval to merge;
-    the person merges the PR.
+    was approved voids it. Approving publishing is never approval to merge
+    before the release: the driver merges the PR once the release is
+    recorded and its CI passes (the skill's step 13).
 
   stages:
     - id: intake
@@ -268,8 +269,8 @@ definition:
           checkout exists, here or in create-repo, run Factory's reuse
           workflow (@puddleworks/puddleworks-factory-reuse) once, with the
           outcome spec recorded as spec and the run's scratch folder, outside
-          the checkout, as specDir. Factory's visibility, round and result
-          workflows then work from that record; readiness is checked by hand.
+          the checkout, as specDir. Factory's visibility, round, publication
+          and result workflows then work from that record; readiness is checked by hand.
       evidence:
         - name: target
           schema:
@@ -1370,7 +1371,7 @@ definition:
           repo (route reuse) it says readiness is checked by hand: do the
           skill's by-hand checks and record readiness from them. Only if it is ready, record
           publish-request, show the person it and readiness's summary exactly,
-          and ask for publish-approval. Never merge the PR.
+          and ask for publish-approval. Don't merge the PR here.
         let:
           commit: artifacts["change-summary"].payload.commit
           # What manifest.yaml says, not the person's choice: the publish
@@ -1606,17 +1607,30 @@ definition:
           visibility private. Only when package-visibility says the package
           was public before this build does the manifest say public: that
           push is public, so record visibility public and take
-          released-public.
+          released-public. Push from the approved head {{head}} and record it
+          as head, with visibility how it was pushed: record checks both
+          against the approval, and a release recorded without them can't be
+          recorded again once it has left this stage.
         let:
           commit: artifacts["change-summary"].payload.commit
+          head: artifacts["publish-request"].payload.head
       evidence:
         - name: release
           schema:
             type: object
-            required: [via, commit, url]
+            required: [via, commit, url, head, visibility]
             properties:
               via: { enum: [registry-push, pull-request] }
               commit: { type: string, pattern: "^[0-9a-f]{40}$" }
+              head:
+                description: >-
+                  The publish-request head that was pushed or merged, which
+                  record checks against the approval.
+                type: string
+                pattern: "^[0-9a-f]{40}$"
+              visibility:
+                description: How the package was pushed.
+                enum: [public, private]
               mergeCommit: { type: string, pattern: "^[0-9a-f]{40}$" }
               url: { type: string, format: uri }
               version:
@@ -1651,6 +1665,15 @@ definition:
                   evidence["release"].payload.commit ==
                   artifacts["change-summary"].payload.commit
                 message: the release must ship the reviewed commit
+            - type: cel
+              config:
+                expr: >-
+                  "publish-request" in artifacts &&
+                  evidence["release"].payload.head ==
+                  artifacts["publish-request"].payload.head
+                message: >-
+                  the release must be of the approved head: record the
+                  publish-request head that was pushed as head
             - type: cel
               config:
                 expr: >-
@@ -1699,6 +1722,15 @@ definition:
             - type: cel
               config:
                 expr: >-
+                  "publish-request" in artifacts &&
+                  evidence["release"].payload.head ==
+                  artifacts["publish-request"].payload.head
+                message: >-
+                  the release must be of the approved head: record the
+                  publish-request head that was pushed as head
+            - type: cel
+              config:
+                expr: >-
                   evidence["release"].payload.via != "registry-push" ||
                   ("manifestVersion" in artifacts["change-summary"].payload &&
                   evidence["release"].payload.version ==
@@ -1742,6 +1774,15 @@ definition:
                   evidence["release"].payload.commit ==
                   artifacts["change-summary"].payload.commit
                 message: the release must ship the reviewed commit
+            - type: cel
+              config:
+                expr: >-
+                  "publish-request" in artifacts &&
+                  evidence["release"].payload.head ==
+                  artifacts["publish-request"].payload.head
+                message: >-
+                  the release must be of the approved head: record the
+                  publish-request head that was pushed as head
             - type: cel
               config:
                 expr: >-
@@ -2365,6 +2406,32 @@ scenarios:
           "record": { "evidence": "release" },
           "payload": {
             "via": "registry-push",
+            "commit": "1111111111111111111111111111111111111111",
+            "url": "https://swamp-club.com/extensions/@puddleworks/tide-times",
+            "version": "2026.11.12.1",
+            "visibility": "private",
+            "decision": "private",
+          },
+          "expect": { "refused": "head" },
+          "note": "puddleworks-factory#158: a release without the head it pushed is refused here, not at record",
+        }
+      - {
+          "record": { "evidence": "release" },
+          "payload": {
+            "via": "registry-push",
+            "commit": "1111111111111111111111111111111111111111",
+            "url": "https://swamp-club.com/extensions/@puddleworks/tide-times",
+            "version": "2026.11.12.1",
+            "head": "2222222222222222222222222222222222222222",
+            "visibility": "private",
+            "decision": "private",
+          },
+        }
+      - { "move": "released", "expect": { "refused": "approved head" } }
+      - {
+          "record": { "evidence": "release" },
+          "payload": {
+            "via": "registry-push",
             "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
             "url": "https://swamp-club.com/extensions/@puddleworks/tide-times",
             "version": "2026.11.12.1",
@@ -2571,6 +2638,32 @@ scenarios:
           },
         }
       - { "move": "checked" }
+      - {
+          "record": { "evidence": "release" },
+          "payload": {
+            "via": "registry-push",
+            "commit": "1111111111111111111111111111111111111111",
+            "url": "https://swamp-club.com/extensions/@puddleworks/tide-times",
+            "version": "2026.11.12.1",
+            "visibility": "private",
+            "decision": "public",
+          },
+          "expect": { "refused": "head" },
+          "note": "puddleworks-factory#158: a release without the head it pushed is refused here, not at record",
+        }
+      - {
+          "record": { "evidence": "release" },
+          "payload": {
+            "via": "registry-push",
+            "commit": "1111111111111111111111111111111111111111",
+            "url": "https://swamp-club.com/extensions/@puddleworks/tide-times",
+            "version": "2026.11.12.1",
+            "head": "2222222222222222222222222222222222222222",
+            "visibility": "private",
+            "decision": "public",
+          },
+        }
+      - { "move": "make-public", "expect": { "refused": "approved head" } }
       - {
           "record": { "evidence": "release" },
           "payload": {

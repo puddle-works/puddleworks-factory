@@ -1,0 +1,82 @@
+{
+  "extension": "@puddleworks/puddleworks-factory",
+  "version": "2026.12.09.1",
+  "reviewedAt": "2026-12-10T14:57:43Z",
+  "dimensions": [
+    {
+      "id": "credentials-secrets",
+      "verdict": "pass",
+      "note": "Round 2 (commit 636f75c740bda8928f4e385e9480ed549d60cbc8, diff from 53234fe945e8319a3c4f35fefea5a2d035b11d32, 5 files) does not touch this dimension: round 1's verdict and note carry. Round 1 note: Read at 53234fe945e8319a3c4f35fefea5a2d035b11d32, diff from abe6112. The new ourCollectives global argument (draft.ts:1256-1265) is a list of collective names, no credential. The reuse method takes no credential and copies the outcome spec through withoutEmails (draft.ts:4605-4609); hideEmails now also hides addresses written into free text (outcome_spec_v1.ts:106-150). A scan of the shipped files (README.md, LICENSE, docs/stagecraft/factory-build.yaml, SKILL.md, draft.ts, web.ts, extensions/lib, extensions/contracts, workflows) for home paths, addresses and token shapes found none outside test files and example.com. The earlier report's verdict otherwise carries."
+    },
+    {
+      "id": "logging-quality",
+      "verdict": "pass",
+      "note": "Round 2 (commit 636f75c740bda8928f4e385e9480ed549d60cbc8, diff from 53234fe945e8319a3c4f35fefea5a2d035b11d32, 5 files) does not touch this dimension: round 1's verdict and note carry. Round 1 note: reuse logs what it starts on with placeholders before any I/O (draft.ts:4545-4548) and logs a repeat that changes nothing (draft.ts:4600-4602). visibility, round and result keep their opening log lines; anchorOf adds none of its own, which is fine. Not touched otherwise; the earlier verdict carries."
+    },
+    {
+      "id": "error-handling",
+      "verdict": "pass",
+      "note": "publication's error with neither a draft nor a reuse record now comes from anchorOf and names both workflows to run (draft.ts:2203-2210), covered by the extended test; the misleading 'Run build first' refusal on the reuse path is gone. A missing checkout is still refused before anything is set, with the same message (draft.ts:5106-5126). Otherwise untouched; round 1's verdict carries: reuse checks the reserved prefix, an existing draft of the name, the repository link, the checkout, that specDir is absolute and outside the checkout, and a differing earlier record, all before it writes (draft.ts:4549-4603). requestsOf now refuses an unparseable requests record instead of treating it as none (draft.ts:2098-2107). render's digest refusal says how an inline spec is hashed (draft.ts:3588-3599). The misleading 'No draft ... Run build first' from publication on the reuse path is counted under api-contracts."
+    },
+    {
+      "id": "testing-completeness",
+      "verdict": "pass",
+      "note": "deno test -A --permit-no-files: ok | 923 passed | 0 failed (35s), one more than round 1's 922. deno fmt --check: Checked 142 files, clean. New test draft_reuse_test.ts 'publication: runs from the reuse record, on the package the recipe went into' stubs io.fetch and runSwamp and checks the swamp command, the registry URL and the publication record's extension, decision and problems; the 'neither a draft nor a reuse record' test now also covers publication. Round 1's gap (no test ran publication on the reuse path) is closed. Not re-run: deno lint (round 1: 100 problems, 96 of them no-import-prefix on pinned specifiers; the new jsr:@std/testing@1.0.21 import adds the same kind)."
+    },
+    {
+      "id": "idempotency-resilience",
+      "verdict": "pass",
+      "note": "publication on the reuse path keeps the method's existing behaviour: running it again sets nothing already set and rewrites the same publication-NAME record. Otherwise untouched; round 1's verdict carries: reuse is written once: the same arguments again change nothing and anything else is refused, with the stored record unchanged (draft.ts:4590-4603, draft_reuse_test.ts:230-250). Key order of the comparison matches ReuseSchema's, so a stored record round-trips. Not re-run: the earlier report's low (1), revise in a stale checkout rewriting a request's entry without its published, still reads the same at draft.ts:4198-4213; I did not reproduce it."
+    },
+    {
+      "id": "api-contracts",
+      "verdict": "pass",
+      "note": "Round 1's issue is closed. At 636f75c740bda8928f4e385e9480ed549d60cbc8, publication gets its build from anchorOf (draft.ts:5104) instead of requiring a draft, and its package is build.draft.modelType, which anchorOf sets to the reuse record's extension (draft.ts:2194-2230); the draft path is unchanged (anchorOf returns buildOf(context, draft.data), as before). Round 1's repro (/private/tmp/claude-501/s/061787168336/scratchpad/repro/reuse_publication_test.ts, run with --config deno.json) now gets past the method: after reuse, publication with decision=private runs swamp extension visibility @puddleworks/stock and writes publication-stock-reorder; its only problem is the real registry saying the made-up package doesn't exist, as expected. The record is written under build.record(publication) = publication-NAME, the name result reads (draft.ts:3768-3790) and step 12's V query reads. SKILL.md:1679-1681, ADR 0007 and factory-build.yaml now name publication with visibility, round and result. Unreproduced notes, not issues: step 12's public command starts with gh repo edit ORG/NAME (SKILL.md:1261) and describes the package as $COLLECTIVE/NAME (SKILL.md:1267-1268); on the reuse path the repo and package are the existing ones, not ORG/NAME, and the reuse section doesn't say to adjust that line (this text predates the diff; with && a missing ORG/NAME stops before publication). Nit: workflow-publication.yaml's name input still says 'as drafted by ...-build', as round, visibility and result's do."
+    },
+    {
+      "id": "resource-management",
+      "verdict": "pass",
+      "note": "Round 2 (commit 636f75c740bda8928f4e385e9480ed549d60cbc8, diff from 53234fe945e8319a3c4f35fefea5a2d035b11d32, 5 files) does not touch this dimension: round 1's verdict and note carry. Round 1 note: reuse creates only specDir, outside the checkout, and the outcome-spec copy in it (draft.ts:4605-4609); nothing temporary is left. Other temp-folder and subprocess handling is unchanged; the earlier verdict carries."
+    },
+    {
+      "id": "published-surface-hygiene",
+      "verdict": "pass",
+      "note": "SWAMP_EXTENSION_REVIEW_DIR=/private/tmp swamp extension push manifest.yaml --dry-run --json: contentHash 744294bff53d09d4eb2ff50455e34718a4e2b41c8f535f22872061e7cff88441, matching the expected hash; status dry_run; the only warning is adversarial-review-report; registryChecks has 4 entries, as in round 1. The diff's text changes (SKILL.md, ADR 0007, factory-build.yaml, draft.ts descriptions) hold no addresses, home paths, hosts or token shapes; the new test file is not shipped content."
+    },
+    {
+      "id": "schema-strictness",
+      "verdict": "pass",
+      "note": "Round 2 (commit 636f75c740bda8928f4e385e9480ed549d60cbc8, diff from 53234fe945e8319a3c4f35fefea5a2d035b11d32, 5 files) does not touch this dimension: round 1's verdict and note carry. Round 1 note: ReuseSchema (records.ts:59-81) and ReuseArgsSchema (draft.ts:1547-1573) are plain z.objects; verdict is an enum of the four reuse verdicts, extension and entryPointRef reuse BuildResultSchema's patterns, now allowing nested names (build_result_v1.ts:75-81). ourCollectives entries must match ^@[a-z0-9-]+$ (draft.ts:1260). ExtensionNameSchema refuses empty, . and .. parts (assess.ts:42-50). The reuse record is written through checkedResource. Nit: repository is z.string().min(1) in the schema, but checkLink checks it before any write (draft.ts:4557)."
+    },
+    {
+      "id": "lifetime-gc",
+      "verdict": "pass",
+      "note": "Round 2 (commit 636f75c740bda8928f4e385e9480ed549d60cbc8, diff from 53234fe945e8319a3c4f35fefea5a2d035b11d32, 5 files) does not touch this dimension: round 1's verdict and note carry. Round 1 note: The new reuse resource sets lifetime infinite and garbageCollection 20 (draft.ts:3376-3382), like the other ten. web has no resources."
+    },
+    {
+      "id": "crud-completeness",
+      "verdict": "pass",
+      "note": "Round 2 (commit 636f75c740bda8928f4e385e9480ed549d60cbc8, diff from 53234fe945e8319a3c4f35fefea5a2d035b11d32, 5 files) does not touch this dimension: round 1's verdict and note carry. Round 1 note: Not a CRUD lifecycle model: the methods are the steps of one build, and reuse is one more step that writes its record once. Nothing to delete or update by design; the earlier report's na carries in substance."
+    },
+    {
+      "id": "preflight-checks",
+      "verdict": "pass",
+      "note": "draft-rendered already passed for a reuse record (draft.ts:3417-3426); publication now also works from it, so round 1's note that publication refused with a misleading message after that check passed no longer applies. planReview, revise, extend and readiness still refuse in their own checks on a reuse build, as round 1 noted; readiness's refusal is reuse-specific and the skill says it is checked by hand. Not otherwise touched by the diff."
+    },
+    {
+      "id": "instance-names",
+      "verdict": "pass",
+      "note": "Round 2 (commit 636f75c740bda8928f4e385e9480ed549d60cbc8, diff from 53234fe945e8319a3c4f35fefea5a2d035b11d32, 5 files) does not touch this dimension: round 1's verdict and note carry. Round 1 note: reuse- joins RESOURCE_PREFIX (names.ts:29) and no prefix starts another. reuse refuses a name with a reserved prefix and a name this instance drafted (draft.ts:4549-4556); anchorOf prefers a draft over a reuse record of the same name (draft.ts:2194-2206). Unreproduced nit: render does not look for a reuse record of the name it drafts, so a later draft would shadow an earlier reuse build of that name."
+    },
+    {
+      "id": "data-access",
+      "verdict": "pass",
+      "note": "Round 2 (commit 636f75c740bda8928f4e385e9480ed549d60cbc8, diff from 53234fe945e8319a3c4f35fefea5a2d035b11d32, 5 files) does not touch this dimension: round 1's verdict and note carry. Round 1 note: reuseOf and anchorOf read stored state with context.readResource only (draft.ts:2178-2232); the pre-flight check still lists names with findAllForModel. Unchanged otherwise; the earlier verdict carries."
+    },
+    {
+      "id": "version-upgrades",
+      "verdict": "pass",
+      "note": "Round 2 (commit 636f75c740bda8928f4e385e9480ed549d60cbc8, diff from 53234fe945e8319a3c4f35fefea5a2d035b11d32, 5 files) does not touch this dimension: round 1's verdict and note carry. Round 1 note: manifest.yaml, draft (draft.ts:2899) and web (web.ts:29) are all at 2026.12.09.1, each with an upgrade entry to it. draft's upgradeAttributes (draft.ts:3286-3308) is pure and gives an instance without ourCollectives @puddleworks and @mesgme, so existing instances' assess verdicts don't change, as its description says; new instances default to [] (typeScope alone). web's is a no-op bump. The dry run shows no versionDrift or versionBumpUpgrade warning."
+    }
+  ]
+}

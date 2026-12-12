@@ -49,13 +49,14 @@ is already built** (a newer version of a request that already has an app) and
 another request built).
 
 **Finished** means the extension is published at the version the readiness
-summary names, the PR is open for the user to merge, and the build result from
-step 12 is recorded against the request. In Capture the request then waits at
+summary names, the build result from step 12 is recorded against the request,
+and the PR is merged once its CI passes (step 13). In Capture the request then waits at
 Building for its outcome owner: a router test for a recipe spec, an acceptance
 test for an app spec (`specification.kind: app`); step 13 says which.
 
 Creating a repo, making it public and pushing to the registry are outward
-steps: ask before each one. Never merge the PR; the user does.
+steps: ask before each one. Merge the PR yourself, but only once the release is
+recorded and its CI passes (step 13); never before publishing.
 
 With the `engine` setting at `steps`, the default, the order is kept by
 following these steps, and nothing else enforces it. With `engine` at
@@ -216,12 +217,21 @@ Below:
 - The contracts are in `docs/contracts/` in the puddleworks-factory repo.
 
 **When the spec came from Capture**, take Capture's own commands from the
-builder quick start (`QUICKSTART.md` in builder-workbench, the repo you run
-/factory-build from), under `## Capture steps`: `### Get the spec again to check
-the version` for steps 3 and 12, `### Record a build result` for steps 5 and 13
-and the reuse paths, and `### Propose a revision`. This skill doesn't repeat
-them. For a spec from another tool, use that tool's own way to export a request
-and to record a result.
+public page [Capture steps for a factory build](https://raw.githubusercontent.com/puddle-works/agent-exchange/main/docs/capture-steps.md),
+under `## Capture steps`: `### Get the agreed spec` for the spec itself,
+`### Get the spec again to check the version` for steps 3 and 12,
+`### Record a build result` for steps 5 and 13 and the reuse paths,
+`### Record a router test` and `### Propose a revision`. This skill doesn't
+repeat them. Check you can read it before step 1:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/puddle-works/agent-exchange/main/docs/capture-steps.md | grep -q '^## Capture steps' && echo readable
+```
+
+If that doesn't print `readable`, stop: tell the user the Capture steps are at
+that address, and wait until they can open it or give you the page. Don't guess
+Capture's commands. For a spec from another tool, use that tool's own way to
+export a request and to record a result.
 
 ## Step 1: Make sure the factory model exists
 
@@ -430,7 +440,7 @@ agreed at. Whoever handed over the spec may have revised it in the tool it came
 from since, and that tool then refuses a build result for the old version, after
 the whole build. This is the cheapest point to stop. Get the request's outcome
 spec again the way you got `OUTCOME`, and save it as
-`SP/outcome-spec.latest.json`. From Capture, the quick start's `### Get the
+`SP/outcome-spec.latest.json`. From Capture, the Capture steps' `### Get the
 spec again to check the version` writes that file; from a URL, fetch it again.
 Factory shares no code with that tool, so it reads only what the tool exports.
 Then, with `A` the app spec (step 12 runs this again with `W/spec/app-spec.json`):
@@ -1349,7 +1359,7 @@ swamp workflow run @puddleworks/puddleworks-factory-result --input name=NAME \
 
 The last step is to record the file against the request, in the tool the spec
 came from. Factory doesn't call that tool; the builder runs its own method,
-which for Capture is the quick start's `### Record a build result`. Give the
+which for Capture is the Capture steps' `### Record a build result`. Give the
 user the file's full path (`echo SP/NAME.build-result.json`, with `SP`
 absolute), because Capture reads a relative path from its own repo, not this
 one. Record the result from step 5 and the one from step 12 the same way.
@@ -1375,7 +1385,7 @@ jq -r '.specification.kind // "recipe"' OUTCOME
   spec, exactly. Then the request's outcome owner, not you, installs the
   published version on their own desk, sends each agreed phrase through
   puddlerouter, and records what happened with Capture's `record_router_test`
-  (the quick start's `### Record a router test`). Until they do, Capture keeps
+  (the Capture steps' `### Record a router test`). Until they do, Capture keeps
   the request at Building. If the result's log said it left out the recipe,
   Capture can't release it either: tell the user why.
 - `app`: the app has no recipe, so the result's log saying it left out the
@@ -1396,6 +1406,22 @@ and if `Recipe: none`, say why. For a request in Capture, say what the outcome
 owner must record before the request is Released: for a recipe, a test of the
 phrases through puddlerouter; for an app, an acceptance test of the published
 version against each agreed acceptance criterion.
+
+**Then merge the PR**, once its CI passes on the head that was published, and
+only after the build result is recorded. Check first what a merge runs in the
+app repo's CI: the template's `publish` job is a dry run, so a merge pushes
+nothing. Where the repo's CI does publish on merge (a release by pull request),
+the merge is the publish, and only the user's publish approval covers it.
+
+```bash
+gh pr checks PR_URL                      # every check pass
+gh pr merge PR_URL --merge --match-head-commit HEAD
+```
+
+`HEAD` is the head that was published (`git -C W rev-parse HEAD`). A failing or
+pending check, or a head that moved, means don't merge: tell the user. Then
+remove `W` and the `draft/NAME` branch, local and remote, after
+`git -C W log --oneline origin/main..HEAD` prints nothing once fetched.
 
 ## Driving Stagecraft
 
@@ -1528,7 +1554,8 @@ unless `package-visibility` says the package was public before this build. With
 `publish-request`'s `head` and `version`, from `W` checked out at
 `head`, run `(cd W && make publish VISIBILITY=MV)`, whatever the user
 decided. Don't touch the GitHub repo's visibility here. Never pass
-`--visibility` or `--yes`, and never merge the PR. Record `release`, with `D`
+`--visibility` or `--yes`, and don't merge the PR yet: step 13 merges it once
+`record` is done. Record `release`, with `D`
 `publish-request`'s `visibility`, the user's decision:
 
 ```json
@@ -1555,6 +1582,7 @@ because the package is public, stop and tell the user (`rework`, manual),
 rather than record `private` for a package that is public. After
 `released-public` there was none either: run step 12's check for `PV` =
 `public` first, with the name of the person who gave `publish-approval`.
+Once `recorded` takes it to `done`, merge the PR as step 13 says.
 
 **Publication.** Only for a public decision. Making it public can't be undone,
 so ask the user again with `AskUserQuestion`, naming the package. Only on yes,
@@ -1658,8 +1686,8 @@ too, so wherever steps 10 to 13 say `W/RQ`, use `SP`. `already has a reuse
 record` means the name was used for another build: pick another.
 
 Then do steps 9 to 13 against that repo, asking before creating a repo, opening
-the PR and publishing. The visibility, round and result workflows take `NAME`
-and work from the record:
+the PR and publishing. The visibility, round, publication and result workflows
+take `NAME` and work from the record:
 
 - **Step 9's visibility check reads the whole repo**, not only this branch's
   changes, so it can fail on something that was there before. Each finding
@@ -1759,7 +1787,7 @@ write them:
 If building shows the agreed spec has to change, propose the change in Capture
 rather than building past it. Get the request's spec again, as step 3 does, into
 `SP/outcome-spec.latest.json`, edit that file's `specification`, and propose it
-with the quick start's `### Propose a revision`, giving that file's **absolute**
+with the Capture steps' `### Propose a revision`, giving that file's **absolute**
 path and a one-sentence reason. Never start from `W/RQ/outcome-spec.vN.json`:
 its emails show as `(email hidden)`, which Capture would take as the new text. Capture proposes it to
 the outcome owner as version `N+1`; once they agree and it is exported, revise

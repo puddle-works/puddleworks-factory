@@ -26,10 +26,12 @@ definition took the review round as `kind: unrecorded`.
    package, the workflow, the repository, the checkout, the request and its
    source. The same record again changes nothing; a different one under the same
    name is refused.
-2. **Visibility, round and result work from it.** Round writes a real round
-   record from the publish dry run's review skeleton, so Stagecraft no longer
-   takes `kind: unrecorded`. Result writes the build result from the record and
-   the recipe that answers the agreed phrases.
+2. **Visibility, round, publication and result work from it.** Round writes a
+   real round record from the publish dry run's review skeleton, so Stagecraft
+   no longer takes `kind: unrecorded`. Result writes the build result from the
+   record and the recipe that answers the agreed phrases. Publication checks the
+   package the recipe or workflow went into (added after the 2026.12.09.1
+   release review found step 12 still needed a draft).
 3. **The outcome spec and acceptance map stay in the run's scratch folder**,
    outside the repo (RU2 a). Nothing is written into a repo Factory didn't
    build.
@@ -42,7 +44,8 @@ definition took the review round as `kind: unrecorded`.
 
 ## Consequences
 
-- A reuse build no longer needs workarounds at visibility, round and result.
+- A reuse build no longer needs workarounds at visibility, round, publication
+  and result.
 - The visibility check can fail on problems that were in the repo before the
   build. Its findings name each file, and the skill shows the builder how to
   tell whether the branch touched it; fixing older problems is the user's call.

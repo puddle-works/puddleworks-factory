@@ -115,6 +115,9 @@ Deno.test("package: a factory-build.json that still sets worktrees keeps working
 });
 
 const SKILL = new URL(".claude/skills/factory-build/SKILL.md", ROOT);
+/** The public page with Capture's steps for a factory build. */
+const CAPTURE_STEPS =
+  "https://raw.githubusercontent.com/puddle-works/agent-exchange/main/docs/capture-steps.md";
 const SETTINGS_KEYS = [
   "org",
   "template",
@@ -136,7 +139,10 @@ Deno.test("package: the skill has no Puddleworks setup outside its Settings sect
   const skill = await Deno.readTextFile(SKILL);
   const rest = await skillOutsideSettings();
   assertEquals(skill.includes("\n## Settings"), true, "no Settings section");
-  assertEquals(/puddle-works/.test(rest), false, "a literal org or template");
+  // The one exception: the public page Capture's steps are on, wherever the
+  // apps are built.
+  const rest2 = rest.replaceAll(CAPTURE_STEPS, "");
+  assertEquals(/puddle-works/.test(rest2), false, "a literal org or template");
   assertEquals(/Puddleworks' own/.test(skill), false, "the own-procedure line");
   assertEquals(rest.includes('--author="Claude Code'), false, "fixed author");
   assertEquals(/Co-Authored-By: Claude/.test(rest), false, "fixed trailer");
@@ -1031,6 +1037,25 @@ Deno.test("package: the skill's steps are numbered 1 to N in the order they run"
   assertEquals(/^## Step 13: Report$/m.test(skill), true, "## Step 13");
 });
 
+Deno.test("package: the skill takes Capture's commands from a public page, and stops when it can't read it", async () => {
+  const skill = await Deno.readTextFile(SKILL);
+  assertEquals(skill.includes(CAPTURE_STEPS), true, "links the public page");
+  // A team that installs Factory from the registry can't read a private file.
+  for (const gone of ["QUICKSTART", "quick start"]) {
+    assertEquals(skill.includes(gone), false, gone);
+  }
+  const input = skill.slice(
+    skill.indexOf("\n## Input"),
+    skill.indexOf("\n## Step 1:"),
+  );
+  assertEquals(
+    input.includes(`curl -fsSL ${CAPTURE_STEPS}`),
+    true,
+    "reads the page",
+  );
+  assertEquals(/stop/i.test(input), true, "stops when it can't");
+});
+
 /** What sh prints for a command run in a folder holding spec.json. */
 async function shIn(dir: string, script: string): Promise<string> {
   const out = await new Deno.Command("sh", {
@@ -1868,4 +1893,26 @@ Deno.test("package: a revision is proposed from the export, not the app repo's c
   assertEquals(section.includes("edit `W/spec/outcome-spec.vN.json`"), false);
   assertStringIncludes(section, "SP/outcome-spec.latest.json");
   assertStringIncludes(section, "(email hidden)");
+});
+
+// The operator merges the PRs the Factory opens once their CI passes: the
+// builder merges the app's PR after the release, never before it.
+Deno.test("package: the skill merges the PR once its CI passes, after the release", async () => {
+  const skill = (await Deno.readTextFile(SKILL)).replace(/\s+/g, " ");
+  assertEquals(skill.includes("Never merge the PR; the user does."), false);
+  assertEquals(skill.includes("the PR is open for the user to merge"), false);
+  assertEquals(skill.includes("and never merge the PR."), false);
+  const report = (await section("Step 13: Report")).replace(/\s+/g, " ");
+  for (
+    const want of [
+      "gh pr merge",
+      "--match-head-commit",
+      "once its CI passes",
+      "publish on merge",
+    ]
+  ) assertStringIncludes(report, want);
+  const definition = (await Deno.readTextFile(
+    new URL("docs/stagecraft/factory-build.yaml", ROOT),
+  )).replace(/\s+/g, " ");
+  assertEquals(definition.includes("the person merges the PR"), false);
 });
