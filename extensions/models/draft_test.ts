@@ -854,6 +854,43 @@ for (const input of [OBSIDIAN, AWKWARD, NO_SETTINGS]) {
   });
 }
 
+// puddleworks-factory#209: the publish dry run warns long-line past 500
+// non-whitespace characters, so a long agreed output is wrapped.
+Deno.test("acceptance: a long output is wrapped, and the draft still passes deno check, fmt and its own tests", async () => {
+  const words = Array.from(
+    { length: 120 },
+    (_, i) => `word${i}`,
+  ).join(" ");
+  const input: AppSpec = {
+    ...OBSIDIAN,
+    name: "long-output",
+    specification: { ...OBSIDIAN_SPEC, output: `Each item: ${words}.` },
+  };
+  assertEquals(input.specification.output.length > 600, true);
+  const dir = await Deno.makeTempDir({ prefix: "puddle-draft-" });
+  try {
+    await writeDraft(dir, input);
+    for (const f of renderDraft(input, FIXED)) {
+      if (!f.path.endsWith(".ts")) continue;
+      const text = await Deno.readTextFile(`${dir}/${f.path}`);
+      text.split("\n").forEach((line, i) => {
+        const solid = line.replace(/\s/g, "").length;
+        assertEquals(solid <= 500, true, `${f.path}:${i + 1} has ${solid}`);
+      });
+    }
+    await deno(dir, "fmt", "--check", "extensions/");
+    await deno(
+      dir,
+      "check",
+      "extensions/models/long_output.ts",
+      "extensions/models/long_output_test.ts",
+    );
+    await deno(dir, "test", "extensions/models/long_output_test.ts");
+  } finally {
+    await Deno.remove(dir, { recursive: true });
+  }
+});
+
 // A builder replaces the run stub with behaviour that needs working settings
 // (a real directory, a reachable API). The generated tests must keep passing
 // untouched, so they must not call the real run (issue #136).
