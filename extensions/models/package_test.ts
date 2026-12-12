@@ -115,6 +115,9 @@ Deno.test("package: a factory-build.json that still sets worktrees keeps working
 });
 
 const SKILL = new URL(".claude/skills/factory-build/SKILL.md", ROOT);
+/** The public page with Capture's steps for a factory build. */
+const CAPTURE_STEPS =
+  "https://raw.githubusercontent.com/puddle-works/agent-exchange/main/docs/capture-steps.md";
 const SETTINGS_KEYS = [
   "org",
   "template",
@@ -136,7 +139,10 @@ Deno.test("package: the skill has no Puddleworks setup outside its Settings sect
   const skill = await Deno.readTextFile(SKILL);
   const rest = await skillOutsideSettings();
   assertEquals(skill.includes("\n## Settings"), true, "no Settings section");
-  assertEquals(/puddle-works/.test(rest), false, "a literal org or template");
+  // The one exception: the public page Capture's steps are on, wherever the
+  // apps are built.
+  const rest2 = rest.replaceAll(CAPTURE_STEPS, "");
+  assertEquals(/puddle-works/.test(rest2), false, "a literal org or template");
   assertEquals(/Puddleworks' own/.test(skill), false, "the own-procedure line");
   assertEquals(rest.includes('--author="Claude Code'), false, "fixed author");
   assertEquals(/Co-Authored-By: Claude/.test(rest), false, "fixed trailer");
@@ -1029,6 +1035,25 @@ Deno.test("package: the skill's steps are numbered 1 to N in the order they run"
   assertEquals(glance, steps, "the run at a glance");
   // builder-workbench's QUICKSTART.md tells a new enough skill by this heading.
   assertEquals(/^## Step 13: Report$/m.test(skill), true, "## Step 13");
+});
+
+Deno.test("package: the skill takes Capture's commands from a public page, and stops when it can't read it", async () => {
+  const skill = await Deno.readTextFile(SKILL);
+  assertEquals(skill.includes(CAPTURE_STEPS), true, "links the public page");
+  // A team that installs Factory from the registry can't read a private file.
+  for (const gone of ["QUICKSTART", "quick start"]) {
+    assertEquals(skill.includes(gone), false, gone);
+  }
+  const input = skill.slice(
+    skill.indexOf("\n## Input"),
+    skill.indexOf("\n## Step 1:"),
+  );
+  assertEquals(
+    input.includes(`curl -fsSL ${CAPTURE_STEPS}`),
+    true,
+    "reads the page",
+  );
+  assertEquals(/stop/i.test(input), true, "stops when it can't");
 });
 
 /** What sh prints for a command run in a folder holding spec.json. */
