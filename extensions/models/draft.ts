@@ -435,9 +435,9 @@ function renderExtension(input: AppSpec, n: Names): string {
 import { z } from ${q(ZOD_SPECIFIER)};
 
 /** Settings fixed once per model instance by the builder, not the person running it. */
-export const GlobalArgsSchema = z.object({
-${settingLines.join("\n")}
-});
+export const GlobalArgsSchema = z.object(${
+    settingLines.length ? `{\n${settingLines.join("\n")}\n}` : "{}"
+  });
 /** The settings, as the run method receives them. */
 export type GlobalArgs = z.infer<typeof GlobalArgsSchema>;
 
@@ -625,8 +625,7 @@ import { assertEquals } from "jsr:@std/assert@1.0.19";
 import { assertSpyCallArgs, stub } from "jsr:@std/testing@1.0.21/mock";
 import {
   behaviour,
-  type GlobalArgs,
-  GlobalArgsSchema,
+  type GlobalArgs,${settings.length ? "\n  GlobalArgsSchema," : ""}
   model,
   ResultSchema,
   RunArgsSchema,
