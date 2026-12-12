@@ -398,7 +398,11 @@ starts `swamp` as a subprocess, without a shell, and needs network access. It
 shows a phrase reaches the app, and that the method the recipe calls exists. It
 runs the app only if the manifest says `effects-read`, to block a recipe slower
 than 10 s; any other app isn't run, and the summary says its speed wasn't timed.
-If you have checked the answers too, pass your own, for example
+Before timing, it sets up the instance the recipe uses, copying its settings
+from the app's own instance under `models/`. If the app has a required setting
+and no instance there gives it a value, the summary names that setting and says
+speed wasn't timed. If you have checked the answers too, pass your own, for
+example
 `--input 'examples:json=[{"phrase":"which notes need a request","passed":true}]'`:
 
 ```bash

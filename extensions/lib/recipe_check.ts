@@ -10,7 +10,7 @@
  *
  * @module
  */
-import { stringify } from "jsr:@std/yaml@1.0.12";
+import { parse, stringify } from "jsr:@std/yaml@1.0.12";
 import {
   ANY_TURN_PROBES,
   assessRecipe,
@@ -264,11 +264,15 @@ function passedDetail(seconds: number | undefined): string {
     } s; its answer was not checked.`;
 }
 
-/** The method each recipe calls that the app's type doesn't have. */
+/**
+ * The method each recipe calls that the app's type doesn't have. `required`
+ * gets the settings each type can't be made without.
+ */
 async function missingMethods(
   recipes: Array<Record<string, unknown>>,
   dir: string,
   run: SwampRun,
+  required: Map<string, string[]>,
 ): Promise<string[]> {
   const blockers: string[] = [];
   for (const type of new Set(recipes.map((r) => String(r.extension)))) {
@@ -278,6 +282,8 @@ async function missingMethods(
     const methods = JSON.parse(r.stdout)?.methods;
     if (!Array.isArray(methods)) throw new Error(`${type} lists no methods`);
     const names = methods.map((m) => String(m?.name));
+    const needs = JSON.parse(r.stdout)?.globalArguments?.required;
+    required.set(type, Array.isArray(needs) ? needs.map(String) : []);
     for (const recipe of recipes.filter((x) => x.extension === type)) {
       if (!names.includes(String(recipe.method))) {
         blockers.push(
@@ -289,6 +295,64 @@ async function missingMethods(
     }
   }
   return blockers;
+}
+
+/**
+ * Make the instance each recipe runs, as the engine would otherwise try to on
+ * its first run and fail when a setting is required. Settings come from the
+ * app's own committed instance of that name, under `models/`. Gives what
+ * stops timing, or null.
+ */
+async function makeInstances(
+  recipes: Array<Record<string, unknown>>,
+  files: Array<{ path: string; text: string }>,
+  dir: string,
+  run: SwampRun,
+  required: Map<string, string[]>,
+): Promise<string | null> {
+  const committed = files.filter((f) =>
+    f.path.startsWith("models/") && /\.ya?ml$/.test(f.path)
+  ).map((f) => {
+    try {
+      return parse(f.text) as Record<string, unknown>;
+    } catch {
+      return null;
+    }
+  });
+  const made = new Set<string>();
+  for (const recipe of recipes) {
+    const type = String(recipe.extension);
+    const name = String(recipe.definition);
+    if (made.has(`${type} ${name}`)) continue;
+    made.add(`${type} ${name}`);
+    const found = committed.find((m) =>
+      m?.type === type && (m.name === name || m.id === name)
+    );
+    const settings = typeof found?.globalArguments === "object" &&
+        found.globalArguments !== null
+      ? found.globalArguments as Record<string, unknown>
+      : {};
+    const unset = (required.get(type) ?? []).find((k) =>
+      settings[k] === undefined
+    );
+    if (unset) {
+      return `${unset} is required and readiness has no value for it`;
+    }
+    const args = [
+      "behavior",
+      "create",
+      type,
+      name,
+      ...Object.entries(settings).flatMap(([k, v]) => [
+        "--global-arg",
+        `${k}:json=${JSON.stringify(v)}`,
+      ]),
+      "--json",
+    ];
+    const r = await run(args, dir);
+    if (r.code !== 0) throw new Error(failure(args, r));
+  }
+  return null;
 }
 
 /**
@@ -378,6 +442,7 @@ async function checkApp(
   app: AppUnderCheck,
   ran: Map<string, number>,
 ): Promise<AppCheck> {
+  const required = new Map<string, string[]>();
   try {
     // Swamp runs from the throwaway repo, so a relative path wouldn't reach it.
     const where = app.dir.startsWith("/")
@@ -386,7 +451,7 @@ async function checkApp(
     const args = ["extension", "source", "add", where, "--json"];
     const added = await run(args, dir);
     if (added.code !== 0) throw new Error(failure(args, added));
-    const blockers = await missingMethods(recipes, dir, run);
+    const blockers = await missingMethods(recipes, dir, run, required);
     if (blockers.length > 0) return { blockers };
   } catch (e) {
     return {
@@ -402,6 +467,8 @@ async function checkApp(
     };
   }
   try {
+    const unset = await makeInstances(recipes, files, dir, run, required);
+    if (unset) return { blockers: [], note: `Speed not timed: ${unset}.` };
     return await timeRuns(
       recipes,
       phrases,
