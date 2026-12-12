@@ -411,11 +411,14 @@ function checkCriteria(
   if (!outcome) return { criteria: [], outcomePath: null };
   const mapPath = acceptancePath(specDir);
 
-  const known = new Set(
-    files.filter((f) => f.path.endsWith("_test.ts")).flatMap((f) =>
+  // The names in the test files as written, and those the test run
+  // reported: a test whose name is built in a loop has only the second.
+  const known = new Set([
+    ...files.filter((f) => f.path.endsWith("_test.ts")).flatMap((f) =>
       testNames(f.text)
     ),
-  );
+    ...(run?.keys() ?? []),
+  ]);
   const raw = files.find((f) => f.path === mapPath);
   const list = raw ? record(parseJson(raw.text))?.criteria : undefined;
   const mapped = new Map<string, Record<string, unknown>>();

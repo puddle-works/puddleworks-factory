@@ -236,6 +236,52 @@ Deno.test("readiness: a test name that no test file has blocks", () => {
   );
 });
 
+// puddleworks-factory#210: a test whose name is built in a loop has no name
+// in the source, but the test run reports it.
+Deno.test("readiness: a test named in a loop counts once the test run reports it passing", () => {
+  const loop = `${TESTS}
+for (const what of ["a merged base", "a deleted base"]) {
+  Deno.test(\`AC1: \${what}\`, () => {});
+}
+`;
+  const files = replace(
+    "extensions/models/obsidian_puddle_scanner_test.ts",
+    loop,
+  ).map((f) =>
+    f.path === "spec/acceptance.json"
+      ? {
+        path: f.path,
+        text: ACCEPTANCE.replace(
+          '"run: lists every open task"',
+          '"AC1: a merged base", "AC1: a deleted base"',
+        ),
+      }
+      : f
+  );
+  const ran = (passed: boolean) => ({
+    tests: [
+      ...PASSED.tests,
+      { name: "AC1: a merged base", passed: true },
+      { name: "AC1: a deleted base", passed },
+    ],
+  });
+  const ok = assessReadiness(facts({ files, tests: ran(true) }));
+  assertEquals(ok.blockers, []);
+  assertEquals(ok.ready, true);
+  // A failure in the run still blocks, and a name neither the files nor the
+  // run has is still missing.
+  const failed = assessReadiness(facts({ files, tests: ran(false) }));
+  assertStringIncludes(
+    failed.blockers.join("\n"),
+    `AC1's test "AC1: a deleted base" failed`,
+  );
+  const unknown = assessReadiness(facts({ files, tests: PASSED }));
+  assertStringIncludes(
+    unknown.blockers.join("\n"),
+    'AC1 names a test that is not in any *_test.ts: "AC1: a merged base"',
+  );
+});
+
 Deno.test("readiness: a mapped id that is not a criterion blocks", () => {
   const r = assessReadiness(facts({
     files: replace(
