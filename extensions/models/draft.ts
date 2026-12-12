@@ -2572,7 +2572,11 @@ async function openBuild(
     recordName(RESOURCE_PREFIX.reviewRounds, draft.name, inHand),
   );
   const rounds = reviewed
-    ? buildRounds(reviewed.rounds, reviewed.published ?? null).length
+    ? buildRounds(
+      reviewed.rounds,
+      reviewed.published ?? null,
+      reviewed.endedAfter,
+    ).length
     : 0;
   const why: string[] = [];
   if (rounds) {
@@ -2800,6 +2804,20 @@ async function exists(path: string): Promise<boolean> {
     if (e instanceof Deno.errors.NotFound) return false;
     throw e;
   }
+}
+
+/**
+ * The rounds record once `version` is published. Publishing ends the build:
+ * at a version no round reviewed, `endedAfter` says where (RF3 of #180).
+ */
+function endedAt(
+  recorded: ReviewRoundsRecord,
+  version: string,
+): ReviewRoundsRecord {
+  const { endedAfter: _old, ...rest } = recorded;
+  return recorded.rounds.some((r) => r.version === version)
+    ? { ...rest, published: version }
+    : { ...rest, published: version, endedAfter: recorded.rounds.length };
 }
 
 /**
@@ -3994,7 +4012,7 @@ export const model = {
             await context.writeResource(
               "reviewRounds",
               build.record(RESOURCE_PREFIX.reviewRounds),
-              { ...recorded, published: args.publishedVersion },
+              endedAt(recorded, args.publishedVersion!),
             ),
           );
         }
@@ -4822,11 +4840,13 @@ export const model = {
         );
         const rounds = recorded?.rounds ?? [];
         const published = recorded?.published ?? null;
+        const endedAfter = recorded?.endedAfter;
         const decision = decideRound({
           rounds,
           version,
           contentHash,
           published,
+          endedAfter,
           grant: args.grant,
         });
         const base = {
@@ -4848,7 +4868,8 @@ export const model = {
         // record began. Once the build has a round, a report no round asked
         // for counts for nothing, here and for a bump to carry over, or
         // committing one by hand would get a change past the limit.
-        const building = buildRounds(rounds, published).length > 0;
+        const building = buildRounds(rounds, published, endedAfter).length >
+          0;
         const counts = (v: string, hash: string) =>
           !building ||
           rounds.some((r) => r.version === v && r.contentHash === hash);
@@ -4939,6 +4960,7 @@ export const model = {
             specDir,
             rounds: fresh ? [...rounds, round] : rounds,
             ...(published === null ? {} : { published }),
+            ...(endedAfter === undefined ? {} : { endedAfter }),
             latest: { ...round, skeleton: dry.skeleton, previous },
           },
         );
@@ -5063,6 +5085,7 @@ export const model = {
         const rounds = buildRounds(
           recorded?.rounds ?? [],
           recorded?.published ?? null,
+          recorded?.endedAfter,
         );
         const readiness = assessReadiness({
           files,

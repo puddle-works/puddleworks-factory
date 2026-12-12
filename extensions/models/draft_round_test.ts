@@ -654,3 +654,29 @@ Deno.test("round: a publish dry run that fails says what swamp said", async () =
     assertEquals(record(ctx), undefined);
   });
 });
+
+// puddleworks-factory#180 (RF3): a publish recorded at a version no round
+// reviewed still ends the build, so the next change starts again at round 1.
+Deno.test("round: a publish at a version no round reviewed still ends the build's rounds", async () => {
+  await withDraft(async (w, ctx, registry) => {
+    await round(ctx);
+    await review(w.dir, ctx);
+    await bump(w.dir, "2099.1.1.1");
+    const buildRef = await w.commit("Release 2099.1.1.1");
+    registry.published = ["2099.1.1.1"];
+    await result(ctx, {
+      buildRef,
+      publishedVersion: "2099.1.1.1",
+      publishedVisibility: "private",
+    });
+    assertEquals(record(ctx).rounds.map((r) => r.version), [
+      record(ctx).rounds[0].version,
+    ]);
+    await fix(w.dir, 1);
+    await bump(w.dir, "2099.1.1.2");
+    await w.commit("Next build");
+    await round(ctx);
+    const next = record(ctx).latest;
+    assertEquals([next.kind, next.round, next.base], ["review", 1, null]);
+  });
+});

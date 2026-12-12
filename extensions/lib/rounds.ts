@@ -188,15 +188,20 @@ export type RoundDecision =
  * The rounds of the build in progress: those after the last round of the
  * version last published. Moving to a new version during a build (say the
  * old one turned out to be taken) keeps counting; only a publish ends a
- * build.
+ * build. A publish at a version no round reviewed ends it too: `endedAfter`
+ * is how many rounds the record held when `result` recorded it.
  */
 export function buildRounds(
   rounds: ReviewRound[],
   published: string | null,
+  endedAfter?: number,
 ): ReviewRound[] {
-  const last = published === null
+  const at = published === null
     ? -1
     : rounds.findLastIndex((r) => r.version === published);
+  const last = at === -1 && published !== null && endedAfter !== undefined
+    ? endedAfter - 1
+    : at;
   return rounds.slice(last + 1);
 }
 
@@ -211,9 +216,11 @@ export function decideRound(input: {
   contentHash: string;
   /** The version `result` last recorded as published. */
   published: string | null;
+  /** The rounds before that publish, when no round reviewed its version. */
+  endedAfter?: number;
   grant: boolean;
 }): RoundDecision {
-  const build = buildRounds(input.rounds, input.published);
+  const build = buildRounds(input.rounds, input.published, input.endedAfter);
   const same = build.findLast((r) =>
     r.version === input.version && r.contentHash === input.contentHash
   );
