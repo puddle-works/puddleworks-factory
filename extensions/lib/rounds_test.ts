@@ -233,6 +233,11 @@ Deno.test("rounds: a new version mid-build keeps counting; a publish ends the bu
   assertEquals(next.kind === "start" && next.round, 1);
   assertEquals(buildRounds(eight, "1.0"), []);
   assertEquals(buildRounds(eight, "0.9"), eight);
+  // A publish at a version no round reviewed ends the build where it was
+  // recorded (#180), and only where no round has that version.
+  assertEquals(buildRounds(eight, "1.5", 8), []);
+  assertEquals(buildRounds(eight, "1.5", 6), eight.slice(6));
+  assertEquals(buildRounds(eight, "1.0", 3), []);
 });
 
 Deno.test("rounds: before round 8 a change needs another round; after it, what ships is frozen", () => {

@@ -164,6 +164,11 @@ export const ReviewRoundsSchema = z.object({
    * result, because the next build's first result has nothing published.
    */
   published: z.string().optional(),
+  /**
+   * How many rounds there were when `published` was recorded, when no round
+   * reviewed that version: the build ended there all the same.
+   */
+  endedAfter: z.number().int().min(0).optional(),
   /** The round just asked for, with what its reviewer needs. */
   latest: ReviewRoundSchema.extend({
     /** The skeleton to write the report from, from the publish dry run. */
