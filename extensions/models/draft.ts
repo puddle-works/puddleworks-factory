@@ -312,17 +312,50 @@ function fitList(
   }${at}${close}${tail}`;
 }
 
-/** `key: value,` as an object property, the value on its own line when too long. */
-function fitProp(indent: string, key: string, value: string): string {
+/** Text broken at spaces into lines of at most `width` characters, where it can be. */
+function wrapWords(text: string, width: number): string[] {
+  const lines: string[] = [];
+  let line = "";
+  for (const word of text.split(" ")) {
+    if (line && line.length + 1 + word.length > width) {
+      lines.push(line);
+      line = word;
+    } else line = line ? `${line} ${word}` : word;
+  }
+  return [...lines, line];
+}
+
+/**
+ * `key: "text",` as an object property: the value on its own line when too
+ * long, and split into `"…" +` pieces when that is too long too, since the
+ * publish dry run warns on a line of more than 500 characters.
+ */
+function fitProp(indent: string, key: string, text: string): string {
+  const value = tsq(text);
   const line = `${indent}${key}: ${value},`;
-  return line.length <= WIDTH ? line : `${indent}${key}:\n${indent}  ${value},`;
+  if (line.length <= WIDTH) return line;
+  const at = `${indent}  `;
+  if (at.length + value.length + 1 <= WIDTH) {
+    return `${indent}${key}:\n${at}${value},`;
+  }
+  const pieces = wrapWords(text, WIDTH - at.length - 6);
+  return `${indent}${key}:\n${
+    pieces.map((p, i) =>
+      `${at}${tsq(i < pieces.length - 1 ? `${p} ` : p)}${
+        i < pieces.length - 1 ? " +" : ","
+      }`
+    ).join("\n")
+  }`;
 }
 
 /** Make text safe inside a JSDoc block. */
 const docText = (s: string): string => s.replaceAll("*/", "*\\/");
 
+/** A JSDoc block, each line of prose wrapped to WIDTH. */
 function jsdoc(lines: string[], indent = ""): string {
+  const width = WIDTH - indent.length - 3;
   const body = lines.flatMap((l) => docText(l).split("\n"))
+    .flatMap((l) => (l.length > width ? wrapWords(l, width) : [l]))
     .map((l) => (l ? `${indent} * ${l}` : `${indent} *`));
   return [`${indent}/**`, ...body, `${indent} */`].join("\n");
 }
@@ -487,7 +520,7 @@ ${MODEL_EXPORT}
   globalArguments: GlobalArgsSchema,
   resources: {
     result: {
-${fitProp("      ", "description", tsq(spec.output))}
+${fitProp("      ", "description", spec.output)}
       schema: ResultSchema,
       lifetime: "infinite" as const,
       garbageCollection: 20,
@@ -495,7 +528,7 @@ ${fitProp("      ", "description", tsq(spec.output))}
   },
   methods: {
     run: {
-${fitProp("      ", "description", tsq(spec.purpose))}
+${fitProp("      ", "description", spec.purpose)}
       arguments: RunArgsSchema,
       execute: async (args: RunArgs, context: MethodContext) => {
         const items = await behaviour.run(args, context.globalArgs);
