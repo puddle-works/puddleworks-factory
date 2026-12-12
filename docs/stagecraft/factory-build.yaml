@@ -928,7 +928,7 @@ definition:
         recommendation changed. The manifest stays private whatever the
         choice (ADR 0004): the first push is always private, and a public
         decision is carried out after the release. A manifest that says
-        public, or a public choice that the required checks block, goes back
+        public, or a failed required check, whatever the choice, goes back
         to implement. A package that was public before this build is the
         other way round: the registry refuses a private push of it, so the
         person is told this version is public the moment it is pushed, the
@@ -949,8 +949,9 @@ definition:
           their answer as visibility-choice. Leave visibility: private in
           manifest.yaml and ci.yml whatever they choose. Then record
           manifest-visibility: the visibility manifest.yaml and ci.yml say at
-          {{commit}}, and matchesChoice: true only when they say private and a
-          public choice is not blocked by a required check. When
+          {{commit}}, and matchesChoice: true only when they say private and
+          every required check passes, whatever the choice: a failed one goes
+          back to implement to be fixed, as step 9 says. When
           package-visibility says public, it is the other way round: tell the
           person this version will be public the moment it is pushed and
           that private is not on offer, set visibility: public in
@@ -1031,21 +1032,21 @@ definition:
                   artifacts["visibility-recommendation"].payload.canBePublic) :
                   (evidence["manifest-visibility"].payload.visibility ==
                   "private" &&
-                  (evidence["visibility-choice"].payload.visibility == "private"
-                  || artifacts["visibility-recommendation"].payload.canBePublic))))
+                  artifacts["visibility-recommendation"].payload.canBePublic)))
                 message: >-
                   the recommendation and the manifest must be for the
                   change-summary commit, the manifest must say private whatever
-                  the choice (the first push is always private), and public
-                  needs every required check to pass; only for a package that
+                  the choice (the first push is always private), and every
+                  required check must pass, for a private choice too, since
+                  readiness holds a private app to them; only for a package that
                   was public before this build (package-visibility) must the
                   manifest and the choice both say public
         - name: change
           to: implement
           description: >-
-            The manifest says public, or public was chosen while a required
-            check blocks it. Implement makes the change, and it is checked
-            again. For a package that was public before this build: the
+            The manifest says public, or a required check fails, whatever the
+            choice: readiness holds a private app to the required checks too.
+            Implement makes the change, and it is checked again. For a package that was public before this build: the
             manifest does not say public yet, or a required check blocks
             it.
           gates:
@@ -1067,11 +1068,10 @@ definition:
                   !artifacts["visibility-recommendation"].payload.canBePublic) :
                   (evidence["manifest-visibility"].payload.visibility
                   != "private" ||
-                  (evidence["visibility-choice"].payload.visibility == "public"
-                  && !artifacts["visibility-recommendation"].payload.canBePublic)))
+                  !artifacts["visibility-recommendation"].payload.canBePublic))
                 message: >-
-                  the manifest already says private, and the choice is private
-                  or no required check blocks public; or the package was
+                  the manifest already says private and every required check
+                  passes; or the package was
                   public before this build, and the manifest already says
                   public with no required check blocking it
 
@@ -3421,6 +3421,180 @@ scenarios:
             "recommended": "private",
             "canBePublic": true,
             "reasons": ["home paths in the README"],
+          },
+        }
+      - {
+          "record": { "evidence": "manifest-visibility" },
+          "payload": {
+            "commit": "2222222222222222222222222222222222222222",
+            "visibility": "private",
+            "matchesChoice": false,
+          },
+        }
+      - { "move": "change", "expect": { "refused": "already says private" } }
+      - {
+          "record": { "evidence": "manifest-visibility" },
+          "payload": {
+            "commit": "2222222222222222222222222222222222222222",
+            "visibility": "private",
+            "matchesChoice": true,
+          },
+        }
+      - { "move": "decided" }
+      - { "expect": { "stage": "round" } }
+  - scenario: private-choice-with-failing-check-goes-back
+    description: "A required check fails on the checked commit and the person chooses private. Readiness would block it, so it can't go on to the round: it goes back to implement, and once the fix passes every required check, the private choice carries over and goes on."
+    steps:
+      - {
+          "record": { "artifact": "spec" },
+          "payload": {
+            "name": "tide-times",
+            "source": "/specs/tide-times.json",
+            "digest": "0000000000000000000000000000000000000000000000000000000000000001",
+          },
+        }
+      - {
+          "record": { "artifact": "assessment" },
+          "payload": {
+            "verdict": "build-functionality",
+            "reason": "nothing fits",
+            "chosen": null,
+          },
+        }
+      - { "approve": "spec-approval" }
+      - { "move": "build" }
+      - {
+          "record": { "evidence": "target" },
+          "payload": {
+            "repository": "https://github.com/puddle-works/tide-times",
+            "checkout": "/home/u/dev/tide-times",
+            "branch": "draft/tide-times",
+            "route": "build",
+            "exists": true,
+          },
+        }
+      - { "move": "existing" }
+      - {
+          "record": { "evidence": "draft" },
+          "payload": { "status": "succeeded", "runId": "run-1" },
+        }
+      - { "move": "generated" }
+      - {
+          "record": { "artifact": "plan" },
+          "payload": {
+            "summary": "Tide times",
+            "steps": [
+              {
+                "description": "Fetch the tides",
+                "files": ["extensions/models/tide_times.ts"],
+              },
+            ],
+            "testingStrategy": "One test per acceptance criterion",
+            "versionBump": { "needed": false, "reason": "First version" },
+          },
+        }
+      - { "move": "submit" }
+      - {
+          "record": { "artifact": "plan-review" },
+          "payload": { "findings": [] },
+        }
+      - { "approve": "plan-approval" }
+      - { "move": "approve" }
+      - {
+          "record": { "artifact": "change-summary" },
+          "payload": {
+            "summary": "v1",
+            "commit": "1111111111111111111111111111111111111111",
+            "files": ["extensions/models/tide_times.ts"],
+            "manifestVersion": "2026.11.12.1",
+          },
+        }
+      - { "move": "submit" }
+      - {
+          "record": { "evidence": "checks" },
+          "payload": {
+            "commit": "1111111111111111111111111111111111111111",
+            "status": "passed",
+            "results": [{ "name": "test", "status": "passed" }],
+          },
+        }
+      - {
+          "record": { "evidence": "quality" },
+          "payload": {
+            "commit": "1111111111111111111111111111111111111111",
+            "status": "passed",
+            "allPassed": true,
+          },
+        }
+      - { "move": "passed" }
+      - {
+          "record": { "artifact": "visibility-recommendation" },
+          "payload": {
+            "commit": "1111111111111111111111111111111111111111",
+            "recommended": "private",
+            "canBePublic": false,
+            "reasons": ["an email address in a test fixture"],
+          },
+        }
+      - {
+          "record": { "evidence": "visibility-choice" },
+          "payload": { "visibility": "private" },
+        }
+      - {
+          "record": { "evidence": "manifest-visibility" },
+          "payload": {
+            "commit": "1111111111111111111111111111111111111111",
+            "visibility": "private",
+            "matchesChoice": true,
+          },
+        }
+      - {
+          "move": "decided",
+          "expect": { "refused": "every required check" },
+        }
+      - {
+          "record": { "evidence": "manifest-visibility" },
+          "payload": {
+            "commit": "1111111111111111111111111111111111111111",
+            "visibility": "private",
+            "matchesChoice": false,
+          },
+        }
+      - { "move": "change" }
+      - {
+          "record": { "artifact": "change-summary" },
+          "payload": {
+            "summary": "fixtures built from parts",
+            "commit": "2222222222222222222222222222222222222222",
+            "files": ["extensions/models/tide_times_test.ts"],
+            "manifestVersion": "2026.11.12.1",
+          },
+        }
+      - { "move": "submit" }
+      - {
+          "record": { "evidence": "checks" },
+          "payload": {
+            "commit": "2222222222222222222222222222222222222222",
+            "status": "passed",
+            "results": [{ "name": "test", "status": "passed" }],
+          },
+        }
+      - {
+          "record": { "evidence": "quality" },
+          "payload": {
+            "commit": "2222222222222222222222222222222222222222",
+            "status": "passed",
+            "allPassed": true,
+          },
+        }
+      - { "move": "passed" }
+      - {
+          "record": { "artifact": "visibility-recommendation" },
+          "payload": {
+            "commit": "2222222222222222222222222222222222222222",
+            "recommended": "private",
+            "canBePublic": true,
+            "reasons": ["an email address in a test fixture"],
           },
         }
       - {
