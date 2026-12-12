@@ -198,6 +198,11 @@ for such a package. `validate` then gives 21 stages, the same 1 warning and 17
 of 17 saved scenarios (`public-package-later-version` and
 `public-push-needs-a-public-package` are new).
 
+The visibility stage sends a failed required check back to `implement` whatever
+the choice, since readiness holds a private app to the required checks too
+(#207). `validate` then gives the same 1 warning and 18 of 18 saved scenarios
+(`private-choice-with-failing-check-goes-back` is new).
+
 ## Consequences
 
 - Users pull `@swamp/stagecraft` alongside Factory, and the factory-build skill
