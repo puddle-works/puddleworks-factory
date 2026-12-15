@@ -25,9 +25,17 @@ function makeContext() {
   const writes: Array<
     { specName: string; name: string; data: Record<string, unknown> }
   > = [];
+  const infos: Array<{ message: string; props?: Record<string, unknown> }> = [];
   return {
     globalArgs: { typeScope: "@puddleworks" },
-    logger: { debug: () => {}, info: () => {}, warning: () => {} },
+    logger: {
+      debug: () => {},
+      info: (message: string, props?: Record<string, unknown>) => {
+        infos.push({ message, props });
+      },
+      warning: () => {},
+    },
+    infos,
     writeResource(
       specName: string,
       name: string,
@@ -65,6 +73,18 @@ Deno.test("prefill: writes a starter app spec to out", async () => {
     assertEquals(starter.name, "weekly-stock-count-and-reorder-list");
     assertEquals(starter.source.version, 1);
     assertEquals(starter.delivery.method, "");
+  });
+});
+
+Deno.test("prefill: the run's own output lists what the builder must decide", async () => {
+  await inTempDir(async (dir) => {
+    const context = makeContext();
+    await model.methods.prefill.execute(args(`${dir}/app-spec.json`), context);
+    const listed = context.infos
+      .filter((log) => log.message.startsWith("To decide"))
+      .map((log) => String(log.props?.item));
+    assertEquals(listed.length, 6);
+    assertStringIncludes(listed.join("\n"), "delivery.method: one of");
   });
 });
 

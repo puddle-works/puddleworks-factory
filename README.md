@@ -195,7 +195,8 @@ swamp workflow run @puddleworks/puddleworks-factory-prefill \
   --input out=$HOME/weekly-stock-count.app-spec.json
 ```
 
-Fill in the blanks the run lists (see
+The run prints one `To decide:` line for each blank, such as the inputs, the
+output and the delivery method. Fill them in (see
 [outcome-spec.md](https://github.com/puddle-works/puddleworks-factory/blob/main/docs/contracts/outcome-spec.md)),
 then build from that file.
 

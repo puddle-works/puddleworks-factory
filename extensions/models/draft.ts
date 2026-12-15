@@ -662,7 +662,7 @@ import {
   model,
   ResultSchema,
   RunArgsSchema,
-} from "./${n.fileBase}.ts";
+} from ${JSON.stringify(`./${n.fileBase}.ts`)};
 
 /** Values for the required inputs. */
 ${requiredConst}
@@ -3597,6 +3597,9 @@ export const model = {
           source,
           out: args.out,
         });
+        for (const item of toDecide) {
+          context.logger.info("To decide: {item}", { item });
+        }
         const handle = await context.writeResource(
           "prefill",
           `${RESOURCE_PREFIX.prefill}${spec.name}`,
