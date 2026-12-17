@@ -166,8 +166,9 @@ async function withDraft(
     ctx: Ctx,
     registry: Registry,
   ) => Promise<void>,
+  repository = REPO,
 ) {
-  const w = await gitCheckout(REPO, "factory-round-");
+  const w = await gitCheckout(repository, "factory-round-");
   const registry: Registry = {};
   const ctx = makeContext(registry);
   try {
@@ -176,7 +177,7 @@ async function withDraft(
         await approved({
           spec: EXAMPLE_TEXT,
           targetDir: w.dir,
-          repository: REPO,
+          repository,
         }),
       ),
       ctx,
@@ -241,6 +242,14 @@ Deno.test("round: a change that isn't committed is refused, the reviewer's own f
     await assertRejects(() => round(ctx), Error, "Commit these");
     assertEquals(record(ctx), undefined);
   });
+});
+
+Deno.test("round: starts a review for an Amp-hosted project", async () => {
+  await withDraft(async (_w, ctx) => {
+    await round(ctx);
+    assertEquals(record(ctx).latest.kind, "review");
+    assertEquals(record(ctx).latest.round, 1);
+  }, "https://ampcode.com/@puddleworks/behavior-upgrade-check");
 });
 
 Deno.test("round: every other dry-run warning, and a published version, is fixed before round 1", async () => {

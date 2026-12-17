@@ -7,13 +7,19 @@ import {
   assertStringIncludes,
 } from "jsr:@std/assert@1.0.19";
 import { model } from "./draft.ts";
-import { appCheckout, approved } from "../lib/target_testing.ts";
+import {
+  appCheckout,
+  approved,
+  gitCheckout,
+  gitIn,
+} from "../lib/target_testing.ts";
 import { fakeSwamp, passingTests } from "../lib/evidence_testing.ts";
 
 const EXAMPLE_TEXT = await Deno.readTextFile(
   new URL("../../docs/contracts/app-spec.v1.example.json", import.meta.url),
 );
 const REPO = "https://github.com/example/obsidian-puddle-scanner";
+const AMP_REPO = "https://ampcode.com/@puddleworks/behavior-upgrade-check";
 
 function makeContext() {
   const writes: string[] = [];
@@ -198,6 +204,172 @@ Deno.test("target: an ssh origin of the same repo is accepted", async () => {
   );
   try {
     await render(dir);
+  } finally {
+    await Deno.remove(dir, { recursive: true });
+  }
+});
+
+Deno.test("target: render and result use the approved Amp repository", async () => {
+  const dir = await appCheckout(AMP_REPO);
+  try {
+    const ctx = makeContext();
+    const source = {
+      url: "https://example.com/requests/19",
+      version: 1,
+      specHash: "abc123",
+    };
+    await render(dir, {
+      repository: AMP_REPO,
+      spec: JSON.stringify({ ...JSON.parse(EXAMPLE_TEXT), source }),
+    }, ctx);
+    await model.methods.visibility.execute(
+      model.methods.visibility.arguments.parse({
+        name: "obsidian-puddle-scanner",
+        quality: 100,
+        repoVisibility: "unknown",
+      }),
+      ctx,
+    );
+    const visibility = ctx.store.get("visibility-obsidian-puddle-scanner")!;
+    const repoCheck =
+      (visibility.checks as Array<{ id: string; ok: boolean; detail: string }>)
+        .find(
+          (check) => check.id === "repo-visibility",
+        )!;
+    assertEquals(repoCheck.ok, false);
+    assertStringIncludes(repoCheck.detail, "not checked");
+    await model.methods.readiness.execute(
+      model.methods.readiness.arguments.parse({
+        name: "obsidian-puddle-scanner",
+        review: "review.json",
+      }),
+      ctx,
+    );
+    assertEquals(ctx.store.has("readiness-obsidian-puddle-scanner"), true);
+    await model.methods.result.execute(
+      model.methods.result.arguments.parse({
+        name: "obsidian-puddle-scanner",
+        buildRef: "puck/behavior-upgrade-check",
+      }),
+      ctx,
+    );
+    const result = ctx.store.get("build-result-obsidian-puddle-scanner")!;
+    assertEquals(result.repository, AMP_REPO);
+    assertEquals(result.source, source);
+  } finally {
+    await Deno.remove(dir, { recursive: true });
+  }
+});
+
+Deno.test("target: an Amp checkout of another project is refused before rendering", async () => {
+  const dir = await appCheckout(
+    "https://ampcode.com/@puddleworks/another-project",
+  );
+  try {
+    await refuses(dir, "not", dir, { repository: AMP_REPO });
+  } finally {
+    await Deno.remove(dir, { recursive: true });
+  }
+});
+
+Deno.test("target: an Amp worktree uses its shared origin", async () => {
+  const checkout = await gitCheckout(AMP_REPO);
+  const worktree = `${checkout.dir}-worktree`;
+  try {
+    await checkout.commit();
+    await gitIn(
+      checkout.dir,
+      "worktree",
+      "add",
+      "-q",
+      "-b",
+      "draft/amp",
+      worktree,
+    );
+    await render(worktree, { repository: AMP_REPO, branch: "draft/amp" });
+    await refuses(worktree, "not", worktree, {
+      repository: "https://ampcode.com/@puddleworks/other-project",
+    });
+  } finally {
+    await Deno.remove(worktree, { recursive: true });
+    await Deno.remove(checkout.dir, { recursive: true });
+  }
+});
+
+Deno.test("target: later stages reject an Amp checkout whose origin changed", async () => {
+  const dir = await appCheckout(AMP_REPO);
+  try {
+    const ctx = makeContext();
+    await render(dir, { repository: AMP_REPO }, ctx);
+    const config = await Deno.readTextFile(`${dir}/.git/config`);
+    await Deno.writeTextFile(
+      `${dir}/.git/config`,
+      config.replace("behavior-upgrade-check", "another-project"),
+    );
+    ctx.writes.length = 0;
+    const calls = [
+      () =>
+        model.methods.visibility.execute(
+          model.methods.visibility.arguments.parse({
+            name: "obsidian-puddle-scanner",
+            quality: 100,
+            repoVisibility: "private",
+          }),
+          ctx,
+        ),
+      () =>
+        model.methods.round.execute(
+          model.methods.round.arguments.parse({
+            name: "obsidian-puddle-scanner",
+          }),
+          ctx,
+        ),
+      () =>
+        model.methods.readiness.execute(
+          model.methods.readiness.arguments.parse({
+            name: "obsidian-puddle-scanner",
+            review: "review.json",
+          }),
+          ctx,
+        ),
+      () =>
+        model.methods.result.execute(
+          model.methods.result.arguments.parse({
+            name: "obsidian-puddle-scanner",
+            buildRef: "puck/build",
+          }),
+          ctx,
+        ),
+    ];
+    for (const call of calls) {
+      await assertRejects(call, Error, "another-project, not");
+    }
+    assertEquals(ctx.writes, []);
+  } finally {
+    await Deno.remove(dir, { recursive: true });
+  }
+});
+
+Deno.test("target: a result cannot substitute another repository", async () => {
+  const dir = await appCheckout(AMP_REPO);
+  try {
+    const ctx = makeContext();
+    await render(dir, { repository: AMP_REPO }, ctx);
+    ctx.writes.length = 0;
+    await assertRejects(
+      () =>
+        model.methods.result.execute(
+          model.methods.result.arguments.parse({
+            name: "obsidian-puddle-scanner",
+            repository: "https://github.com/puddleworks/behavior-upgrade-check",
+            buildRef: "puck/build",
+          }),
+          ctx,
+        ),
+      Error,
+      "not puddleworks/behavior-upgrade-check",
+    );
+    assertEquals(ctx.writes, []);
   } finally {
     await Deno.remove(dir, { recursive: true });
   }

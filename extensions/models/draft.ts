@@ -1418,8 +1418,8 @@ const VisibilityArgsSchema = z.object({
    * only at push (`.ifProvisionalEarned.percentage`); 0 when there are none.
    */
   provisionalQuality: z.number().int().min(0).max(100).default(0),
-  /** The app repo's visibility on GitHub. */
-  repoVisibility: z.enum(["public", "private"]),
+  /** The repo's visibility, or unknown when the host was not checked. */
+  repoVisibility: z.enum(["public", "private", "unknown"]),
   /**
    * The app repo checkout to check. Defaults to where the draft was written.
    * Either way it must pass the same checks as render's targetDir, against
@@ -2946,7 +2946,7 @@ async function carriedReview(
  */
 export const model = {
   type: "@puddleworks/puddleworks-factory/draft",
-  version: "2026.12.09.1",
+  version: "2026.12.17.1",
   upgrades: [
     {
       toVersion: "2026.10.16.2",
@@ -3356,6 +3356,14 @@ export const model = {
         "ourCollectives" in old
           ? old
           : { ...old, ourCollectives: [...PUDDLEWORKS_COLLECTIVES] },
+    },
+    {
+      toVersion: "2026.12.17.1",
+      description:
+        "Supports approved Amp project origins, checks the checkout again " +
+        "when recording a result, and records unchecked repo visibility. " +
+        "No data migration required.",
+      upgradeAttributes: (old: Record<string, unknown>) => old,
     },
   ],
   globalArguments: GlobalArgsSchema,
@@ -3872,6 +3880,10 @@ export const model = {
         const checkout = checkedNow
           ? readiness.data!.targetDir
           : built.targetDir;
+        // Recheck both the draft's approved repository and any result override
+        // against the checkout before reading from it or recording a result.
+        if (built.repository) await checkDraftTarget(checkout, built);
+        await checkTarget(checkout, repository);
         // A result is filed under the request being built, so the checkout
         // it is of must be that request's. A reuse build's spec is in its
         // scratch folder, not the checkout.

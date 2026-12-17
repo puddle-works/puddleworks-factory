@@ -253,7 +253,9 @@ definition:
       work:
         mode: interactive
         systemPrompt: |
-          Check whether ORG/NAME exists (gh repo view). Record target with the
+          For GitHub check whether ORG/NAME exists (gh repo view). For an
+          approved Amp project, use its existing checkout and real Amp URL;
+          skip the GitHub lookup and org secrets. Record target with the
           repo URL, the absolute path of its checkout, the branch draft/NAME
           and whether the repo exists. Do not create a repo here. For a repo
           that does not exist, show the person its name and the visibility it
@@ -280,7 +282,7 @@ definition:
             properties:
               repository: {
                 type: string,
-                pattern: "^https://github\\.com/[^/]+/[^/]+$",
+                pattern: "^https://(github\\.com/[^/]+/[^/]+|ampcode\\.com/@[A-Za-z0-9_-]+/[A-Za-z0-9_.-]+)$",
               }
               checkout: { type: string, pattern: "^/" }
               branch: { type: string, minLength: 1 }
@@ -390,6 +392,12 @@ definition:
             - type: cel
               config:
                 expr: >-
+                  "target" in evidence &&
+                  evidence["target"].payload.repository.startsWith("https://github.com/")
+                message: only GitHub repositories can be created here; use an existing Amp project
+            - type: cel
+              config:
+                expr: >-
                   "target" in evidence && "assessment" in artifacts &&
                   ((evidence["target"].payload.route == "reuse") ==
                   (artifacts["assessment"].payload.verdict != "build-functionality"
@@ -413,7 +421,10 @@ definition:
         mode: interactive
         systemPrompt: |
           Create {{repository}} from the template, private, clone it to
-          {{checkout}} and grant the org secrets. Record repo-created.
+          {{checkout}} and grant the org secrets. This stage creates GitHub
+          repos only. For an Amp target stop and ask for an existing approved
+          project and checkout; do not run GitHub creation or grant org
+          secrets. Record repo-created.
         let:
           repository: evidence["target"].payload.repository
           checkout: evidence["target"].payload.checkout
@@ -1353,8 +1364,8 @@ definition:
       tracker: { status: in_progress }
       description: >-
         Commit the review report and the criteria map on top of the reviewed
-        commit, push the branch and open the PR to the app repo, then run
-        readiness on the PR's head. Only if it is ready, ask the person to
+        commit, push the branch and open the PR for GitHub, then run readiness
+        on the pushed head. For Amp, skip the GitHub PR. Only if ready, ask the person to
         approve the publish request: the reviewed commit, the head to
         publish, the version and the visibility. Not ready goes back to
         implement. Approving publishing is not approving a merge.
@@ -1364,10 +1375,11 @@ definition:
           On top of commit {{commit}}, commit the review report and, when it is
           in the checkout, {{specDir}}/acceptance.json, if they are not
           committed yet, and nothing else. Run make publish VISIBILITY={{manifestVisibility}} DRY_RUN=1, push
-          {{branch}} and open the PR, or use the one already open. Record
-          pull-request with its URL, the reviewed commit {{commit}} and the
-          head you pushed. Run Factory's readiness workflow with the PR and the
-          head, and record readiness. For a recipe or workflow in an existing
+          {{branch}} for {{repository}}. For GitHub open the PR or use the
+          one already open. For Amp skip the GitHub PR and record its URL as
+          null. Record pull-request with that URL, the reviewed commit
+          {{commit}} and the head you pushed. Run Factory's readiness workflow
+          with the head and, for GitHub, the PR, and record readiness. For a recipe or workflow in an existing
           repo (route reuse) it says readiness is checked by hand: do the
           skill's by-hand checks and record readiness from them. Only if it is ready, record
           publish-request, show the person it and readiness's summary exactly,
@@ -1378,6 +1390,7 @@ definition:
           # script refuses a visibility the manifest doesn't say.
           manifestVisibility: evidence["manifest-visibility"].payload.visibility
           branch: evidence["target"].payload.branch
+          repository: evidence["target"].payload.repository
           specDir: >-
             "round" in evidence && "specDir" in evidence["round"].payload ?
             evidence["round"].payload.specDir : "spec"
@@ -1408,7 +1421,7 @@ definition:
                 type: string
                 pattern: "^[0-9]{4}\\.[0-9]{2}\\.[0-9]{2}\\.[0-9]+$"
               visibility: { enum: [public, private] }
-              pullRequest: { type: string, format: uri }
+              pullRequest: { type: [string, "null"], format: uri }
               specDigest:
                 description: >-
                   The approved spec's digest (the request's outcome spec, for
@@ -1425,7 +1438,7 @@ definition:
             required: [url, commit, head]
             additionalProperties: false
             properties:
-              url: { type: string, format: uri }
+              url: { type: [string, "null"], format: uri }
               commit: { type: string, pattern: "^[0-9a-f]{40}$" }
               head: { type: string, pattern: "^[0-9a-f]{40}$" }
         - name: readiness
@@ -1455,10 +1468,14 @@ definition:
                   (evidence["pull-request"].payload.commit ==
                   artifacts["change-summary"].payload.commit &&
                   evidence["readiness"].payload.commit ==
-                  evidence["pull-request"].payload.head)
+                  evidence["pull-request"].payload.head &&
+                  "target" in evidence &&
+                  (evidence["target"].payload.repository.startsWith("https://github.com/") ?
+                  evidence["pull-request"].payload.url != null :
+                  evidence["pull-request"].payload.url == null))
                 message: >-
-                  the PR must be for the reviewed commit, and readiness for the
-                  PR's head
+                  the PR must be present for GitHub and skipped for Amp; the
+                  reviewed commit and readiness must match the pushed head
             - type: artifact-exists
               config: { artifact: publish-request }
             - type: cel
@@ -1503,24 +1520,25 @@ definition:
       tracker: { status: in_progress }
       description: >-
         Right before anything is pushed: readiness again on the approved head,
-        the PR's head, and the request still at the agreed spec version. A
+        the PR or remote branch head, and the request's agreed spec version. A
         failed check publishes nothing and goes back to pr, where the person
         must approve again.
       work:
         mode: interactive
         systemPrompt: |
-          Run Factory's readiness workflow again with the PR and head {{head}}
-          (by hand for route reuse, as in pr),
-          check the PR's head is still {{head}} and the request is still at
-          the agreed spec version, and record publish-check, with passed true
-          only if all three hold. Publish nothing here.
+          Run Factory's readiness workflow again with head {{head}} and, for
+          GitHub, the PR (by hand for route reuse, as in pr). Check the PR's
+          head for GitHub; for Amp skip the PR and check the remote branch head.
+          Record the head checked as prHead. Check it is still {{head}} and the
+          request is still at the agreed spec version. Record publish-check,
+          with passed true only if all three hold. Publish nothing here.
         let:
           head: artifacts["publish-request"].payload.head
       evidence:
         - name: publish-check
           description: >-
-            Taken right before anything is pushed: readiness, the PR head and
-            the spec version, on the approved head.
+            Taken right before anything is pushed: readiness, the PR or remote
+            branch head and the spec version, on the approved head.
           schema:
             type: object
             required: [commit, ready, prHead, specCurrent, passed]
@@ -1831,9 +1849,10 @@ definition:
           The package was pushed private and the person decided public. Ask
           them again, naming the package {{version}}, since making it public
           can't be undone. Only on yes, record public-go-ahead with their
-          name as by and ask for public-approval. Then make the GitHub repo
-          public (gh repo edit --visibility public
-          --accept-visibility-change-consequences) and run Factory's
+          name as by and ask for public-approval. For GitHub, make the GitHub
+          repo public (gh repo edit --visibility public
+          --accept-visibility-change-consequences). For Amp skip that command
+          and report that the project's visibility was not changed. Run Factory's
           publication workflow with decision public and approvedBy their
           name, exactly as recorded. Record its publication record as
           publication.
@@ -1915,7 +1934,7 @@ definition:
         mode: interactive
         systemPrompt: |
           Write the build result with Factory's result workflow: buildRef
-          {{head}}, the PR, publishedVersion {{version}} and
+          {{head}}, the PR if there is one, publishedVersion {{version}} and
           publishedVisibility {{visibility}}. Record it in the tool the spec
           came from (Capture's record_build_result) and record capture-record.
           A build from an app spec with no source cannot be recorded in
@@ -2005,7 +2024,7 @@ definition:
 
 scenarios:
   - scenario: new-build-to-record
-    description: "A new build walks every stage: intake, the example's plan, plan review, implement and check, visibility, round 1 of 8 and code review, the PR, the check before publishing, the release, pushed private, and the build result. Each person's stop blocks until given."
+    description: "An Amp-hosted build walks every stage with no GitHub PR, keeping the approval bound to the pushed head. Each person's stop blocks until given."
     steps:
       - {
           "record": { "artifact": "spec" },
@@ -2028,7 +2047,18 @@ scenarios:
       - {
           "record": { "evidence": "target" },
           "payload": {
-            "repository": "https://github.com/puddle-works/tide-times",
+            "repository": "https://ampcode.com/@puddleworks/tide-times",
+            "checkout": "/home/u/dev/tide-times",
+            "branch": "draft/tide-times",
+            "route": "build",
+            "exists": false,
+          },
+        }
+      - { "move": "create-repo", "expect": { "refused": "only GitHub" } }
+      - {
+          "record": { "evidence": "target" },
+          "payload": {
+            "repository": "https://ampcode.com/@puddleworks/tide-times",
             "checkout": "/home/u/dev/tide-times",
             "branch": "draft/tide-times",
             "route": "build",
@@ -2143,7 +2173,7 @@ scenarios:
       - {
           "record": { "evidence": "pull-request" },
           "payload": {
-            "url": "https://github.com/puddle-works/tide-times/pull/1",
+            "url": null,
             "commit": "1111111111111111111111111111111111111111",
             "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
           },
@@ -2163,7 +2193,7 @@ scenarios:
             "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
             "version": "2026.11.12.1",
             "visibility": "private",
-            "pullRequest": "https://github.com/puddle-works/tide-times/pull/1",
+            "pullRequest": null,
             "specDigest": "0000000000000000000000000000000000000000000000000000000000000001",
             "ready": true,
             "summary": "tide-times 2026.11.12.1, private",
@@ -2374,6 +2404,23 @@ scenarios:
             "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
             "ready": true,
             "contentHash": "hash1",
+          },
+        }
+      - {
+          "record": { "evidence": "pull-request" },
+          "payload": {
+            "url": null,
+            "commit": "1111111111111111111111111111111111111111",
+            "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          },
+        }
+      - { "move": "approved", "expect": { "refused": "PR must be present" } }
+      - {
+          "record": { "evidence": "pull-request" },
+          "payload": {
+            "url": "https://github.com/puddle-works/tide-times/pull/1",
+            "commit": "1111111111111111111111111111111111111111",
+            "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
           },
         }
       - {

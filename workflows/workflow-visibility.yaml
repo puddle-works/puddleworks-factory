@@ -33,11 +33,13 @@ inputs:
       default: 0
     repoVisibility:
       type: string
-      enum: [public, private]
+      enum: [public, private, unknown]
       description: >-
         The app repo's visibility on GitHub, from
         gh repo view --json visibility in lower case. Pass private for an
-        INTERNAL repo: only members of its organisation can see it.
+        INTERNAL repo: only members of its organisation can see it. For an
+        Amp project, pass unknown if its visibility has not been checked;
+        the GitHub lookup is skipped and is not reported as a successful check.
     targetDir:
       type: string
       description: >-

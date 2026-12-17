@@ -20,7 +20,7 @@ export const FACTORY_REPO = "puddle-works/puddleworks-factory";
 export interface Target {
   /** The checkout's real, absolute path. */
   root: string;
-  /** Its origin, as `owner/name`. */
+  /** Its origin, as `owner/name` for GitHub or `ampcode.com/@namespace/project`. */
   origin: string;
   /** The branch checked out, or null on a detached HEAD. */
   branch: string | null;
@@ -37,6 +37,25 @@ export function githubRepo(url: string): string | null {
   );
   return m ? `${m[1]}/${m[2]}`.toLowerCase() : null;
 }
+
+/** An Amp-hosted project's HTTPS identity, keeping its path's case. */
+function ampRepo(url: string): string | null {
+  const m = url.trim().match(
+    /^https:\/\/ampcode\.com\/@([A-Za-z0-9_-]+)\/([A-Za-z0-9_.-]+?)(?:\.git)?\/?$/i,
+  );
+  return m && m[2] !== "." && m[2] !== ".."
+    ? `ampcode.com/@${m[1]}/${m[2]}`
+    : null;
+}
+
+/** A host-qualified identity, so identical paths on different hosts never match. */
+function repoIdentity(url: string): string | null {
+  const github = githubRepo(url);
+  return github === null ? ampRepo(url) : `github.com/${github}`;
+}
+
+/** Keep existing GitHub diagnostics, while naming the host for other origins. */
+const showRepo = (identity: string) => identity.replace(/^github\.com\//, "");
 
 async function readText(path: string): Promise<string | null> {
   try {
@@ -161,20 +180,23 @@ export async function checkTarget(
   const common = (await readText(`${gitDir}/commondir`))?.trim();
   const commonDir = common ? against(gitDir, common) : gitDir;
 
-  const want = githubRepo(repository);
+  const want = repoIdentity(repository);
   if (want === null) {
     throw new Error(
-      "repository must be the https URL of a GitHub repo, e.g. https://github.com/example/my-app.",
+      "repository must be a GitHub repo or an Amp project URL, e.g. " +
+        "https://github.com/example/my-app or https://ampcode.com/@example/my-app.",
     );
   }
   const url = originOf((await readText(`${commonDir}/config`)) ?? "");
-  const origin = url === null ? null : githubRepo(url);
+  const origin = url === null ? null : repoIdentity(url);
   if (origin === null) {
     throw new Error(
-      `${root} has no GitHub origin remote, so it can't be shown to be a checkout of ${want}.`,
+      `${root} has no supported origin remote, so it can't be shown to be a checkout of ${
+        showRepo(want)
+      }.`,
     );
   }
-  if (origin === FACTORY_REPO) {
+  if (origin === `github.com/${FACTORY_REPO}`) {
     throw new Error(
       `${root} is a checkout of the Factory's own repo (${FACTORY_REPO}). ` +
         "Drafts go into the app's own repo.",
@@ -182,7 +204,9 @@ export async function checkTarget(
   }
   if (origin !== want) {
     throw new Error(
-      `${root} is a checkout of ${origin}, not ${want}. Pass a checkout of the app's repo, ` +
+      `${root} is a checkout of ${showRepo(origin)}, not ${
+        showRepo(want)
+      }. Pass a checkout of the app's repo, ` +
         "or the repository it is a checkout of.",
     );
   }
@@ -197,7 +221,7 @@ export async function checkTarget(
       } checked out, not ${branch}.`,
     );
   }
-  return { root, origin, branch: current };
+  return { root, origin: showRepo(origin), branch: current };
 }
 
 /**

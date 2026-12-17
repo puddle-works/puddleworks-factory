@@ -180,14 +180,16 @@ Your template needs a `Makefile` with `test`, `contracts-check`,
 checks whether an existing extension or recipe already does what the outcome
 spec asks, and asks you whether to use it. To build a new app, it prefills an
 app spec, asks you to confirm the name, inputs, output, settings and delivery,
-makes the app's own repo from your `template` if it does not exist yet (asking
-first), makes the `draft/NAME` branch in a new git worktree, writes both specs
-to `spec/` there (the outcome spec in `spec/requests/<request id>/`), and
-generates the draft. It then builds the behaviour test-first, gets it through
-the checks (tests, contracts, guardrails, quality 100%), recommends public or
-private and asks you, has a fresh agent that has not seen the build review it
-against the spec, opens a PR to the app repo and publishes once you confirm a
-one-screen summary. Aim for about an hour. To prefill by hand instead:
+uses an existing approved Amp project or makes the app's GitHub repo from your
+`template` if it does not exist yet (asking first), checks out the build branch,
+writes both specs to `spec/` there (the outcome spec in
+`spec/requests/<request id>/`), and generates the draft. It then builds the
+behaviour test-first, gets it through the checks (tests, contracts, guardrails,
+quality 100%), recommends public or private and asks you, has a fresh agent that
+has not seen the build review it against the spec, opens a PR for GitHub and
+publishes once you confirm a one-screen summary. For Amp it skips GitHub PR and
+CI steps and leaves the branch unmerged. Aim for about an hour. To prefill by
+hand instead:
 
 ```bash
 swamp workflow run @puddleworks/puddleworks-factory-prefill \
@@ -253,7 +255,14 @@ approved, writes nothing: it isn't the spec they approved. Without `specDigest`,
 nothing is written either. The drafted package is private; whether it goes
 public is decided once it is built (below).
 
-`visibility` and `readiness` run the same checks on the checkout they read,
+`repository` can also be an Amp project URL such as
+`https://ampcode.com/@puddleworks/behavior-upgrade-check`. The existing
+checkout's actual origin must name the same project; a GitHub URL cannot stand
+in for it. Amp project creation and repository visibility changes are not
+automated. Pass `repoVisibility=unknown` to the visibility workflow if the
+project's visibility has not been checked; its record says so.
+
+`visibility`, `round`, `readiness` and `result` check the checkout they read
 against the repository the draft was rendered for, so a later check can't be
 pointed at another repo or at the Factory. These checks bind what the Factory's
 own methods read and write. They do not confine the agent that drives a build:
@@ -315,8 +324,9 @@ is decided: the first push is always private, because a package that starts
 public can never go private, and a later push doesn't change visibility
 ([ADR 0004](https://github.com/puddle-works/puddleworks-factory/blob/main/docs/adr/0004-private-first-publish-and-app-definition.md)).
 
-Before publishing, have someone other than the builder review it, in at most two
-rounds. Commit everything first, then start each round with `round`:
+Before publishing, have someone other than the builder review it, in at most
+eight rounds without further approval. Commit everything first, then start each
+round with `round`:
 
 ```bash
 swamp workflow run @puddleworks/puddleworks-factory-round \
