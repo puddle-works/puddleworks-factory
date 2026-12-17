@@ -252,6 +252,17 @@ Deno.test("package: the settings block keeps the arguments of /factory-build ove
   assertEquals(skill.includes("O='{}'"), true, "the arguments line");
 });
 
+Deno.test("package: the approved Amp repository comes from this run, not settings", async () => {
+  const file = '{"repository":"https://ampcode.com/@acme/other"}';
+  const args = '{"repository":"https://ampcode.com/@acme/approved"}';
+  const approved = await readSettings(file, args, ["bash"], "$APPROVED_REPO");
+  assertEquals(approved.code, 0, approved.stderr);
+  assertEquals(approved.stdout, "https://ampcode.com/@acme/approved");
+  const absent = await readSettings(file, "{}", ["bash"], "$APPROVED_REPO");
+  assertEquals(absent.code, 0, absent.stderr);
+  assertEquals(absent.stdout, "");
+});
+
 Deno.test("package: the settings block refuses a setting it can't use, and a file with two objects", async () => {
   for (
     const bad of [
@@ -624,7 +635,7 @@ Deno.test("package: the reviewers setting is subagent by default, or herdr, and 
     true,
     "a Settings row for reviewers",
   );
-  assertStringIncludes(settings.replace(/\s+/g, " "), "or `$REVIEWERS`");
+  assertStringIncludes(settings.replace(/\s+/g, " "), "`$REVIEWERS`");
 });
 
 /** One of the skill's sections, from its heading to the next ## heading. */
@@ -1192,7 +1203,8 @@ Deno.test("package: the skill keeps each request's files in its folder, and neve
     assertEquals(skill.includes(flat), false, flat);
   }
   const step3 = await section("Step 3:");
-  assertStringIncludes(step3, "mkdir -p W/RQ");
+  const step5 = await section("Step 5:");
+  assertStringIncludes(step5, "mkdir -p W/RQ W/spec");
   assertStringIncludes(step3, "`requests-`");
 });
 

@@ -120,12 +120,13 @@ S=$(jq -es --argjson a "$O" 'select(length == 2) |
 ORG=$(jq -r .org <<<"$S"); TEMPLATE=$(jq -r .template <<<"$S")
 SECRETS=$(jq -r '.secrets | join(" ")' <<<"$S"); COLLECTIVE=$(jq -r .collective <<<"$S")
 ENGINE=$(jq -r .engine <<<"$S"); REVIEWERS=$(jq -r .reviewers <<<"$S")
+APPROVED_REPO=$(jq -r 'if (.repository | type) == "string" then .repository else empty end' <<<"$O")
 ```
 
 Shell variables don't last between Bash calls, so run this block again, from
 the swamp repo root (not an app worktree, where it finds no factory-build.json),
 at the start of every Bash call that uses `$ORG`, `$TEMPLATE`, `$SECRETS`,
-`$COLLECTIVE`, `$ENGINE` or `$REVIEWERS`, with the user's `/factory-build` arguments in the first
+`$COLLECTIVE`, `$ENGINE`, `$REVIEWERS` or `$APPROVED_REPO`, with the user's `/factory-build` arguments in the first
 line every time. If it stops, show the user its message and wait for the file or
 the arguments to be fixed. Don't carry on with the defaults.
 
@@ -491,28 +492,24 @@ so the copy still matches the agreed version. An email written anywhere else,
 such as an approver or `operationalExpectations`, shows as `(email hidden)`;
 that copy no longer hashes to `specHash`, and nothing needs it to. The app
 spec keeps agreed text as it is, which is why it was checked for an email above.
-
-```bash
-mkdir -p W/RQ
-jq '.agreement.agreedBy.email = "" | .participants |= map(.email = "")
-  | walk(if type == "string"
-      then gsub("[^\\s@<>,;:()]+@[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)*\\.[A-Za-z]{2,}[A-Za-z0-9-]*"; "(email hidden)") else . end)' OUTCOME \
-  > W/RQ/outcome-spec.v$(jq -r .specification.version OUTCOME).json
-cp SP/app-spec.json W/spec/app-spec.json
-```
-
-In step 5, `SPEC` is `W/spec/app-spec.json`.
-The build checks it fully: a field left blank fails there with
-`is not a valid puddleworks.dev/app-spec/v1 spec`.
+Do not write either spec into `W` yet: set `SPEC` to `SP/app-spec.json` for
+step 5, so Factory checks the approved repository before either spec is copied
+into the checkout. The build checks the app spec fully: a field left blank
+fails there with `is not a valid puddleworks.dev/app-spec/v1 spec`.
 
 ## Step 4: Make the app repo and a branch in it
 
-For an approved Amp project, use its existing checkout as `W` and its actual
-Amp URL as `REPO`. Check that `W` is the real checkout root, has `.swamp.yaml`,
-and has the approved branch checked out. Use that branch wherever these steps
-say `draft/NAME`. Skip the GitHub repo lookup, creation, org secrets and GitHub
-account commands below; do not replace the origin. Continue at step 5. If the
-project or checkout does not exist, stop and ask the user how to create it.
+For an approved Amp project, put the URL the person approved in this run's
+`repository` argument and set `REPO=$APPROVED_REPO`. Never take `REPO` from
+the checkout's origin: Factory must compare that independently approved URL
+with the actual origin. If the approved URL is missing, ask for it. Use the
+existing checkout as `W`; check it is the real checkout root, has `.swamp.yaml`,
+has the approved branch checked out, and `git -C W status --porcelain --untracked-files=all`
+is empty. If it is dirty, stop without changing or moving
+the files. Use the approved branch wherever these steps say `draft/NAME`. Skip
+the GitHub repo lookup, creation, org secrets and GitHub account commands
+below; do not replace the origin. Continue at step 5. If the project or checkout
+does not exist, stop and ask the user how to create it.
 
 Check whether the repo exists:
 
@@ -660,21 +657,51 @@ message says in plain words and stop:
 | `Refusing to overwrite files that already exist`        | A draft is already on this branch              | Re-run with `--input overwrite=true` if the user agrees |
 | `does not look like an app repo checkout`               | `targetDir` has no `.swamp.yaml`               | Point it at the app repo worktree from step 4           |
 | `the Factory's own checkout` / `inside the Factory's checkout` / `the Factory's own repo` | `targetDir` is the Factory, not the app | Point it at the app repo worktree from step 4; never draft into the Factory |
-| `is a checkout of …, not …` / `has no supported origin`  | `targetDir`'s origin is not `REPO`             | Use the checkout of `REPO`, or fix `REPO`               |
+| `is a checkout of …, not …` / `has no supported origin`  | `targetDir`'s origin is not `REPO`             | Use the checkout of the approved `REPO`; ask before changing the approved target |
 | `goes through a symlink or '..'` / `is not the root of a git checkout` / `is a symlink` | `targetDir` is not the checkout's real root, or a draft path leads out of it | Pass `realpath W`; remove the symlink                   |
 | `checked out, not draft/NAME`                           | Another branch is checked out in `W`           | `git -C W switch draft/NAME`                            |
 | `repository "…" … Pass the plain https URL` | `repository` is not https, has a login, a query or fragment, or no path | Pass `REPO`, e.g. `https://github.com/ORG/NAME` |
 | `has changed since it was approved` | `SPEC`'s SHA-256 isn't `DIGEST`: it was edited after the user agreed it, or an inline spec lost its last newline | Show the user what changed and have them agree it again; for inline JSON, pass the file's path |
 | `specDigest must be` | `DIGEST` is missing or isn't 64 lower-case hex characters | Take it again as step 3 says |
 
+For an outcome spec, only after render succeeds, copy the agreed files:
+
+First check that each existing component of `W/spec` and `W/RQ` is a real
+directory inside `W`, not a symlink, and that neither destination file already
+exists, including ignored files. If a path is unsafe or a file exists, stop and
+ask; do not replace or move it. Missing directories are created below.
+
+```bash
+mkdir -p W/RQ W/spec
+jq '.agreement.agreedBy.email = "" | .participants |= map(.email = "")
+  | walk(if type == "string"
+      then gsub("[^\\s@<>,;:()]+@[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)*\\.[A-Za-z]{2,}[A-Za-z0-9-]*"; "(email hidden)") else . end)' OUTCOME \
+  > W/RQ/outcome-spec.v$(jq -r .specification.version OUTCOME).json
+cp SP/app-spec.json W/spec/app-spec.json
+```
+
 Then commit the skeleton untouched (with `spec/` when it came from an outcome
-spec), so review can tell generated code from written code:
+spec), so review can tell generated code from written code. For an Amp project,
+stage only files this build intentionally generated or changed, never `git add -A`
+or an entire folder without checking its contents. Apply that rule to every
+later commit too. Before the first push, run the visibility workflow from step
+9 on the generated checkout and inspect its secrets, emails and internal-details
+results, including unread files and commits being pushed. Stop if a sensitive
+check fails or the scan is incomplete. If the Amp repository is public or its
+visibility is unknown, ask the person to approve the push after explaining who
+may see it; stop without pushing if they do not approve. Package visibility is
+a separate decision and does not establish the repository's visibility.
+For GitHub, the generated branch is in the private repo created above:
 
 ```bash
 git -C W add -A
 git -C W commit -q -m "draft: generated skeleton for NAME"
 git -C W push -u origin draft/NAME
 ```
+
+For Amp, replace the `add -A` line with `git -C W add -- PATH...`, naming only
+the intended files. Commit first, then scan the committed content and the
+commits to be pushed before pushing, as above.
 
 Then write the build result (`puddleworks.dev/build-result/v2`, see
 `docs/contracts/build-result-v2.md` in the puddleworks-factory repo), so whoever
@@ -1248,8 +1275,20 @@ the `summary` exactly as it is, in a code
 block: the package and version, the visibility against the recommendation, the
 PR and commit, the review's verdicts, and each acceptance criterion with its
 tests. Add that it is published from that commit on `draft/NAME`, before the PR
-is merged. Then ask with `AskUserQuestion`; on yes, run this from the swamp repo from step
-1. `VERSION` is the version in the summary:
+is merged. For Amp, name the pushed branch and its full SHA instead of a PR.
+Capture that full SHA as `APPROVED_HEAD`, and confirm that both local HEAD and
+the remote branch point to it before asking. Then ask with `AskUserQuestion`.
+The yes applies only to that head, version, visibility and agreed spec. On yes,
+before publishing, check that the checkout is clean, still on the approved
+branch, and local HEAD and the remote branch still equal `APPROVED_HEAD`. Run
+readiness again with `--input commit=APPROVED_HEAD` and the PR only for GitHub;
+require its workflow to succeed and its new record to say `ready: true` for
+that same commit. For a request with an outcome spec, fetch it again and repeat
+step 3's version and hash check. For a standalone app spec, check that `SPEC`
+still has the approved `DIGEST`. Recheck local HEAD, branch, clean status and
+remote head immediately before the publish command. If any check fails, the spec
+changed, or any head moved, publish nothing and obtain a new approval after
+the checks pass. `VERSION` is the version in the approved summary:
 
 ```bash
 (cd W && make publish VISIBILITY=MV)

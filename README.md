@@ -256,11 +256,17 @@ nothing is written either. The drafted package is private; whether it goes
 public is decided once it is built (below).
 
 `repository` can also be an Amp project URL such as
-`https://ampcode.com/@puddleworks/behavior-upgrade-check`. The existing
-checkout's actual origin must name the same project; a GitHub URL cannot stand
-in for it. Amp project creation and repository visibility changes are not
+`https://ampcode.com/@puddleworks/behavior-upgrade-check`. Give the URL approved
+for the run independently of the checkout: the existing checkout's actual origin
+must name the same project, and a GitHub URL cannot stand in for it. The skill
+tells the builder to stop on a dirty Amp checkout, stage only the build's own
+files and check for sensitive material before pushing. It calls for approval
+before pushing to an Amp repository that is public or whose visibility is
+unknown. Amp project creation and repository visibility changes are not
 automated. Pass `repoVisibility=unknown` to the visibility workflow if the
-project's visibility has not been checked; its record says so.
+project's visibility has not been checked; its record says so. Publication
+approval names the pushed head, and the skill checks it, readiness and the
+agreed request again after the approval before publishing.
 
 `visibility`, `round`, `readiness` and `result` check the checkout they read
 against the repository the draft was rendered for, so a later check can't be

@@ -28,6 +28,7 @@ const EXAMPLE_TEXT = await Deno.readTextFile(
 );
 
 const REPO = "https://github.com/example/obsidian-puddle-scanner";
+const AMP_REPO = "https://ampcode.com/@puddleworks/behavior-upgrade-check";
 const NAME = "obsidian-puddle-scanner";
 const REVIEW = reviewPathFor(`@puddleworks/${NAME}`);
 
@@ -60,8 +61,9 @@ function makeContext() {
 /** Render the example spec, check visibility, and write a complete review. */
 async function withReviewedDraft(
   fn: (dir: string, ctx: ReturnType<typeof makeContext>) => Promise<void>,
+  repository = REPO,
 ) {
-  const dir = await appCheckout(REPO, "factory-readiness-");
+  const dir = await appCheckout(repository, "factory-readiness-");
   try {
     const ctx = makeContext();
     await model.methods.render.execute(
@@ -69,7 +71,7 @@ async function withReviewedDraft(
         await approved({
           spec: EXAMPLE_TEXT,
           targetDir: dir,
-          repository: REPO,
+          repository,
         }),
       ),
       ctx,
@@ -78,7 +80,7 @@ async function withReviewedDraft(
       model.methods.visibility.arguments.parse({
         name: NAME,
         quality: 100,
-        repoVisibility: "private",
+        repoVisibility: repository === REPO ? "private" : "unknown",
       }),
       ctx,
     );
@@ -133,6 +135,19 @@ Deno.test("readiness: a reviewed draft from an app spec is ready", async () => {
     assertStringIncludes(String(data.summary), "Ready to publish: yes");
     assertStringIncludes(String(data.summary), `${REPO}/pull/1`);
   });
+});
+
+Deno.test("readiness: a reviewed Amp draft is ready without a GitHub PR", async () => {
+  await withReviewedDraft(async (_dir, ctx) => {
+    await model.methods.readiness.execute(
+      args({ commit: "0123456789abcdef" }),
+      ctx,
+    );
+    const data = ctx.store.get(`readiness-${NAME}`)!;
+    assertEquals(data.ready, true, String(data.summary));
+    assertEquals(data.pullRequest, null);
+    assertEquals(data.commit, "0123456789abcdef");
+  }, AMP_REPO);
 });
 
 Deno.test("readiness: an absolute review path is read as given", async () => {

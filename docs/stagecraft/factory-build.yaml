@@ -254,8 +254,11 @@ definition:
         mode: interactive
         systemPrompt: |
           For GitHub check whether ORG/NAME exists (gh repo view). For an
-          approved Amp project, use its existing checkout and real Amp URL;
-          skip the GitHub lookup and org secrets. Record target with the
+          approved Amp project, record the URL the person approved, not a URL
+          inferred from the checkout. Use its existing checkout; skip the
+          GitHub lookup and org secrets. Before any changes, require the Amp
+          checkout to be clean, including untracked files; otherwise stop and
+          leave them untouched. Record target with the
           repo URL, the absolute path of its checkout, the branch draft/NAME
           and whether the repo exists. Do not create a repo here. For a repo
           that does not exist, show the person its name and the visibility it
@@ -732,7 +735,9 @@ definition:
       work:
         mode: interactive
         systemPrompt: |
-          Implement the approved plan. Commit the work, then record
+          Implement the approved plan. For Amp, stage only files this build
+          intentionally changed, inspecting folder contents before staging;
+          never stage unrelated files. Commit the work, then record
           change-summary with the full SHA of the commit you want checked and
           reviewed. After rework, record it again for the new commit.
         context:
@@ -1374,8 +1379,13 @@ definition:
         systemPrompt: |
           On top of commit {{commit}}, commit the review report and, when it is
           in the checkout, {{specDir}}/acceptance.json, if they are not
-          committed yet, and nothing else. Run make publish VISIBILITY={{manifestVisibility}} DRY_RUN=1, push
-          {{branch}} for {{repository}}. For GitHub open the PR or use the
+          committed yet, and nothing else. Run make publish VISIBILITY={{manifestVisibility}} DRY_RUN=1.
+          Before pushing an Amp branch, check the visibility scan's secrets,
+          emails and internal-details results, unread files and commits being
+          pushed; stop on a failure or incomplete scan. If the repository is
+          public or its visibility is unknown, ask the person to approve the
+          push after explaining who may see it. Then push {{branch}} for
+          {{repository}}. For GitHub open the PR or use the
           one already open. For Amp skip the GitHub PR and record its URL as
           null. Record pull-request with that URL, the reviewed commit
           {{commit}} and the head you pushed. Run Factory's readiness workflow
@@ -1529,9 +1539,11 @@ definition:
           Run Factory's readiness workflow again with head {{head}} and, for
           GitHub, the PR (by hand for route reuse, as in pr). Check the PR's
           head for GitHub; for Amp skip the PR and check the remote branch head.
-          Record the head checked as prHead. Check it is still {{head}} and the
-          request is still at the agreed spec version. Record publish-check,
-          with passed true only if all three hold. Publish nothing here.
+          Record the head checked as prHead, the local HEAD as localHead, and
+          whether the checkout is clean and on the approved branch. Check both
+          heads equal {{head}} and the request is still at the agreed spec
+          version. Record publish-check with passed true only if all checks
+          pass. Publish nothing here.
         let:
           head: artifacts["publish-request"].payload.head
       evidence:
@@ -1541,13 +1553,25 @@ definition:
             branch head and the spec version, on the approved head.
           schema:
             type: object
-            required: [commit, ready, prHead, specCurrent, passed]
+            required: [
+              commit,
+              ready,
+              prHead,
+              localHead,
+              clean,
+              branchCurrent,
+              specCurrent,
+              passed,
+            ]
             additionalProperties: false
             properties:
               passed: { type: boolean }
               commit: { type: string, pattern: "^[0-9a-f]{40}$" }
               ready: { type: boolean }
               prHead: { type: string, pattern: "^[0-9a-f]{40}$" }
+              localHead: { type: string, pattern: "^[0-9a-f]{40}$" }
+              clean: { type: boolean }
+              branchCurrent: { type: boolean }
               specCurrent: { type: boolean }
       transitions:
         - name: checked
@@ -1560,6 +1584,8 @@ definition:
                   requireField: {
                     passed: true,
                     ready: true,
+                    clean: true,
+                    branchCurrent: true,
                     specCurrent: true,
                   },
                 }
@@ -1570,6 +1596,8 @@ definition:
                   && (evidence["publish-check"].payload.commit ==
                   artifacts["publish-request"].payload.head &&
                   evidence["publish-check"].payload.prHead ==
+                  artifacts["publish-request"].payload.head &&
+                  evidence["publish-check"].payload.localHead ==
                   artifacts["publish-request"].payload.head)
                 message: >-
                   the last check was not of the approved head, or the PR has
@@ -1587,10 +1615,14 @@ definition:
                 expr: >-
                   "publish-check" in evidence && "publish-request" in artifacts
                   && !(evidence["publish-check"].payload.ready &&
+                  evidence["publish-check"].payload.clean &&
+                  evidence["publish-check"].payload.branchCurrent &&
                   evidence["publish-check"].payload.specCurrent &&
                   evidence["publish-check"].payload.commit ==
                   artifacts["publish-request"].payload.head &&
                   evidence["publish-check"].payload.prHead ==
+                  artifacts["publish-request"].payload.head &&
+                  evidence["publish-check"].payload.localHead ==
                   artifacts["publish-request"].payload.head)
                 message: the check before publishing passed
 
@@ -1616,8 +1648,12 @@ definition:
       work:
         mode: interactive
         systemPrompt: |
-          Release commit {{commit}}. Either run swamp extension push and record
-          the version it published, or open a pull request (after posting the
+          Immediately before publishing, recheck that the checkout is clean,
+          on the approved branch, and its HEAD and the remote branch head still
+          equal {{head}}. If not, publish nothing and return for a new approval.
+          Release commit {{commit}}. For Amp use only swamp extension push;
+          no GitHub pull request or PR release applies. For GitHub either run
+          swamp extension push and record the version, or open a pull request (after posting the
           verification attestation, where the repository requires one) and
           record the release with its merge commit once it merges. Push
           private, whatever the person decided: never make the package or
@@ -1680,6 +1716,13 @@ definition:
             - type: cel
               config:
                 expr: >-
+                  "target" in evidence &&
+                  (evidence["target"].payload.repository.startsWith("https://github.com/") ||
+                  evidence["release"].payload.via == "registry-push")
+                message: Amp projects must release by registry push
+            - type: cel
+              config:
+                expr: >-
                   evidence["release"].payload.commit ==
                   artifacts["change-summary"].payload.commit
                 message: the release must ship the reviewed commit
@@ -1731,6 +1774,13 @@ definition:
                   name: release,
                   requireField: { decision: public, visibility: private },
                 }
+            - type: cel
+              config:
+                expr: >-
+                  "target" in evidence &&
+                  (evidence["target"].payload.repository.startsWith("https://github.com/") ||
+                  evidence["release"].payload.via == "registry-push")
+                message: Amp projects must release by registry push
             - type: cel
               config:
                 expr: >-
@@ -1786,6 +1836,13 @@ definition:
                   name: release,
                   requireField: { decision: public, visibility: public },
                 }
+            - type: cel
+              config:
+                expr: >-
+                  "target" in evidence &&
+                  (evidence["target"].payload.repository.startsWith("https://github.com/") ||
+                  evidence["release"].payload.via == "registry-push")
+                message: Amp projects must release by registry push
             - type: cel
               config:
                 expr: >-
@@ -2208,12 +2265,97 @@ scenarios:
             "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
             "ready": true,
             "prHead": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "localHead": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "clean": true,
+            "branchCurrent": true,
+            "specCurrent": true,
+            "passed": true,
+          },
+        }
+      - { "move": "checked", "expect": { "refused": "approved head" } }
+      - {
+          "record": { "evidence": "publish-check" },
+          "payload": {
+            "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "ready": true,
+            "prHead": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "localHead": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "clean": false,
+            "branchCurrent": true,
+            "specCurrent": true,
+            "passed": true,
+          },
+        }
+      - { "move": "checked", "expect": { "refused": "clean" } }
+      - {
+          "record": { "evidence": "publish-check" },
+          "payload": {
+            "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "ready": true,
+            "prHead": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "localHead": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "clean": true,
+            "branchCurrent": true,
             "specCurrent": true,
             "passed": true,
           },
         }
       - { "move": "stopped", "expect": { "refused": "passed" } }
       - { "move": "checked" }
+      - {
+          "record": { "evidence": "release" },
+          "payload": {
+            "via": "pull-request",
+            "commit": "1111111111111111111111111111111111111111",
+            "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "url": "https://example.com/release",
+            "pullRequest": "https://example.com/pull/1",
+            "attestationId": "attestation-1",
+            "mergeCommit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "visibility": "private",
+            "decision": "private",
+          },
+        }
+      - {
+          "move": "released",
+          "expect": { "refused": "Amp projects must release by registry push" },
+        }
+      - {
+          "record": { "evidence": "release" },
+          "payload": {
+            "via": "pull-request",
+            "commit": "1111111111111111111111111111111111111111",
+            "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "url": "https://example.com/release",
+            "pullRequest": "https://example.com/pull/1",
+            "attestationId": "attestation-1",
+            "mergeCommit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "visibility": "private",
+            "decision": "public",
+          },
+        }
+      - {
+          "move": "make-public",
+          "expect": { "refused": "Amp projects must release by registry push" },
+        }
+      - {
+          "record": { "evidence": "release" },
+          "payload": {
+            "via": "pull-request",
+            "commit": "1111111111111111111111111111111111111111",
+            "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "url": "https://example.com/release",
+            "pullRequest": "https://example.com/pull/1",
+            "attestationId": "attestation-1",
+            "mergeCommit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "visibility": "public",
+            "decision": "public",
+          },
+        }
+      - {
+          "move": "released-public",
+          "expect": { "refused": "Amp projects must release by registry push" },
+        }
       - {
           "record": { "evidence": "release" },
           "payload": {
@@ -2444,6 +2586,9 @@ scenarios:
             "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
             "ready": true,
             "prHead": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "localHead": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "clean": true,
+            "branchCurrent": true,
             "specCurrent": true,
             "passed": true,
           },
@@ -2491,11 +2636,14 @@ scenarios:
       - {
           "record": { "evidence": "release" },
           "payload": {
-            "via": "registry-push",
+            "via": "pull-request",
             "commit": "1111111111111111111111111111111111111111",
             "url": "https://swamp-club.com/extensions/@puddleworks/tide-times",
             "version": "2026.11.12.1",
             "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "pullRequest": "https://github.com/puddle-works/tide-times/pull/1",
+            "attestationId": "attestation-1",
+            "mergeCommit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
             "visibility": "private",
             "decision": "private",
           },
@@ -2680,6 +2828,9 @@ scenarios:
             "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
             "ready": true,
             "prHead": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "localHead": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "clean": true,
+            "branchCurrent": true,
             "specCurrent": true,
             "passed": true,
           },
@@ -4006,6 +4157,9 @@ scenarios:
             "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
             "ready": true,
             "prHead": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "localHead": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "clean": true,
+            "branchCurrent": true,
             "specCurrent": true,
             "passed": false,
           },
@@ -4550,6 +4704,9 @@ scenarios:
           commit: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
           ready: true
           prHead: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          localHead: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          clean: true
+          branchCurrent: true
           specCurrent: true
           passed: true
       - move: checked
@@ -4735,6 +4892,9 @@ scenarios:
           commit: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
           ready: true
           prHead: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          localHead: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          clean: true
+          branchCurrent: true
           specCurrent: true
           passed: true
       - move: checked

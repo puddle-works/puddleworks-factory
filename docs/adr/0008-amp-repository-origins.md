@@ -23,8 +23,12 @@ against writing to Factory's own checkout.
 
 Use existing Amp projects and branches. Skip GitHub-only creation, secrets, PR,
 CI and repository visibility commands for them; bind publication approval to the
-pushed branch head instead. Record unknown repository visibility as unchecked,
-not private. The package's publication approval remains separate.
+pushed branch head instead, and recheck the head, readiness and agreed request
+after approval. Take the approved repository URL from the person, not the
+checkout. Begin with a clean checkout, stage only the build's files, and check
+for sensitive material before pushing. Ask before pushing to a public or
+unknown-visibility Amp repository. Record unknown repository visibility as
+unchecked, not private. The package's publication approval remains separate.
 
 ## Consequences
 
