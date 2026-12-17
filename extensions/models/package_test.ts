@@ -313,6 +313,24 @@ for (
         given.stdout,
         "acme|puddle-works/puddle-template|SWAMP_API_KEY SWAMP_SIGNIN_TOKEN|@acme",
       );
+      const amp = await readSettings(
+        null,
+        '{"repository":"https://ampcode.com/@acme/app","collective":"@acme"}',
+        shell,
+        "$COLLECTIVE",
+      );
+      assertEquals(amp.code, 0, amp.stderr);
+      assertEquals(amp.stdout, "@acme");
+      for (
+        const args of [
+          '{"repository":"https://ampcode.com/@acme/app"}',
+          '{"repository":"https://example.com/@acme/app","collective":"@acme"}',
+        ]
+      ) {
+        const refused = await readSettings(null, args, shell);
+        assertEquals(refused.code === 0, false, args);
+        assertStringIncludes(refused.stderr, "approved Amp repository");
+      }
     },
   );
 }

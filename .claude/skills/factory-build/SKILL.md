@@ -116,7 +116,7 @@ S=$(jq -es --argjson a "$O" 'select(length == 2) |
   W="the arguments (O=)"; [ -f factory-build.json ] && W="factory-build.json or the arguments (O=)"
   echo "$W must be one JSON object, with org a GitHub owner, template owner/repo, collective @name, engine steps or stagecraft, reviewers subagent or herdr, and secrets a list of secret names: fix whichever is wrong" >&2; exit 1; }
 [ -f factory-build.json ] || jq -e 'has("collective") and (has("org") or ((.repository // "") | test("^https://ampcode\\.com/@[A-Za-z0-9_-]+/[A-Za-z0-9_.-]+/?$")))' <<<"$O" >/dev/null || {
-  echo "no factory-build.json here: ask for the collective and the GitHub owner or approved Amp repository; provide them in the arguments or settings" >&2; exit 1; }
+  echo "no factory-build.json here: ask for the collective and the GitHub organisation or user, or the approved Amp repository; provide them in the arguments or settings" >&2; exit 1; }
 ORG=$(jq -r .org <<<"$S"); TEMPLATE=$(jq -r .template <<<"$S")
 SECRETS=$(jq -r '.secrets | join(" ")' <<<"$S"); COLLECTIVE=$(jq -r .collective <<<"$S")
 ENGINE=$(jq -r .engine <<<"$S"); REVIEWERS=$(jq -r .reviewers <<<"$S")
