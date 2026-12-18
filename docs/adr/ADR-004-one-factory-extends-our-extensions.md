@@ -3,9 +3,9 @@
 ## Status: Proposed
 
 Draft for Mark Ellens. Design issue:
-[#168](https://github.com/puddle-works/puddleworks-factory/issues/168).
-Builds on [#41](https://github.com/puddle-works/puddleworks-factory/issues/41)
-and [#55](https://github.com/puddle-works/puddleworks-factory/issues/55), and
+[#168](https://github.com/puddle-works/puddleworks-factory/issues/168). Builds
+on [#41](https://github.com/puddle-works/puddleworks-factory/issues/41) and
+[#55](https://github.com/puddle-works/puddleworks-factory/issues/55), and
 generalises the revise path of
 [#28](https://github.com/puddle-works/puddleworks-factory/issues/28).
 
@@ -47,23 +47,23 @@ Some of the files the Factory writes assume one request per app:
 
 ## Decision
 
-**There is one Factory, and each extension has a profile.** The Factory's
-stages and gates stay in one place. What it knows about each extension lives in
-that extension's repo.
+**There is one Factory, and each extension has a profile.** The Factory's stages
+and gates stay in one place. What it knows about each extension lives in that
+extension's repo.
 
 1. **A new assess verdict, `extend-our-extension`.** One of our extensions is
    the right home for the request, but no existing method passes every fit
    check. A candidate is home when the request falls within the extension's
    stated domain (its profile's `home`, or its app spec's purpose when it has no
    profile). The request must also need nothing on that extension's own
-   out-of-scope list, and must break none of its invariants. The verdict
-   order is `done`, then an exact fit in our extension, then an exact fit in
-   someone else's extension, then `extend-our-extension`, then
-   `build-functionality`. An exact fit builds no code, so it comes before an
-   extension. The user is asked before any verdict is acted on, as today.
+   out-of-scope list, and must break none of its invariants. The verdict order
+   is `done`, then an exact fit in our extension, then an exact fit in someone
+   else's extension, then `extend-our-extension`, then `build-functionality`. An
+   exact fit builds no code, so it comes before an extension. The user is asked
+   before any verdict is acted on, as today.
 2. **`revise` becomes `extend`.** It takes an agreed outcome spec, either a new
-   request or a newer version of one the app already serves, against an
-   existing app repo. It runs on a branch: `extend/NAME-REQ` for a new request,
+   request or a newer version of one the app already serves, against an existing
+   app repo. It runs on a branch: `extend/NAME-REQ` for a new request,
    `revise/NAME-vN` for a newer version of a request it already serves. It
    writes the request's outcome spec and a change plan under
    `spec/requests/REQ/`, adds the request to the app spec's sources, and changes
@@ -102,17 +102,16 @@ process. Rejected:
 
 ### A scaffold template per extension
 
-Each extension would have a template, like `puddle-template`, from which
-changes are scaffolded. Rejected:
+Each extension would have a template, like `puddle-template`, from which changes
+are scaffolded. Rejected:
 
 - A template acts once, when a repo is made. An extension is changed in place,
   next to code that exists, and a template can't express "add a method next to
   `run`, using the vault helper".
 - A template is a second copy of the extension's layout. It goes stale with
-  every change to the extension, and nothing checks it. The profile lives in
-  the extension's repo and changes in the same pull request as the code.
-- The skeleton that `render` writes is already the one template a new app
-  needs.
+  every change to the extension, and nothing checks it. The profile lives in the
+  extension's repo and changes in the same pull request as the code.
+- The skeleton that `render` writes is already the one template a new app needs.
 
 ## Consequences
 
@@ -131,9 +130,9 @@ changes are scaffolded. Rejected:
 - `app-spec/v2` is a contract change. Factory is its only reader today, so it
   needs one pull request here, but hand-written specs must move to `sources`
   once v1 is dropped.
-- Readiness must check every request an extension serves, not only the one
-  being built, so an extension can't break an earlier request's phrases. Builds
-  of a large extension take longer.
+- Readiness must check every request an extension serves, not only the one being
+  built, so an extension can't break an earlier request's phrases. Builds of a
+  large extension take longer.
 - The profile is one more file to keep true. Review and readiness have to check
   it, or it goes stale the same way a template would.
 - Extensions that Factory did not build have to be adopted first: a starter app
