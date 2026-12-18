@@ -50,3 +50,27 @@ Behaviors (formerly models) are managed with `swamp behavior` — e.g.
 `swamp behavior run @<type> <method> <name>` to run against a type
 directly). Every `swamp model …` spelling remains supported.
 <!-- END swamp managed section -->
+
+# Factory rules
+
+1. **No home-folder paths.** Never write a local absolute path into a request,
+   spec, record, commit or pull request: no `/Users/<name>/...`, no
+   `/home/<name>/...`, no `file://` links to local files, and no home-folder
+   project slugs such as `-Users-<name>-...`. Write the home folder as `~`, name
+   a local agent session by its agent and id (for example "Claude Code session
+   cf7ad193-..."), or leave the path out. Text copied from a Capture request
+   counts: clean it before it goes into a file. Before every push, check the
+   whole range (`git log -p <base>..HEAD`), not only the last commit, and fix
+   any commit that has one before pushing.
+2. **Number every question.** When you ask the owner a question, give each
+   question a number or code (`1`, `2`, `Q3`) and each option a letter (`1A`,
+   `1B`), so the owner can answer with the codes alone (for example "1A 2B").
+   Keep the codes the same when you ask again.
+3. **Public repos never name the owner.** A repo or package that is or will be
+   public must not name the owner or any other person anywhere: code, tests,
+   docs, specs, recipe text or commit messages. Use a role instead ("owner",
+   "User"), for example a "Questions for User" marker, not "Questions for
+   <name>". Spec files copied from Capture carry names (such as `recordedBy`,
+   `agreedBy` and participant names): write the role there before the first
+   push. Before making a repo public, search the whole history, ignoring case,
+   for the owner's names and handles, and ask the owner about anything found.
