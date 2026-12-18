@@ -1,8 +1,8 @@
 # ADR-004: One Factory extends our extensions, with a profile in each
 
-## Status: Proposed
+## Status: Accepted
 
-Draft for Mark Ellens. Design issue:
+Accepted by Mark Ellens on 2026-12-18. Not built yet. Design issue:
 [#168](https://github.com/puddle-works/puddleworks-factory/issues/168). Builds
 on [#41](https://github.com/puddle-works/puddleworks-factory/issues/41) and
 [#55](https://github.com/puddle-works/puddleworks-factory/issues/55), and
