@@ -64,10 +64,10 @@ people's names, though both go public with the repo.
   the build's own branch adds that commit. GitHub writes the first commit of a
   repo made from a template with the account's own address setting, so refusing
   it would block every new app.
-- Spec copies in an app's repo name nobody. `prefill`, `revise`, `extend` and
-  the skill write roles, such as "Owner", in place of the people a request
-  names, before the first push, since a later commit doesn't remove a name from
-  the history. Capture's own record keeps the names.
+- Spec copies in an app's repo name nobody. `prefill`, `revise`, `extend`,
+  `reuse` and the skill write roles, such as "Owner", in place of the people a
+  request names, before the first push, since a later commit doesn't remove a
+  name from the history. Capture's own record keeps the names.
 - One repo is public before that yes: a new pack for recipes of other people's
   extensions, which holds nothing but recipes and is asked about when it is
   made.
@@ -81,4 +81,6 @@ people's names, though both go public with the repo.
   gives the rule it began under as its reason, and goes public on the same one
   yes. Its pushed branch holds the names the old skill kept, so that branch is
   rewritten first, with the owner's agreement; `spec/` doesn't ship, so the
-  review still holds. A Stagecraft work item keeps the definition it started on.
+  review still holds. GitHub may still show the replaced commits, which no check
+  here can see, so the owner is told that and offered a repo made afresh
+  instead. A Stagecraft work item keeps the definition it started on.

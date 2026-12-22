@@ -2006,7 +2006,7 @@ Deno.test("package: step 3's copy is the one revise and extend write, and names 
 
 Deno.test("package: names are searched for before the first push, and a pushed branch can be cleaned", async () => {
   const five = await section("Step 5:");
-  const order = ["SP/names.txt", "grep -rniwF", "push -u origin draft/NAME"]
+  const order = ["SP/names.txt", "grep -rniwE", "push -u origin draft/NAME"]
     .map((t) => five.indexOf(t));
   assertEquals(order.includes(-1), false, String(order));
   assertEquals(order, [...order].sort((a, b) => a - b));
@@ -2019,6 +2019,50 @@ Deno.test("package: names are searched for before the first push, and a pushed b
       "Never do this to `main`",
       "No new version or review round is needed for that",
       "':!spec'",
+      // A force-push replaces the branch, not what GitHub may keep of it.
+      "GitHub may still show the replaced commits",
+      "a repo made afresh",
+      // A detached checkout has no branch to push.
+      "stay on the build's branch",
     ]
   ) assertStringIncludes(nine, want);
+});
+
+Deno.test("package: step 5's search finds a listed name however its words are joined", async () => {
+  const five = await section("Step 5:");
+  const script = five.match(/```bash\n(grep -vE [\s\S]*?)```/)?.[1];
+  if (!script) throw new Error("step 5 has no search");
+  const dir = await Deno.makeTempDir();
+  try {
+    await Deno.mkdir(`${dir}/SP`);
+    await Deno.mkdir(`${dir}/W`);
+    const search = async (names: string, text: string) => {
+      await Deno.writeTextFile(`${dir}/SP/names.txt`, names);
+      await Deno.writeTextFile(`${dir}/W/a.md`, text);
+      const out = await new Deno.Command("sh", {
+        args: ["-c", script],
+        cwd: dir,
+      }).output();
+      assertEquals(new TextDecoder().decode(out.stderr), "");
+      return new TextDecoder().decode(out.stdout).trim();
+    };
+    const list = "# people\n\nJo Bloggs\n@jobl\nA.C. (Me) Ltd\n";
+    for (
+      const text of [
+        "by Jo Bloggs.",
+        "see jo-bloggs/repo",
+        "jo_bloggs",
+        "jo.bloggs",
+        "JoBloggs",
+        "hi @jobl",
+        "for A.C. (Me) Ltd now",
+      ]
+    ) assertStringIncludes(await search(list, `${text}\n`), "a.md:1:", text);
+    for (const text of ["Banjo Bloggs", "Jo Bloggson", "Jo and Bloggs"]) {
+      assertEquals(await search(list, `${text}\n`), "no names", text);
+    }
+    assertEquals(await search("# nobody\n", "Jo Bloggs\n"), "no names");
+  } finally {
+    await Deno.remove(dir, { recursive: true });
+  }
 });

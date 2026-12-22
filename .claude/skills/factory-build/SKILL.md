@@ -680,13 +680,16 @@ names. Give full names. A first name alone is worth a line of its own only if it
 isn't also an ordinary word or part of the product's name.
 
 ```bash
-grep -vE '^[[:space:]]*(#|$)' SP/names.txt > SP/names.grep
-grep -rniwF -f SP/names.grep --exclude-dir=.git --exclude-dir=.swamp W || echo "no names"
+grep -vE '^[[:space:]]*(#|$)' SP/names.txt \
+  | sed -E 's/[[:space:]._-]+/ /g; s/^ | $//g; s/[][\^$*+?(){}|]/\\&/g; s/ /[[:space:]._-]*/g' > SP/names.grep
+grep -rniwE -f SP/names.grep --exclude-dir=.git --exclude-dir=.swamp W || echo "no names"
 ```
 
-`no names` means go on. The repo's own owner in its URL is fine. For any other
-line, write "the owner", a role or a made-up name in its place, and search
-again. In text the user agreed (the app spec's purpose, title, out-of-scope list
+`no names` means go on. It finds a name joined by a hyphen, dot or underscore
+too, but not one split over two lines: step 9's check does, after the push, so
+look for those in text you wrapped. The repo's own owner in its URL is fine. For
+any other line, write "the owner", a role or a made-up name in its place, and
+search again. In text the user agreed (the app spec's purpose, title, out-of-scope list
 or recipe), don't change it yourself: have the request reworded in the tool it
 came from, and start step 3 again from the new export, as for an email.
 
@@ -1006,8 +1009,14 @@ to swamp as a flag. Never pass `--visibility` to `swamp extension push`.
 
 For a name or an address in commits that only this build's own branch has, with
 nothing of it on `origin/main`. Ask first, naming the branch and what is found:
-it replaces the branch on `origin`, and pull requests from it follow. Clean the
-files, commit, then squash the branch onto main and check that nothing outside
+it replaces the branch on `origin`, and pull requests from it follow. Say too
+that GitHub may still show the replaced commits, by their ID or from a pull
+request, once the repo is public, and that no check here can see them. Offer the
+surer way beside it: a repo made afresh, with the old one kept private.
+
+On a yes to the rewrite, stay on the build's branch, or switch to it: with a
+commit checked out instead, `B` is empty and the push stops. Clean the files,
+commit, then squash the branch onto main and check that nothing outside
 `spec/` changed:
 
 ```bash
@@ -1043,13 +1052,13 @@ the public history unless the app gets a repo made afresh.
   above with `decision=public`, the names file, and
   `--input privateReason="Begun when every first push was private" --input privateUntil="Until the yes in step 12" --input publicWhen="That yes"`.
   Step 12's one yes then covers the private push and making it public after it.
-- **Already pushed private, and the owner not asked yet:** check out the
-  published commit and clean it as above. The package came from the old commit,
-  so check that `git -C W diff --stat PUBLISHED HEAD -- . ':!spec'`, with
-  `PUBLISHED` that old commit, is empty: the new
-  commit then ships the same thing. Run the same workflow on it, and ask step
-  12's question once, for the new commit. Then run its commands, `commit` and
-  `buildRef` included, for that commit and without `make publish`.
+- **Already pushed private, and the owner not asked yet:** clean the
+  build's branch as above. The package came from the old commit, so check that
+  `git -C W diff --stat PUBLISHED HEAD -- . ':!spec'`, with `PUBLISHED` that old
+  commit, is empty: the new commit then ships the same thing. If it isn't, the
+  branch has moved on since: stop and ask the user. Run the same workflow on
+  it, and ask step 12's question once, for the new commit. Then run its
+  commands, `commit` and `buildRef` included, for that commit and without `make publish`.
 - **Drafted but not at step 9 yet:** follow this step as it is, and set the
   manifest and `ci.yml` to public.
 
@@ -1730,7 +1739,9 @@ inputs, since the draft is public now. Run step 9's workflow as for a build
 begun before this rule, on the head it publishes too: the publication workflow
 needs it, and `commit`. Clean its names there while it is in `implement`, before
 `check`; if it is further on, take `rework` on the user's word. The content
-hash doesn't change, so the round workflow gives no new round for it.
+hash doesn't change, so the round workflow counts no new round. It answers with
+the one it has, so if that was a review, the item goes through `code-review` and
+its approval once more.
 
 **At the end**, save the work item's timeline and metrics beside the run's log:
 
@@ -1814,7 +1825,8 @@ swamp workflow run @puddleworks/puddleworks-factory-reuse --input name=NAME \
 Set the shell variables `EXTENSION` to the package the workflow goes into and
 `ENTRY` to the workflow's name first; each starts with `@`, so the command
 escapes it. `NAME` is the name the build result and its records carry: the app
-spec name step 3 would have suggested. It copies the outcome spec, without email addresses, to
+spec name step 3 would have suggested. It copies the outcome spec, with roles in
+place of people's names and without email addresses, to
 `SP/outcome-spec.vN.json`; `SP` is where the reviewer writes the acceptance map
 too, so wherever steps 10 to 13 say `W/RQ`, use `SP`. `already has a reuse
 record` means the name was used for another build: pick another.
