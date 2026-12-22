@@ -2006,7 +2006,7 @@ Deno.test("package: step 3's copy is the one revise and extend write, and names 
 
 Deno.test("package: names are searched for before the first push, and a pushed branch can be cleaned", async () => {
   const five = await section("Step 5:");
-  const order = ["SP/names.txt", "grep -rniwE", "push -u origin draft/NAME"]
+  const order = ["SP/names.txt", "grep -rniE", "push -u origin draft/NAME"]
     .map((t) => five.indexOf(t));
   assertEquals(order.includes(-1), false, String(order));
   assertEquals(order, [...order].sort((a, b) => a - b));
@@ -2046,7 +2046,7 @@ Deno.test("package: step 5's search finds a listed name however its words are jo
       assertEquals(new TextDecoder().decode(out.stderr), "");
       return new TextDecoder().decode(out.stdout).trim();
     };
-    const list = "# people\n\nJo Bloggs\n@jobl\nA.C. (Me) Ltd\n";
+    const list = "# people\n\nJo Bloggs\n@jobl\nA.C. (Me) Ltd\n_kaz_\n__\n";
     for (
       const text of [
         "by Jo Bloggs.",
@@ -2056,9 +2056,16 @@ Deno.test("package: step 5's search finds a listed name however its words are jo
         "JoBloggs",
         "hi @jobl",
         "for A.C. (Me) Ltd now",
+        // An underscore ends a name, as in step 9's check.
+        "hi _kaz_",
+        "kaz/repo",
+        "_Jo Bloggs_",
+        "jo_bloggs_notes.md",
       ]
     ) assertStringIncludes(await search(list, `${text}\n`), "a.md:1:", text);
-    for (const text of ["Banjo Bloggs", "Jo Bloggson", "Jo and Bloggs"]) {
+    for (
+      const text of ["Banjo Bloggs", "Jo Bloggson", "Jo and Bloggs", "kazoo"]
+    ) {
       assertEquals(await search(list, `${text}\n`), "no names", text);
     }
     assertEquals(await search("# nobody\n", "Jo Bloggs\n"), "no names");

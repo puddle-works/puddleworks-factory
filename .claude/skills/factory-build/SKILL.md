@@ -681,8 +681,9 @@ isn't also an ordinary word or part of the product's name.
 
 ```bash
 grep -vE '^[[:space:]]*(#|$)' SP/names.txt \
-  | sed -E 's/[[:space:]._-]+/ /g; s/^ | $//g; s/[][\^$*+?(){}|]/\\&/g; s/ /[[:space:]._-]*/g' > SP/names.grep
-grep -rniwE -f SP/names.grep --exclude-dir=.git --exclude-dir=.swamp W || echo "no names"
+  | sed -E -e 's/[[:space:]._-]+/ /g; s/^ | $//g; s/[][\^$*+?(){}|]/\\&/g; s/ /[[:space:]._-]*/g' \
+  -e '/^$/d; s/.*/(^|[^[:alnum:]])(&)([^[:alnum:]]|$)/' > SP/names.grep
+grep -rniE -f SP/names.grep --exclude-dir=.git --exclude-dir=.swamp W || echo "no names"
 ```
 
 `no names` means go on. It finds a name joined by a hyphen, dot or underscore
