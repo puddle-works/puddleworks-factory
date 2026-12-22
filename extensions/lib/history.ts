@@ -151,18 +151,18 @@ async function fileVersions(root: string, range: string) {
   ], range)).split("\0");
   let commit = "";
   for (let i = 0; i < tokens.length; i++) {
-    const at = /\x1e([0-9a-f]+)/.exec(tokens[i]);
-    if (at) commit = at[1];
+    const id = /^[0-9a-f]+/.exec(tokens[i].split("\x1e")[1] ?? "");
+    if (id) commit = id[0];
     const entry = /:\d{6} (\d{6}) [0-9a-f]+ ([0-9a-f]+) [A-Z]\d*$/.exec(
       tokens[i],
     );
     if (!entry) continue;
     const path = tokens[++i];
-    const [, mode, id] = entry;
+    const [, mode, blob] = entry;
     // Deleted, or a submodule, whose commit is not in this repo.
-    if (/^0+$/.test(id) || mode === "160000") continue;
-    const key = `${id} ${path}`;
-    if (!seen.has(key)) seen.set(key, { commit, path, id });
+    if (/^0+$/.test(blob) || mode === "160000") continue;
+    const key = `${blob} ${path}`;
+    if (!seen.has(key)) seen.set(key, { commit, path, id: blob });
   }
   return [...seen.values()];
 }
