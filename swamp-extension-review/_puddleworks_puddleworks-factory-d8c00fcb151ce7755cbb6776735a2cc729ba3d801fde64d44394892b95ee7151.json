@@ -1,0 +1,82 @@
+{
+  "extension": "@puddleworks/puddleworks-factory",
+  "version": "2026.12.22.1",
+  "reviewedAt": "2026-12-22T13:38:52Z",
+  "dimensions": [
+    {
+      "id": "credentials-secrets",
+      "verdict": "pass",
+      "note": "Judged afresh at 9903171d8b1c172af3a94b8bfed099f0eb3fd6ab, diff from 3f259574ff01f17c31f1a73a33c2aba7bfc690b4. The gap round 4 pointed to is closed: step 5's search before the first push (SKILL.md:683-686) calls 'command grep' and found every listed name I tried in Claude Code's own shell, bash and zsh. No new credential argument: namesFile is a path (draft.ts:1457), and names are recorded as '(hidden)' (visibility.ts, publicChecks); the test at draft_visibility_test.ts:389 checks that none is recorded or logged. A scan of the added lines of the shipped files for token shapes, addresses and home paths found only the placeholder folder /home/u in the Stagecraft scenarios. Carried from round 4, not repeated: its probe of a token and a name in a throwaway repo's history."
+    },
+    {
+      "id": "logging-quality",
+      "verdict": "pass",
+      "note": "Commit 9903171d8b1c172af3a94b8bfed099f0eb3fd6ab. The fix since round 4 (8e4c937762d658d50c8fcea2b88c7dca6b36ffd0) changes only two lines of the factory-build skill and package_test.ts, so it does not touch this dimension: round 4's verdict is carried, after reading the code its note cites again. Round 4's note: Read the changed logging in draft.ts. visibility logs on entry and, at the end, the decision and whether every required check passed (draft.ts:4866-4873), with placeholders. Log properties still go through safeText and safeData. The names list and findings are not logged; a test in draft_visibility_test.ts:389 checks that no name is recorded or logged."
+    },
+    {
+      "id": "error-handling",
+      "verdict": "pass",
+      "note": "Commit 9903171d8b1c172af3a94b8bfed099f0eb3fd6ab. The fix since round 4 (8e4c937762d658d50c8fcea2b88c7dca6b36ffd0) changes only two lines of the factory-build skill and package_test.ts, so it does not touch this dimension: round 4's verdict is carried, after reading the code its note cites again. Round 4's note: history.ts returns an error, never a clean answer, for a shallow clone, an unreadable origin or a failing git command, and visibility then fails the required history check; with no history given, the probe also got canBePublic false. A missing, empty or in-checkout names file fails the names check (draft.ts:1807-1830). publication refuses a public decision before anything is set or recorded when the visibility check is missing, was for private, was of another commit or did not pass (draft.ts:5378-5405). git has a 120 s limit and never prompts (history.ts:65-72)."
+    },
+    {
+      "id": "testing-completeness",
+      "verdict": "pass",
+      "note": "Judged afresh at 9903171d8b1c172af3a94b8bfed099f0eb3fd6ab. deno test -A --parallel --permit-no-files: 976 passed, 0 failed. Round 4's issue is fixed. The shipped search, run as written over 70 pairs of a made-up full name and a handle, found both names in all 70 in Claude Code's shell (zsh, grep a function), plain zsh and plain bash; the previous commit's missed 15 of the 70 in Claude Code's shell. Twelve more cases (one name alone, punctuation, a backslash, a leading hyphen, accents, an empty list, names inside other words) and names in hidden and git-ignored files were right in all three. package_test.ts:2031 now runs the search with a grep function that finds nothing; with the previous skill text it fails ('no names' for 'by Jo Bloggs.'), so it guards the fix. It runs through sh only. History, names, visibility, readiness and publication have tests for both the passing and the refusing paths. Lint: 102 problems, 98 no-import-prefix, 3 require-await, 1 no-unused-vars. Found outside this change, in text identical to the last release: step 1's check for reviewers=herdr (SKILL.md:265) looks for claude-reviewer between spaces, but the hc installed here prints JSON when piped, so it says the template is missing when it is installed and stops the build. The default, subagent, is not affected. The test's hc stub (package_test.ts:406) prints plain lines, so it can't see this. Not run on Linux."
+    },
+    {
+      "id": "idempotency-resilience",
+      "verdict": "pass",
+      "note": "Commit 9903171d8b1c172af3a94b8bfed099f0eb3fd6ab. The fix since round 4 (8e4c937762d658d50c8fcea2b88c7dca6b36ffd0) changes only two lines of the factory-build skill and package_test.ts, so it does not touch this dimension: round 4's verdict is carried, after reading the code its note cites again. Round 4's note: Read the changes to visibility, readiness, publication and result. visibility and readiness rewrite one record per request and can be run again; the history read fetches objects from origin by name and stores no branch or tag (a branch list after the probe showed none added). publication can be repeated for the same commit, and still writes its record when swamp or the registry gives no answer. endedAt (draft.ts:2925-2933) replaces an older endedAfter instead of keeping it."
+    },
+    {
+      "id": "api-contracts",
+      "verdict": "pass",
+      "note": "Commit 9903171d8b1c172af3a94b8bfed099f0eb3fd6ab. The fix since round 4 (8e4c937762d658d50c8fcea2b88c7dca6b36ffd0) changes only two lines of the factory-build skill and package_test.ts, so it does not touch this dimension: round 4's verdict is carried, after reading the code its note cites again. Round 4's note: The registry request is unchanged: no login, manual redirect, a time limit, 200 expected for public and 404 for private. The answer of swamp extension visibility is still checked field by field. recipe_check.ts reads globalArguments.required from swamp's type description only when it is a list. Changes for callers are described in the upgrade entry: visibility's decision defaults to public and then needs namesFile, and publication needs commit for a public decision. Not checked: the real registry, GitHub or a real publish."
+    },
+    {
+      "id": "resource-management",
+      "verdict": "pass",
+      "note": "Commit 9903171d8b1c172af3a94b8bfed099f0eb3fd6ab. The fix since round 4 (8e4c937762d658d50c8fcea2b88c7dca6b36ffd0) changes only two lines of the factory-build skill and package_test.ts, so it does not touch this dimension: round 4's verdict is carried, after reading the code its note cites again. Round 4's note: history.ts starts git without a shell, closes its stdin, reads its output while writing, and stops it after 120 s. Blobs over 512 KB are not loaded and are listed as not read. The instances readiness now makes for timing a recipe are created in the existing throwaway repo (recipe_check.ts:306-356). No new temporary folder is left behind by shipped code. Memory for a very large history was not measured."
+    },
+    {
+      "id": "published-surface-hygiene",
+      "verdict": "pass",
+      "note": "Judged afresh at 9903171d8b1c172af3a94b8bfed099f0eb3fd6ab, since the skill ships. Scanned the added lines, from 3f259574ff01f17c31f1a73a33c2aba7bfc690b4, of README.md, manifest.yaml, factory-build.yaml, the skill, the workflows and the shipped TypeScript for home paths, addresses, private IPs, file links and token shapes: only the placeholder /home/u paths in the Stagecraft scenarios. The two lines the fix changes hold none. Not checked: the publish dry run and the content hash, since the dry run asks the registry and this review was told not to."
+    },
+    {
+      "id": "schema-strictness",
+      "verdict": "pass",
+      "note": "Commit 9903171d8b1c172af3a94b8bfed099f0eb3fd6ab. The fix since round 4 (8e4c937762d658d50c8fcea2b88c7dca6b36ffd0) changes only two lines of the factory-build skill and package_test.ts, so it does not touch this dimension: round 4's verdict is carried, after reading the code its note cites again. Round 4's note: The new fields are plain zod objects and enums: decision, privateReason's three strings, problems, commit, namesFile and endedAfter (records.ts), and publication's commit must be 40 lower-case hex characters (draft.ts:1557). New record fields are optional, so records written before still parse. namesFile must be an absolute path (draft.ts:1457). No passthrough was added."
+    },
+    {
+      "id": "lifetime-gc",
+      "verdict": "pass",
+      "note": "Commit 9903171d8b1c172af3a94b8bfed099f0eb3fd6ab. The fix since round 4 (8e4c937762d658d50c8fcea2b88c7dca6b36ffd0) changes only two lines of the factory-build skill and package_test.ts, so it does not touch this dimension: round 4's verdict is carried, after reading the code its note cites again. Round 4's note: No resource was added. All the resources in draft.ts still set lifetime infinite and garbageCollection 20; web has none."
+    },
+    {
+      "id": "crud-completeness",
+      "verdict": "na",
+      "note": "Commit 9903171d8b1c172af3a94b8bfed099f0eb3fd6ab. The fix since round 4 (8e4c937762d658d50c8fcea2b88c7dca6b36ffd0) changes only two lines of the factory-build skill and package_test.ts, so it does not touch this dimension: round 4's verdict is carried, after reading the code its note cites again. Round 4's note: Not a CRUD model: its methods are the steps of one build, and web only serves a page. The change adds no method."
+    },
+    {
+      "id": "preflight-checks",
+      "verdict": "pass",
+      "note": "Commit 9903171d8b1c172af3a94b8bfed099f0eb3fd6ab. The fix since round 4 (8e4c937762d658d50c8fcea2b88c7dca6b36ffd0) changes only two lines of the factory-build skill and package_test.ts, so it does not touch this dimension: round 4's verdict is carried, after reading the code its note cites again. Round 4's note: The draft-rendered check (draft.ts:3572) is unchanged and still covers visibility, round, readiness, publication and result. The new refusals that need arguments, such as a public decision with no passed check on that commit, are made in publication itself before it changes anything."
+    },
+    {
+      "id": "instance-names",
+      "verdict": "pass",
+      "note": "Commit 9903171d8b1c172af3a94b8bfed099f0eb3fd6ab. The fix since round 4 (8e4c937762d658d50c8fcea2b88c7dca6b36ffd0) changes only two lines of the factory-build skill and package_test.ts, so it does not touch this dimension: round 4's verdict is carried, after reading the code its note cites again. Round 4's note: No record name or prefix was added or changed. visibility, readiness, publication and reviewRounds still write one record each per app or request, through build.record."
+    },
+    {
+      "id": "data-access",
+      "verdict": "pass",
+      "note": "Commit 9903171d8b1c172af3a94b8bfed099f0eb3fd6ab. The fix since round 4 (8e4c937762d658d50c8fcea2b88c7dca6b36ffd0) changes only two lines of the factory-build skill and package_test.ts, so it does not touch this dimension: round 4's verdict is carried, after reading the code its note cites again. Round 4's note: publication and readiness read the stored visibility record with context.readResource and parse it with a schema before use (draft.ts:1656-1674, 5378 on). The one findAllForModel call is the unchanged pre-flight check, which lists names only."
+    },
+    {
+      "id": "version-upgrades",
+      "verdict": "pass",
+      "note": "Commit 9903171d8b1c172af3a94b8bfed099f0eb3fd6ab. The fix since round 4 (8e4c937762d658d50c8fcea2b88c7dca6b36ffd0) changes only two lines of the factory-build skill and package_test.ts, so it does not touch this dimension: round 4's verdict is carried, after reading the code its note cites again. Round 4's note: manifest.yaml, draft (draft.ts:3061) and web (web.ts:29) are all at 2026.12.22.1, each model with an upgrade entry to it (draft.ts:3473, web.ts:115). No global argument changed, so both upgrades return the arguments as they are. A visibility record from before has no decision, so readiness treats it as outdated and asks for the check again, and publication refuses it."
+    }
+  ]
+}
