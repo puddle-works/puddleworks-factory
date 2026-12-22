@@ -193,7 +193,8 @@ function cardNote(app: App, stage: Stage): string | undefined {
     case "implement":
       return draft ? plural(draft.files.length, "file") : undefined;
     case "visibility":
-      return visibility && `recommends ${visibility.recommendation}`;
+      return visibility &&
+        `${visibility.decision ?? visibility.recommendation}`;
     case "review":
       return readiness && plural(readiness.blockers.length, "blocker");
     case "publish":
@@ -458,18 +459,31 @@ function Visibility({ app }: { app: App }) {
         "span",
         {
           class: `badge ${
-            v.recommendation === "public" ? "badge-active" : "badge-draft"
+            (v.decision ?? v.recommendation) === "public"
+              ? "badge-active"
+              : "badge-draft"
           }`,
         },
-        "Recommends ",
-        safe(v.recommendation),
+        // A record from before ADR 0008 has only a recommendation.
+        v.decision === "public"
+          ? "Public, as decided"
+          : v.decision === "private"
+          ? "Private, as decided"
+          : `Recommends ${v.recommendation}`,
       ),
       v.canBePublic
         ? " Every required check passed, so it can be public."
         : " A required check failed, so it can't be published, public or private, until it is fixed.",
     ),
+    h(Problems, {
+      intro: "Before it can be published:",
+      items: v.problems ?? [],
+    }),
     h(Facts, {
       rows: [
+        ["Why private", v.privateReason && safe(v.privateReason.reason)],
+        ["How long", v.privateReason && safe(v.privateReason.until)],
+        ["Public when", v.privateReason && safe(v.privateReason.publicWhen)],
         ["Manifest", safe(v.manifestVisibility ?? "not set")],
         ["Repository", safe(v.repoVisibility)],
       ],
@@ -563,8 +577,8 @@ function Readiness({ app }: { app: App }) {
         ],
         ["Visibility", r.visibility ? safe(r.visibility) : undefined],
         [
-          "Recommended",
-          r.recommendation ? safe(r.recommendation) : "not checked yet",
+          r.decision ? "Decided" : "Recommended",
+          safe(r.decision ?? r.recommendation ?? "not checked yet"),
         ],
         ["Pull request", r.pullRequest ? link(r.pullRequest) : undefined],
         ["Commit", r.commit ? code(r.commit) : undefined],

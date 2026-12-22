@@ -351,7 +351,7 @@ export function timeline(app: App): Step[] {
       label: "Visibility",
       done: !!visibility,
       at: visibility?.assessedAt,
-      note: visibility ? `Recommends ${visibility.recommendation}` : undefined,
+      note: visibility?.decision ?? visibility?.recommendation,
     },
     {
       label: "Readiness",

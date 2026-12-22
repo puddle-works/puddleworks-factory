@@ -355,3 +355,52 @@ Deno.test("viewer html: an app being changed for a later request says which, and
   // That request has no checks yet, whatever the first one had.
   assertStringIncludes(html, "Not started.");
 });
+
+Deno.test("viewer html: a private decision shows why, how long and what would make it public", () => {
+  const privateReason = {
+    reason: "Names one client's systems",
+    until: "The client agrees",
+    publicWhen: "Their yes",
+  };
+  const html = appPage(
+    app([
+      ...allRecords(NAME).slice(0, 2),
+      record(
+        "visibility",
+        `visibility-${NAME}`,
+        visibility(NAME, {
+          decision: "private",
+          privateReason,
+          problems: ["The manifest says public"],
+        }),
+      ),
+    ]),
+    READ_AT,
+  );
+  for (
+    const want of [
+      "Private, as decided",
+      "The client agrees",
+      "Their yes",
+      "The manifest says public",
+    ]
+  ) assertStringIncludes(html, want);
+  assertStringIncludes(html, "Names one client");
+  assertEquals(html.includes("Recommends"), false);
+});
+
+Deno.test("viewer html: a public decision is shown as decided, and an older record as recommended", () => {
+  const page = (extra: Parameters<typeof visibility>[1]) =>
+    appPage(
+      app([
+        ...allRecords(NAME).slice(0, 2),
+        record("visibility", `visibility-${NAME}`, visibility(NAME, extra)),
+      ]),
+      READ_AT,
+    );
+  assertStringIncludes(
+    page({ decision: "public", recommendation: "public" }),
+    "Public, as decided",
+  );
+  assertStringIncludes(page({}), "Recommends private");
+});

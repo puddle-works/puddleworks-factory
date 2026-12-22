@@ -203,6 +203,24 @@ the choice, since readiness holds a private app to the required checks too
 (#207). `validate` then gives the same 1 warning and 18 of 18 saved scenarios
 (`private-choice-with-failing-check-goes-back` is new).
 
+## Amendment: public on one yes
+
+[ADR 0008](0008-public-on-one-yes.md) replaces the private-first release:
+
+- `visibility` records public without asking (`decided`). A private choice
+  carries its reason, how long and what would make it public, and needs the
+  person's `private-approval` (`decided-private`).
+- `pr` records `visibility-check`, the checks run on the head before it is
+  pushed, and asks the one question: `publish-approval`, with the person's name
+  and the head in `public-go-ahead` when it is public.
+- `release` makes the repo public and pushes with the approved visibility.
+  `make-public` leads to `publication`, which has no approval of its own;
+  `released-public` is gone.
+
+`validate` gives 21 stages, the same 1 warning and 18 of 18 saved scenarios
+(`public-on-one-yes`, `manifest-follows-the-choice` and
+`public-needs-checks-and-a-yes-on-the-head` replace three of the earlier ones).
+
 ## Consequences
 
 - Users pull `@swamp/stagecraft` alongside Factory, and the factory-build skill

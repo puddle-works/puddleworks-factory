@@ -8,9 +8,9 @@ description: >
   app spec and agree the builder's decisions with the user; generate the
   skeleton in the app's own repo (made from the template repo, with
   both specs kept beside it); build the behaviour test-first; get it through
-  the publish checks; recommend public or private and ask; have a fresh agent
-  review it against the spec; publish once the user confirms a one-screen
-  summary, and record the result. Triggers on:
+  the publish checks; have a fresh agent review it against the spec; publish
+  it publicly on one yes to a one-screen summary, or privately when the user
+  agreed a reason to, and record the result. Triggers on:
   "factory build", "build from spec", "build this extension", "publish this
   extension", "/factory-build <spec>".
 ---
@@ -36,10 +36,10 @@ Do the steps in this order. The stages are those of
 | 6    | Generate and implement  | Plan the build, and have the plan reviewed                                    |                                        |
 | 7    | Generate and implement  | Build the behaviour test-first                                                |                                        |
 | 8    | Validate                | Format, tests, contracts, guardrails and quality all pass                     |                                        |
-| 9    | Decide visibility       | Recommend public or private                                                   | Always: public or private              |
+| 9    | Decide visibility       | Settle public, the normal outcome, before the review                          | Only to propose private, with its reason |
 | 10   | Independent review      | A fresh agent reviews it, 8 rounds at most, run without asking; readiness checks nothing is left | A ninth round                         |
-| 11   | PR and publication      | Open the PR to the app repo                                                   |                                        |
-| 12   | PR and publication      | Publish private, carry out the decision, and write the build result with who can see it | Confirm the summary; the version changed |
+| 11   | PR and publication      | Run the checks on the final commit, and open the PR to the app repo            |                                        |
+| 12   | PR and publication      | On one yes make the repo public, publish it, check it from outside, and write the build result with who can see it | The one yes, to the named commit; the version changed |
 | 13   | Record                  | Record the build result in the tool the spec came from, and report            |                                        |
 
 Three other paths replace part of this run: **Reusing an existing extension**
@@ -55,7 +55,8 @@ Building for its outcome owner: a router test for a recipe spec, an acceptance
 test for an app spec (`specification.kind: app`); step 13 says which.
 
 Creating a repo, making it public and pushing to the registry are outward
-steps: ask before each one. Merge the PR yourself, but only once the release is
+steps: ask before each one. Making the repo public and publishing the package
+are one question, in step 12. Merge the PR yourself, but only once the release is
 recorded and its CI passes (step 13); never before publishing.
 
 With the `engine` setting at `steps`, the default, the order is kept by
@@ -532,8 +533,9 @@ The last lines grant the org secrets CI's publish dry run needs (skipped when
 `secrets` is empty). They need a token with `admin:org`; on `403`, tell the user
 to add the repo under **Repository access** at
 `https://github.com/organizations/ORG/settings/secrets/actions` for each secret.
-Every app starts private; visibility is decided in step 9, and every app is
-checked as if public whichever is chosen. Make every commit in it name the
+The repo starts private and goes public on the yes in step 12, with its whole
+history, pull requests and CI logs: write nothing in it that can't be public.
+Make every commit in it name the
 builder by their GitHub no-reply address, never a real one (worktrees share
 this setting):
 
@@ -617,9 +619,9 @@ swamp workflow run @puddleworks/puddleworks-factory-build --input spec=SPEC --in
 For inline JSON, the digest must be of the text exactly as passed, and
 `$(cat FILE)` drops the file's last newline. Pass the file's path when you can;
 otherwise `S=$(cat spec.json)`, take `DIGEST` with `printf %s "$S" | sha256sum`,
-and pass `--input "spec=$S"`. The draft is
-private under `$COLLECTIVE/NAME` by default; going public is the last step,
-after the build. The skeleton goes in the root of `W`: the extension, its test
+and pass `--input "spec=$S"`. The draft's
+manifest and `ci.yml` say `visibility: public`, the normal outcome; nothing is
+public until the yes in step 12. The skeleton goes in the root of `W`: the extension, its test
 and the workflow under `extensions/models/` and `workflows/`, plus
 `manifest.yaml`, `README.md`, `LICENSE` and `.github/workflows/ci.yml` (the
 template's are kept), and a marked app section in `CLAUDE.md` (added, or
@@ -839,9 +841,15 @@ with that one) however good the code is. The skeleton's code is generated
 already formatted, so `fmt` changes only what you wrote in step 7. Commit what changed,
 as in step 7, with the message `Get NAME ready to publish`.
 
-## Step 9: Recommend public or private, and ask
+## Step 9: Settle public or private
 
-**First read who can see the package now**, before anything is asked:
+**Public is the normal outcome, and you don't ask about it here** (this repo's
+ADR 0008). Tell the user in one line that NAME will be public, that they are
+asked once, in step 12, before anything is public, and that saying private now
+saves a review round later. Then go on. The manifest's visibility is part of
+the content hash the review is of, so it is settled now, before step 10.
+
+**First read who can see the package now:**
 
 ```bash
 PV=$(swamp extension visibility $COLLECTIVE/NAME --json 2>/dev/null | jq -r '.after // "absent"')
@@ -849,51 +857,79 @@ echo ${PV:-absent}
 ```
 
 `PV` is `public`, `private` or `absent` (the registry has no such package, as
-for every first build; an empty answer is `absent` too). It decides how this
-version is pushed, and `MV` below is what the manifest says for it:
+for every first build; an empty answer is `absent` too). `D` is the decision,
+`public` or `private`, and `MV` is what the manifest says:
 
-- **`PV` = `private` or `absent`: `MV` is `private`.** The package is pushed
-  private first, whatever the answer, as the rest of this step says.
-- **`PV` = `public`: `MV` is `public`.** An earlier version is public: this is
-  a revision, or another request, of a public app. The registry refuses a
-  private push of a package that is already public (swamp's publishing
-  reference says it answers a conflict; this was not seen on a real push), and
-  a push never changes a package's visibility. So this version is public the
-  moment step 12 pushes it, with no step after the push to wait for. Tell
-  the user that now, before the review rounds, since it changes what their yes
-  at step 12 means: Private is not on offer for this package, the yes at
-  step 12 makes this version public, and the only other choice is not to
-  publish it. Run the checks below as for any app, then ask whether to go on
-  rather than Public or Private. On yes `D` is `public`; on no, stop. Then
-  set `visibility: public` in `W/manifest.yaml` and `W/.github/workflows/ci.yml`
-  and commit it, before step 10: the manifest's visibility is part of the
-  content hash the review is of, so it can't change at the push. A required
-  check that fails blocks this, as it blocks any public app: fix it first.
+- **`D` is `public`** unless the user agreed a private one, as below.
+- **`PV` = `public`: Private is not on offer.** An earlier version is public,
+  and the registry refuses a private push of a public package (swamp's
+  publishing reference says it answers a conflict; this was not seen on a real
+  push). If the user doesn't want this version public, the only other choice is
+  not to publish it.
+- **`PV` = `private`:** an earlier version was kept private. Ask whether its
+  reason still holds, as a proposal for private, below. On no, `D` is `public`.
 
-`make publish VISIBILITY=MV` runs `scripts/publish.sh` from the shared
-`puddle-tooling` repo, at the URL and tag `W/puddle.mk` names (`TOOLING_URL`,
-`TOOLING_REF`), and `ci.yml`, which the Factory drafted, calls that repo's
-`publish.yml`, which runs the same script. The script takes `public` or
-`private`, refuses one that the manifest doesn't say too, and never passes it
-to swamp as a flag.
+`MV` is the same as `D`: set `visibility:` to it in `W/manifest.yaml` and
+`W/.github/workflows/ci.yml` when they say something else, and commit it. The
+one exception is a build begun before this rule, below.
+
+### Proposing private
+
+Private is the exception. Propose it only for a reason that is about this
+extension, such as one client's systems in its method names, never because
+"it can go public later" or "to try it first". Ask with `AskUserQuestion`,
+**Public** first and recommended unless that reason is a strong one, and put
+all three of these in the question itself:
+
+1. why this extension should be private;
+2. how long it stays private;
+3. what would make it public.
+
+Say also what private means: only members of `$COLLECTIVE` can pull it, and a
+copy someone has already pulled keeps working after they leave. The choice is
+the outcome owner's: if the user isn't the owner, ask them to get the answer.
+Spec wording such as "our team" (the `audience` signal) is something to raise,
+not a reason by itself. A failed check is something to fix, not a reason
+either: a private app is held to the same required checks. On a yes to private,
+pass the three answers below. A user who asks for private unprompted is asked
+for whichever of the three they didn't say.
+
+### Run the checks
+
+A public decision also looks for names, in the files and the whole history.
+Write the list to `SP/names.txt`, outside the checkout, one a line, `#` for a
+comment, and never commit it or show it in a report: the owner's full name,
+handles and usernames, and every person, client and team the request, its spec
+or its talk names. Give full names. A first name alone is worth a line of its
+own only if it isn't also an ordinary word or part of the product's name. The
+author and committer names of commits, and the repo's own owner in its URL, are
+not refused.
 
 ```bash
 QJ=$(cd W && swamp extension quality manifest.yaml --json)
 Q=$(jq .percentage <<<"$QJ"); PQ=$(jq '.ifProvisionalEarned.percentage // 0' <<<"$QJ")
 RV=$(gh repo view ORG/NAME --json visibility -q .visibility | tr A-Z a-z)
 swamp workflow run @puddleworks/puddleworks-factory-visibility --input name=NAME \
-  --input quality=$Q --input provisionalQuality=$PQ --input repoVisibility=$RV --json | jq -r .status
+  --input quality=$Q --input provisionalQuality=$PQ --input repoVisibility=$RV \
+  --input decision=D --input namesFile=SP/names.txt --json | jq -r .status
 swamp data query 'behavior("puddleworks-factory") && name == "visibility-NAME"' \
-  --select content --json | jq '.results[0] | {recommendation, canBePublic, checks, findings}'
+  --select content --json | jq '.results[0] | {decision, commit, canBePublic, problems, checks, findings}'
 ```
 
-Run this from the swamp repo from step 1, like the other Factory
-workflows. The method reads every text file in `W` (not `.git`, `.swamp`,
-`node_modules`, or skills the manifest doesn't ship), and the author, committer
-and trailers of each commit in `W` that `origin/main` does not have yet, and
-gives the same answer for the same files and commits. Every app is checked as if
-public, since a private repo can be made public later: step 12's readiness
-check refuses a **private** app whose required checks fail, too.
+For `D` = `private` leave `namesFile` out, and add the three answers:
+`--input privateReason="..." --input privateUntil="..." --input publicWhen="..."`.
+They are kept in the record and shown in the summary, so name no one in them.
+
+This is **step 9's visibility workflow**: later steps run it again, always with
+the same inputs and `RV` read again. Run it from the swamp repo from step 1,
+like the other Factory workflows. The method reads every text file in `W` (not
+`.git`, `.swamp`, `node_modules`, or skills the manifest doesn't ship), and the
+author, committer and trailers of each commit in `W` that `origin/main` does not
+have yet. For a public decision it fetches every branch, tag and pull request
+from origin and reads every version of every file and every commit message in
+them, since all of it goes public with the repo; in a repo that is public
+already, only what its default branch lacks. It changes nothing in `W`, and
+everything in `W` must be committed first.
 
 | Check              | Role     | Fails when                                                                   |
 | ------------------ | -------- | ---------------------------------------------------------------------------- |
@@ -903,50 +939,60 @@ check refuses a **private** app whose required checks fail, too.
 | `secrets`          | required | A key or token is in the files (its text is never shown)                     |
 | `emails`           | required | An email in the files or new commits, except example, no-reply, tool ones    |
 | `internal-details` | required | Home paths, internal hosts or private IPs in the files, tests included       |
+| `history`          | required | Public only: any of those three in an earlier version, a message or a branch  |
+| `names`            | required | Public only: a name in `SP/names.txt` is in the files or the history          |
+| `history-to-see`   | signal   | Public only: old test code or an address on a commit main has, to look at     |
 | `secrets-in-tests` | signal   | Something like a key or token is in test code                                |
 | `audience`         | signal   | The spec's `specification` says it is internal, confidential, for "our team" |
 | `repo-visibility`  | info     | The GitHub repo and the manifest disagree; decides nothing                   |
 
-A failed `secrets` check means the secret is in git history: tell the user to
-rotate it, and remove it before anything else. Look at each `secrets-in-tests`
-finding: most are made-up fixtures, and a real one is a failed `secrets` check.
-Fix a failed `emails` or `internal-details` check before going on, whichever
-visibility the user wants: use `example.com` addresses, `~`, `*.example` hosts
-and documentation IPs such as `192.0.2.1` in fixtures and docs. A commit finding
-names the commit and where (`commit abc1234 (author)`): set `user.email` as in
-step 4, and amend or rebase the commits on `draft/NAME` that `origin/main` does
-not have yet, before anything is pushed.
-Show the recommendation, every check that failed, and each finding (`file:line` and its `text`, which is only
-what matched, never the line; a secret's is `(hidden)`), then ask with
-`AskUserQuestion`, the recommendation first.
+Go on only with `canBePublic` true and `problems` empty. Fix a failed check
+whichever visibility was chosen, the way step 7 does, then run step 8's checks
+and this again:
 
-**Always ask, every build, before step 10's dry run and the first publish.**
-The answer is the publication decision. It is the outcome owner's: if the user
-isn't the request's outcome owner, ask them to get the owner's answer. Never
-decide it yourself, even when one answer looks certain. Always offer both **Public** and **Private**. Describe **Private**
-plainly: only members of `$COLLECTIVE` can pull it, sharing it means adding
-someone to the collective, and a copy someone has already pulled keeps working
-after they leave it. When `canBePublic` is false, still offer Public, and
-say in its description which required checks block it and what fixing them
-takes; if the user picks it, fix them the way step 7 does, run step 8's checks,
-and run this step again. The `quality` check counts the registry's
-provisional points (`provisionalQuality`). A public app's repo is now still
-private at its first push, so the registry can't award `repository-verified`
-then, and its registry grade may show B until it scores the public repo; that
-hasn't been checked yet. If the
-`secrets` detail lists files it did not read, say so: none of them was checked
-for secrets.
+- `secrets`, or a secret in `history`: tell the user to rotate it first. Look at
+  each `secrets-in-tests` and `history-to-see` finding: most are made-up
+  fixtures, and a real one is a failed check. Show the user the addresses in
+  `history-to-see`, since they go public too.
+- `emails` and `internal-details`: use `example.com` addresses, `~`, `*.example`
+  hosts and documentation IPs such as `192.0.2.1` in fixtures and docs. A commit
+  finding names the commit and where (`commit abc1234 (author)`): set
+  `user.email` as in step 4.
+- `names`: write "the owner", a role or a made-up name. A name in the spec's
+  copy under `W/spec/` becomes "Owner"; leave its `specification` as agreed, and
+  if the name is in there, ask the user.
+- `history`: a later commit doesn't remove it. For commits on `draft/NAME` that
+  `origin/main` does not have yet, amend or rebase them, before anything more is
+  pushed. For anything already on `origin`, stop and ask the user: rewriting
+  what is pushed is their decision, and a repo made afresh is the other way out.
 
-Never show a finding's line yourself, by opening the file: it may hold a secret
-that no pattern knows.
+A secret's text shows as `(hidden)` and a name's as `(name hidden)`. Never show
+a finding's line yourself, by opening the file: it may hold a secret that no
+pattern knows. If a check says it did not read some files, tell the user which:
+none of them was checked.
 
-**For `MV` = `private`, the manifest stays private, whatever the answer** (ADR
-0004 in puddleworks-distribution, and this repo's ADR 0004). The first push is
-always private: a package that starts public can never go private, and a later
-push doesn't change visibility. A public decision is carried out after the
-push, in step 12, with the `publication` workflow. Leave `visibility: private`
-in `manifest.yaml` and `ci.yml`. Whatever `MV` is, never pass `--visibility` to
-`swamp extension push`. `D` below is the decision, `public` or `private`.
+`make publish VISIBILITY=MV` runs `scripts/publish.sh` from the shared
+`puddle-tooling` repo, at the URL and tag `W/puddle.mk` names (`TOOLING_URL`,
+`TOOLING_REF`), and `ci.yml`, which the Factory drafted, calls that repo's
+`publish.yml`, which runs the same script. The script takes `public` or
+`private`, refuses one that the manifest doesn't say too, and never passes it
+to swamp as a flag. Never pass `--visibility` to `swamp extension push`.
+
+### A build begun before this rule
+
+Until this Factory version every first push was private, so a build under way
+may have a manifest that says private, and a review of it. Keep both; changing
+the manifest would need another review round.
+
+- **Not pushed yet:** `D` is `public` and `MV` stays `private`. Run the workflow
+  above with `decision=public`, the names file, and
+  `--input privateReason="Begun when every first push was private" --input privateUntil="Until the yes in step 12" --input publicWhen="That yes"`.
+  Step 12's one yes then covers the private push and making it public after it.
+- **Already pushed private, and the owner not asked yet:** check out the
+  published commit, run the same workflow, and ask step 12's question once.
+  Then run its commands without `make publish`.
+- **Drafted but not at step 9 yet:** follow this step as it is, and set the
+  manifest and `ci.yml` to public.
 
 ## Step 10: Have a fresh agent review it
 
@@ -969,7 +1015,8 @@ git -C W add -A && git -C W commit -q -m "Get NAME ready for review" || true
 (cd W && make publish VISIBILITY=MV DRY_RUN=1)
 ```
 
-It must stop on nothing but `adversarial-review-report`. Fix every other
+If that made a commit, run step 9's visibility workflow again: its answer is for
+one commit. The dry run must stop on nothing but `adversarial-review-report`. Fix every other
 warning before round 1, the way step 7 does, and commit: a `deno-command` or
 other safety warning (mark an intended one with a `swamp-quality-ignore`
 comment and name it in `ci.yml`'s `accepted-warnings:`, as the README says), a
@@ -1148,8 +1195,8 @@ again:
   as step 8 does.
 - `maps <id> more than once`, `more than one verdict`, or a manual check that
   `doesn't say who did it` or `did not pass`: the reviewer fixes the map or report.
-- `The visibility check has not run`, or the manifest says public when its
-  required checks failed: run step 9 again.
+- `The visibility check has not run`, was of another commit, or has a failed
+  check or a problem: do what it says, and run step 9's workflow again.
 - `each.line is still the draft's`: set it in the recipe's tag, as the app's
   `CLAUDE.md` says, and commit.
 - `The recipe does not answer "<phrase>"`: widen the tag's `pattern`, or fix what
@@ -1169,8 +1216,7 @@ again:
 `true`, with no scope problems in the reply, means go on to step 11. Otherwise
 fix each finding the way step 7 does (test first), run step 8's checks and the
 dry run above, commit with the message `Fix review findings for NAME`, and, if
-any file changed, run step 9's visibility workflow again (ask again only if its
-answer changed). Then ask for the next round and start a **new** agent; never
+any file changed, run step 9's visibility workflow again. Then ask for the next round and start a **new** agent; never
 send the fix back to the old one. Round 2 and later review only what changed
 since the round before. After round 8, change nothing that ships: tests,
 `spec/`, `ci.yml`, `puddle.mk` and `contracts.ts` may change, since they don't
@@ -1190,29 +1236,37 @@ had it clean but for the review, so nothing else should show. A
 `declares visibility` error means step 9's change was not committed; an
 `adversarial-review` warning means what ships changed after the review: undo
 it, or ask for a round as step 10 says, which counts against the same eight.
-Commit the report and the criteria map, push, and open the PR to the app
-repo:
+Commit the report and the criteria map. This is the commit that will be
+published and, for a public decision, asked about:
 
 ```bash
 git -C W add swamp-extension-review/ spec/
 git -C W commit -q -m "Review NAME for publishing"
+```
+
+Run step 9's visibility workflow again on it, before it is pushed. Only with
+`canBePublic` true, no `problems` and, for a public decision, `commit` the one
+`git -C W rev-parse HEAD` prints, push it and open the PR to the app repo:
+
+```bash
 git -C W push -u origin draft/NAME
 gh pr create --repo ORG/NAME --head draft/NAME --base main \
   --title "Build NAME" --body-file SP/pr.md
 ```
 
-`SP/pr.md` says what was built, how it was tested (and whether step 7's real
+The PR's title, body and comments and its CI logs go public with the repo, and
+no check reads them: write them as public text, with nothing from
+`SP/names.txt`. `SP/pr.md` says what was built, how it was tested (and whether step 7's real
 run happened), the visibility and why, and that a fresh agent reviewed it in
 how many rounds (readiness's `Review:` line says which round, or that the
 review was carried or committed), then gives the readiness `summary` in a code
 block, and ends with `🤖 Generated with [Claude Code](https://claude.com/claude-code)`.
-It names people by name only, never by email: the summary already hides any
-address. CI runs the same dry run, so it is green only with the report committed.
+It names no one, and gives no email: write "the owner" or a role. CI runs the same dry run, so it is green only with the report committed.
 
 ## Step 12: Publish, once the user confirms
 
-Publishing is outward-facing, and a public package or repo may be cached even
-if it is changed back later. Check readiness once more, now with the PR and the
+Publishing is outward-facing, and a public package can never go private again.
+Check readiness once more, now with the PR and the
 commit that would be published:
 
 ```bash
@@ -1231,48 +1285,68 @@ is of a version that is no longer agreed. Updating it to the new version is a
 new build. Skip this for an app spec with no `source`.
 
 Ask only if readiness says `true` and the request is still at its version. Show
-the `summary` exactly as it is, in a code
-block: the package and version, the visibility against the recommendation, the
-PR and commit, the review's verdicts, and each acceptance criterion with its
-tests. Add that it is published from that commit on `draft/NAME`, before the PR
-is merged. Then ask with `AskUserQuestion`; on yes, run this from the swamp repo from step
-1. `VERSION` is the version in the summary:
+the `summary` exactly as it is, in a code block: the package and version, the
+visibility, for private its reason, how long and what would make it public, the
+PR and commit, the review's verdicts, each acceptance criterion with its tests,
+and anything to look at before a yes. `VERSION` is the version in it.
+
+**Ask one question.** With `AskUserQuestion`, for `D` = `public`: publish
+`$COLLECTIVE/NAME` VERSION publicly from this commit on `draft/NAME` (give
+the full commit ID), before the PR is merged, and make the GitHub repo `ORG/NAME`
+public with its whole history, pull requests and CI logs. Say that this can't be
+undone: the package can never go private again, and a problem found later needs a
+new version. When the repo or the package is public already, say so in place of
+that part. For `D` = `private`: publish it privately from that commit, with
+the reason, how long, and what would make it public in the question.
+
+The yes must come from a named person, the outcome owner or someone who has the
+owner's answer: `PERSON` below is their name. On no, publish nothing. If they
+want it private instead, go back to step 9: the manifest changes, so step 10
+needs a round. **There is no second question**: on yes, do everything below
+straight away, from the swamp repo from step 1.
+
+**First, for `D` = `public`, make the repo public**, so that the registry can
+verify it at the push:
+
+```bash
+[ "$(gh repo view ORG/NAME --json visibility -q .visibility)" = PUBLIC ] ||
+  gh repo edit ORG/NAME --visibility public --accept-visibility-change-consequences
+```
+
+**Then publish:**
 
 ```bash
 (cd W && make publish VISIBILITY=MV)
 ```
 
-Expect `published $COLLECTIVE/NAME@VERSION (HASH)`. For `MV` = `private` the
-push is private whatever was decided. For `MV` = `public` this version is
-public from this moment, as step 9 told the user.
-Do the next two parts straight away, in this order: the build result comes
-last, so that it says who can see the package.
+Expect `published $COLLECTIVE/NAME@VERSION (HASH)`.
 
-**Then carry out the decision.** For `PV` = `public` there is nothing left to
-decide or to make public, so don't ask again and leave the GitHub repo as it
-is: run the public command below without its `gh repo edit` line, with
-`PERSON` the person who said yes to the summary. It sets nothing, and checks
-that the registry shows the package to someone not signed in. Otherwise, for
-`D` = `private`, just check it:
+**The yes is to that commit.** If a step fails without changing a file, such as
+a network error, run it again: the yes still holds. If a file has to change,
+push nothing more to the public repo: fix it in `W`, repeat from step 10 with
+step 9's workflow on the new commit, and ask this question again, for the new
+commit. Tell the user straight away if the repo is public and the package isn't.
+
+**Then make sure of it, from outside.** A push that says public sends the
+registry nothing about it, so a new package gets the collective's default: the
+publication workflow sets it, and checks that someone not signed in sees it.
+For `D` = `public`:
+
+```bash
+swamp workflow run @puddleworks/puddleworks-factory-publication --input name=NAME \
+  --input decision=public --input approvedBy="PERSON" \
+  --input commit=$(git -C W rev-parse HEAD) --json | jq -r .status
+```
+
+It refuses, and changes nothing, unless step 9's workflow passed for a public
+decision on that same commit. For `D` = `private` it only checks:
 
 ```bash
 swamp workflow run @puddleworks/puddleworks-factory-publication --input name=NAME \
   --input decision=private --json | jq -r .status
 ```
 
-For `D` = `public`, making it public can't be undone, so ask again with
-`AskUserQuestion`, naming the package, and only on yes run this with the name of
-the person who said yes. On no, run the private check above instead: the
-package stays private, and the check leaves the record the build result is
-written from.
-
-```bash
-gh repo edit ORG/NAME --visibility public --accept-visibility-change-consequences &&
-swamp workflow run @puddleworks/puddleworks-factory-publication --input name=NAME \
-  --input decision=public --input approvedBy="PERSON" --json | jq -r .status
-```
-
-Expect `succeeded`. The workflow runs
+Expect `succeeded`. For public the workflow runs
 `swamp extension visibility $COLLECTIVE/NAME --set public --yes`, then asks
 `https://swamp-club.com/api/v1/extensions/$COLLECTIVE/NAME` with no login,
 expecting 200 for public and 404 for private; the registry has 30 seconds to
@@ -1334,11 +1408,11 @@ version.
 
 `make publish` never passes `--yes`; the clean dry run is its gate. If it stops,
 nothing is recorded: read what it lists, fix it, and repeat from step 10 (the
-report must match the new hash). A push that stops on a conflict, or on
+report must match the new hash), and ask again. A push that stops on a conflict, or on
 `Registry did not confirm private publication`, was a private push of a
 package that is public: check with step 9's command, and if so, set
 `visibility: public` as step 9 says, tell the user what that means, and repeat
-from step 10. That round counts against the build's eight, so
+from step 10, with step 12's question again. That round counts against the build's eight, so
 step 10 refuses a ninth without the user's yes. A version that is already
 published needs a new `version:` in the manifest; if nothing else that ships
 changed, step 10 carries the review over instead of starting a round. If the publish
@@ -1526,19 +1600,19 @@ serve`, which prints the page's address.
 | `plan`, `plan-review`                    | Step 6's plan, as the `plan` artifact. Its plan review is the `plan-review` stage, a dispatch: send its prompt as printed, not step 6's               | `plan`, then the reviewer's `plan-review` file                                                                                                                                                                              | `plan-approval`, or `revise` with the user's `plan-feedback`   |
 | `implement`                              | Step 7, and any fix a later stage sends back                                                                                                          | `change-summary` with the full SHA you committed and `manifestVersion`                                                                                                                                                     |                                                                |
 | `check`                                  | Step 8                                                                                                                                                | `checks`, and `quality`: the output of `swamp extension quality manifest.yaml --json` plus `commit`                                                                                                                       |                                                                |
-| `visibility`                             | Step 9. Ask again only if the recommendation changed since the recorded `visibility-choice`. A failed required check takes `change` back to `implement`, whatever the choice                                                           | `package-visibility` (`extension`, and `before`: `PV`), `visibility-recommendation` (with `commit` and `canBePublic`), the user's `visibility-choice`, `manifest-visibility`                                                                                                     | `visibility-choice`                                            |
+| `visibility`                             | Step 9. Public is recorded without asking, and takes `decided`; a private one the user agreed takes `decided-private`. A failed required check, or a manifest that doesn't say the choice, takes `change` back to `implement` | `package-visibility` (`extension`, and `before`: `PV`), `visibility-recommendation` (with `commit` and `canBePublic`), `visibility-choice` (`visibility`; for private also `reason`, `until` and `publicWhen`), `manifest-visibility`                                                                                                     | `private-approval`, only for private                           |
 | `round`                                  | Step 10 up to the round workflow                                                                                                                      | `round`: the round record's `.latest` round plus `name`, `record` (the record's own name), its `specDir` and `request` when it has them, and `outcome` (`review`, `skip` for `carried` or `committed`, `refused` with the workflow's `message`)                                                              | A ninth round (below)                                          |
 | `code-review`                            | Step 10's review. Send the dispatched prompt as printed, not step 10's; the reviewer writes the review report, `RQ/acceptance.json` and the findings file | The reviewer's `code-review` file, and its usage with `record_usage`                                                                                                                                                       | `release-approval`: show the findings and the round            |
-| `pr`                                     | Step 10's readiness, then step 11, then step 12's first readiness check                                                                               | `pull-request` (`commit` is `change-summary`'s, `head` the commit you pushed), `readiness` (for `head`), and, only if it is ready, `publish-request` with readiness's `summary`                                          | `publish-approval`: show `publish-request` and the summary     |
+| `pr`                                     | Step 10's readiness, then step 11, then step 12's first readiness check and its one question | `visibility-check` (step 11's visibility record: `commit`, `decision`, `canBePublic`), `pull-request` (`commit` is `change-summary`'s, `head` the commit you pushed), `readiness` (for `head`), and, only if it is ready, `publish-request` with readiness's `summary`; on a yes to public, `public-go-ahead` (`by`, their name, and `head`) | `publish-approval`: step 12's one question, with `publish-request` and the summary |
 | `pre-publish`                            | Step 12's readiness on `head`, the PR's head and the spec version check. Publish nothing                                                              | `publish-check`, with `passed` true only if all three hold                                                                                                                                                                 |                                                                |
 | `release`                                | Below                                                                                                                                                 | `release`                                                                                                                                                                                                                  |                                                                |
-| `publication`                            | Below. Only for a public decision                                                                                                                     | the user's `public-go-ahead` (`by`, their name), `publication`                                                                                                                                                             | `public-approval`                                              |
+| `publication`                            | Below. Only for a public decision                                                                                                                     | `publication`                                                                                                                                                                                                              |                                                                |
 | `record`                                 | Step 12's result workflow, then step 13                                                                                                               | `capture-record`                                                                                                                                                                                                           |                                                                |
 
 A decision is the user's: run `approve` or `decline` for its gate, with
 `--input onBehalfOf=<the user>`, only on their word for that decision, given
-after you showed them what they decide on. `visibility-choice`, `reuse-choice`
-and `plan-feedback` are their words, recorded by you. A `(manual)` exit, such as
+after you showed them what they decide on. A private `visibility-choice`,
+`public-go-ahead`, `reuse-choice` and `plan-feedback` are their words, recorded by you. A `(manual)` exit, such as
 `rework` from `pr`, also needs their word, with `--input confirm=true`.
 
 **A ninth review round.** Run rounds up to the eighth without asking, as step
@@ -1549,14 +1623,14 @@ then the round workflow again with `grant=true`. Factory's count is the one that
 holds; if the two disagree (after a `reset`, say), follow Factory's.
 
 **Release.** `release` is Stagecraft's example stage, so its printed prompt is
-generic: publish exactly the approved request instead, as step 12 does, private
-unless `package-visibility` says the package was public before this build. With
-`publish-request`'s `head` and `version`, from `W` checked out at
-`head`, run `(cd W && make publish VISIBILITY=MV)`, whatever the user
-decided. Don't touch the GitHub repo's visibility here. Never pass
-`--visibility` or `--yes`, and don't merge the PR yet: step 13 merges it once
-`record` is done. Record `release`, with `D`
-`publish-request`'s `visibility`, the user's decision:
+generic: publish exactly the approved request instead, as step 12 does after its
+yes. With `publish-request`'s `head` and `version`, from `W` checked out at
+`head`: for `D` = `public` make the repo public, then run
+`(cd W && make publish VISIBILITY=MV)`. The yes at `pr` covers both, so don't
+ask again. Never pass `--visibility` or `--yes`, and don't merge the PR yet:
+step 13 merges it once `record` is done. If a file has to change, push nothing
+more and take `rework`. Record `release`, with `D` `publish-request`'s
+`visibility`, the user's decision, and `MV` the same:
 
 ```json
 {"via": "registry-push", "commit": "<change-summary's commit>", "head": "<publish-request's head>",
@@ -1566,37 +1640,38 @@ decided. Don't touch the GitHub repo's visibility here. Never pass
 
 `commit` is the reviewed commit, which the example's gate checks; `head` is
 what `record` checks against the approval, and `visibility` is `MV`: how it
-was pushed. For `D` = `private`, take `released`. For `D` = `public`, take
-`make-public`. For a package that was public before this build (`visibility`
-`public`, `D` `public`), take `released-public`, which goes straight to
-`record`: the gates take it only when `package-visibility` says `public`. A
-release pushed public takes neither of the other two; one recorded as pushed
-private still takes `released` or `make-public` as above, whatever
-`package-visibility` says.
+`commit` is the reviewed commit, which the example's gate checks; `head` is
+what `record` checks against the approval, and `visibility` is how it was
+pushed, which must be what was approved. For `D` = `private`, take `released`,
+to `record`. For `D` = `public`, take `make-public`, to `publication`.
+
+**Publication.** Only for a public decision, and nothing is asked. Run step 12's
+publication command for `D` = `public`, with `approvedBy` exactly the name in
+`public-go-ahead` and `commit` the approved `head`, and record the `publication`
+record (`swamp data query 'behavior("puddleworks-factory") && name ==
+"publication-NAME"' --select content --json | jq '.results[0]'`) as
+`publication`. `published` needs both to match, the registry's answer 200 and no
+problems. On `failed`, tell the user each problem and run it again, which is
+safe; `rework` (manual) is theirs to choose. If `make publish` stops, nothing was
+published: record nothing, tell the user what it lists, and take `rework` back
+to `implement` on their word. The work item ends at `done` (or `reused`, or
+`abandoned`).
 
 **Record.** Write step 12's build result with `publishedVisibility`
 `publish-request`'s `visibility`, which the `recorded` gate checks; after a
-public publication that is the record's `after`. For `D` = `private` there was
+publication that is the record's `after`. For `D` = `private` there was
 no `publication` stage, so run step 12's private check first: if it fails
 because the package is public, stop and tell the user (`rework`, manual),
-rather than record `private` for a package that is public. After
-`released-public` there was none either: run step 12's check for `PV` =
-`public` first, with the name of the person who gave `publish-approval`.
+rather than record `private` for a package that is public.
 Once `recorded` takes it to `done`, merge the PR as step 13 says.
 
-**Publication.** Only for a public decision. Making it public can't be undone,
-so ask the user again with `AskUserQuestion`, naming the package. Only on yes,
-record their name as `public-go-ahead` (`{"by": "PERSON"}`) and `approve`
-`public-approval` on their word. Then run step 12's public commands, with
-`approvedBy` exactly the name in `public-go-ahead`, and record the
-`publication` record (`swamp data query 'behavior("puddleworks-factory") && name
-== "publication-NAME"' --select content --json | jq '.results[0]'`) as
-`publication`. `published` needs `approvedBy` to match, the registry's answer
-200 and no problems. On `failed`, tell the user each problem; the package stays
-private until they decide (`rework`, manual). If `make publish`
-stops, nothing was published: record nothing, tell the user what it lists, and
-take `rework` back to `implement` on their word. The work item ends at `done`
-(or `reused`, or `abandoned`).
+**A work item started before this rule** keeps its definition: follow the
+prompts and gates it prints, which keep the manifest private, push private and
+ask for a second yes. If it hasn't passed `generate` yet, pass
+`--input visibility=private` to the build workflow as well as its printed
+inputs, since the draft is public now. Run step 9's workflow as for a build
+begun before this rule, on the head it publishes too: the publication workflow
+needs it, and `commit`.
 
 **At the end**, save the work item's timeline and metrics beside the run's log:
 
@@ -1693,7 +1768,8 @@ take `NAME` and work from the record:
   changes, so it can fail on something that was there before. Each finding
   names its file: `git -C W log --oneline origin/main..HEAD -- FILE` shows
   whether this branch touched it. Tell the user which findings were already
-  there; fixing those is the user's call, not this build's.
+  there; fixing those is the user's call, not this build's. A public repo's
+  history is checked only for what this branch adds.
 - **Step 10's round records a real round**, from the publish dry run's review
   skeleton, with `SP` as the request's folder.
 - **Readiness is checked by hand on this path** (issue #197 tracks making it
@@ -1703,7 +1779,10 @@ take `NAME` and work from the record:
   version, with every dimension passed and nothing pending; every acceptance
   criterion in `SP/acceptance.json` names tests that exist in `W`, or a manual
   check; the publish dry run is clean but for warnings the repo already
-  accepts; step 9's checks still pass on the files as they are; and, for a
+  accepts; step 9's visibility workflow again, on that head, with every required
+  check passed, `history` and `names` among them for a public decision, no
+  `problems`, and `commit` that head; for a private one, the three parts of its
+  reason; and, for a
   recipe, `match` and `execute` answer each agreed phrase, as above. Any that
   fails blocks publishing, as readiness would.
 - **Step 12's result workflow writes the build-result/v2** from the record:
@@ -1775,12 +1854,11 @@ write them:
   has none, and readiness blocks until it is there: write it as the Factory's
   `docs/contracts/app-definition.md` says, from `W/spec/app-spec.json`'s
   `settings`, and add it to `additionalFiles` in `W/manifest.yaml`.
-- **The package's visibility.** The package keeps the visibility it has, since
-  a push doesn't change it. Step 9 reads it, as `PV`, before it asks. For a
-  public package the user is told there that this version will be public the
-  moment it is pushed, the manifest and `ci.yml` say `visibility: public`
-  from before the review rounds, step 12 pushes it public, and
-  the build result records `public`.
+- **The package's visibility.** Step 9 reads it, as `PV`. A push doesn't change
+  it. A public package can only stay public: the manifest and `ci.yml` say
+  `visibility: public` from before the review rounds, the version is public the
+  moment step 12 pushes it, and the build result records `public`. A private
+  one stays private while the reason it was kept so holds.
 
 ### Proposing a revision from the build side
 

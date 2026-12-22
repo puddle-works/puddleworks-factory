@@ -6,7 +6,9 @@ Accepted (2026-12-03). Decided by Mark in the Puddleworks manager thread (his
 answers DQ3 and DQ6, and Q1 to Q3 of the Factory handover, all option a).
 Follows
 [Distribution's ADR 0004](https://github.com/puddle-works/puddleworks-distribution/blob/main/docs/adr/0004-registry-and-desk-distribution.md).
-New ADRs use the `NNNN-title.md` name; the earlier ones keep `ADR-00N-`.
+Decision 4 is replaced by [ADR 0008](0008-public-on-one-yes.md) (2026-12-22): a
+new extension goes public on one yes, asked before its first push. New ADRs use
+the `NNNN-title.md` name; the earlier ones keep `ADR-00N-`.
 
 ## Context
 

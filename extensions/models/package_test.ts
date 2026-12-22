@@ -757,24 +757,6 @@ Deno.test("package: Driving Stagecraft says how to move a work item onto a newer
   ) assertStringIncludes(flat, want);
 });
 
-// puddleworks-factory#180: for a package already public, a release recorded
-// private still takes released or make-public.
-Deno.test("package: released-public is not said to rule out the other release exits", async () => {
-  const skill = (await Deno.readTextFile(SKILL)).replace(/\s+/g, " ");
-  const definition = (await Deno.readTextFile(
-    new URL("docs/stagecraft/factory-build.yaml", ROOT),
-  )).replace(/\s+/g, " ");
-  assertEquals(skill.includes("then take neither of the other two"), false);
-  assertEquals(definition.includes("they take nothing else"), false);
-  for (const text of [skill, definition]) {
-    assertStringIncludes(text, "make-public");
-    assertEquals(
-      /still takes `?released`? or `?make-public`?/.test(text),
-      true,
-    );
-  }
-});
-
 Deno.test("package: the docs follow the settings, not Puddleworks' own values", async () => {
   const rest = await skillOutsideSettings();
   assertEquals(rest.includes("@puddleworks/NAME"), false, "SKILL.md");
@@ -1276,7 +1258,7 @@ Deno.test("package: Driving Stagecraft covers the extend route, and counts the d
   );
 });
 
-// Every first push is private, so how it was pushed says nothing. The build
+// A push doesn't say who can see the package. The build
 // result's published.visibility is who can see the package once the build is
 // done, which Capture reads: written after the publication step, by both
 // engines.
@@ -1312,7 +1294,7 @@ Deno.test("package: the build result is written after publication, with the visi
   // The table of steps, the Stagecraft record stage and a revision agree.
   assertStringIncludes(
     (await section("The run at a glance")).replace(/\s+/g, " "),
-    "carry out the decision, and write the build result with who can see it",
+    "publish it, check it from outside, and write the build result with who can see it",
   );
   const stagecraft = (await section("Driving Stagecraft")).replace(/\s+/g, " ");
   assertStringIncludes(stagecraft, "**Record.**");
@@ -1363,28 +1345,49 @@ Deno.test("package: the docs say which collectives are ours, and what publicatio
   assertStringIncludes(readme, "30 seconds");
 });
 
-// The registry refuses a private push of a package that is already public
-// (swamp's publishing reference), so a later version of one is pushed public.
-// The manifest's visibility is part of the content hash the review is bound
-// to, so it is settled, and the user told, before the review rounds.
-Deno.test("package: a later version of a public package is pushed public, settled before the review", async () => {
-  const skill = await Deno.readTextFile(
-    new URL(".claude/skills/factory-build/SKILL.md", ROOT),
-  );
-  // The push follows the manifest, never a fixed private.
-  assertEquals(skill.includes("VISIBILITY=private"), false);
+// ADR 0008: public is the normal outcome, on one yes given before the first
+// push. The manifest's visibility is part of the content hash the review is
+// bound to, so it is settled before the review rounds.
+Deno.test("package: the skill settles public before the review, and asks only about private", async () => {
+  const skill = await Deno.readTextFile(SKILL);
+  // The push follows the manifest, never a fixed visibility.
+  assertEquals(/VISIBILITY=(private|public)/.test(skill), false);
+  for (
+    const old of [
+      "The first push is always",
+      "pushed private first",
+      "Always ask, every build",
+      "released-public",
+      "public-approval",
+    ]
+  ) assertEquals(skill.replace(/\s+/g, " ").includes(old), false, old);
   const decide = (await section("Step 9:")).replace(/\s+/g, " ");
   for (
     const want of [
+      "Public is the normal outcome",
+      "don't ask",
+      "asked once, in step 12",
+      // The three things a private question must say.
+      "why this extension",
+      "how long it stays private",
+      "what would make it public",
+      "--input privateReason=",
+      "--input privateUntil=",
+      "--input publicWhen=",
       "swamp extension visibility $COLLECTIVE/NAME --json",
       "`PV`",
-      "public the moment step 12 pushes it",
       "Private is not on offer",
-      "`visibility: public` in `W/manifest.yaml` and `W/.github/workflows/ci.yml`",
       "before step 10",
       "part of the content hash",
       "`MV`",
-      // Where the publish script comes from, and that it takes public.
+      // The names list never goes into the repo.
+      "SP/names.txt",
+      "--input namesFile=",
+      "`history`",
+      "`names`",
+      "`history-to-see`",
+      // Builds begun under the old rule.
+      "Begun when every first push was private",
       "puddle-tooling",
     ]
   ) assertStringIncludes(decide, want);
@@ -1395,43 +1398,86 @@ Deno.test("package: a later version of a public package is pushed public, settle
       heading,
     );
   }
-  const publish = (await section("Step 12:")).replace(/\s+/g, " ");
+});
+
+Deno.test("package: the checks run on the commit before it is pushed, and one question names it", async () => {
+  const pr = await section("Step 11:");
+  const pushed = [
+    "commit -q -m",
+    "visibility workflow",
+    "push -u origin",
+    "gh pr create",
+  ].map((t) => pr.indexOf(t));
+  assertEquals(pushed.includes(-1), false, String(pushed));
+  assertEquals(pushed, [...pushed].sort((a, b) => a - b));
+  const publish = await section("Step 12:");
+  const order = [
+    "puddleworks-factory-readiness --input name=NAME",
+    "**Ask one question.**",
+    "gh repo edit ORG/NAME --visibility public",
+    "make publish VISIBILITY=MV)",
+    "puddleworks-factory-publication --input name=NAME",
+  ].map((t) => publish.indexOf(t));
+  assertEquals(order.includes(-1), false, String(order));
+  assertEquals(order, [...order].sort((a, b) => a - b));
+  // Once, and never for the same thing again.
+  assertEquals(publish.includes("ask again with"), false);
+  const flat = publish.replace(/\s+/g, " ");
   for (
     const want of [
-      // A package that was already public: no second question.
-      "For `PV` = `public`",
-      // A no at the second question still leaves a record to write from.
-      "On no, run the private check above instead",
-      // A private push of a public package, if it was tried.
-      "set `visibility: public` as step 9 says",
+      "whole history",
+      "can't be undone",
+      "the full commit ID",
+      "There is no second question",
+      "--input commit=",
+      '--input approvedBy="PERSON"',
+      "The yes is to that commit",
+      "push nothing more to the public repo",
     ]
-  ) assertStringIncludes(publish, want);
-  const stagecraft = (await section("Driving Stagecraft")).replace(
-    /\s+/g,
-    " ",
-  );
-  for (const want of ["`package-visibility`", "`released-public`"]) {
-    assertStringIncludes(stagecraft, want);
+  ) assertStringIncludes(flat, want);
+});
+
+Deno.test("package: Driving Stagecraft, reuse, revise and the docs follow the one yes", async () => {
+  const flat = async (h: string) => (await section(h)).replace(/\s+/g, " ");
+  const stagecraft = await flat("Driving Stagecraft");
+  for (
+    const want of [
+      "`package-visibility`",
+      "`private-approval`",
+      "`visibility-check`",
+      "`public-go-ahead`",
+      "`make-public`",
+      // An item begun under the old definition keeps its second question.
+      "A work item started before this rule",
+      "--input visibility=private",
+    ]
+  ) assertStringIncludes(stagecraft, want);
+  const reuse = await flat("Reusing an existing extension");
+  for (const want of ["`history` and `names`", "visibility workflow again"]) {
+    assertStringIncludes(reuse, want);
   }
   assertStringIncludes(
-    (await section("Revising an app that is already built")).replace(
-      /\s+/g,
-      " ",
-    ),
+    await flat("Revising an app that is already built"),
     "Step 9 reads it",
   );
   for (
     const [doc, wants] of [
       ["README.md", [
         "A later version of a package that is already public",
-        "pushed public",
+        "0008-public-on-one-yes.md",
         "before the review",
+        "one yes",
+        "namesFile",
       ]],
       ["docs/adr/0004-private-first-publish-and-app-definition.md", [
+        "0008-public-on-one-yes.md",
         "## Amendment",
         "already public",
-        "released-public",
         "not seen on a real push",
+      ]],
+      ["docs/adr/0008-public-on-one-yes.md", [
+        "replaces decision 4",
+        "## Consequences",
       ]],
     ] as const
   ) {
@@ -1441,6 +1487,10 @@ Deno.test("package: a later version of a public package is pushed public, settle
     );
     for (const want of wants) assertStringIncludes(text, want, doc);
   }
+  const contract = await Deno.readTextFile(
+    new URL("docs/contracts/build-result.md", ROOT),
+  );
+  assertEquals(contract.includes("private first"), false);
 });
 
 // puddleworks-factory#185: Capture releases an app on its outcome owner's

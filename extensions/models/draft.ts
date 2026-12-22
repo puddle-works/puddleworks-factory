@@ -3049,13 +3049,13 @@ async function carriedReview(
  * from an outcome spec, `render` writes a first draft from an app spec,
  * `revise` takes an app already built to a newly agreed version of its spec,
  * `planReview` records a review of the build plan against the spec,
- * `visibility` recommends publishing it publicly or privately, `readiness`
+ * `visibility` checks whether it can go public, `readiness`
  * says whether the reviewed app is ready to publish, and `result` says where
  * that build went.
  */
 export const model = {
   type: "@puddleworks/puddleworks-factory/draft",
-  version: "2026.12.09.1",
+  version: "2026.12.22.1",
   upgrades: [
     {
       toVersion: "2026.10.16.2",
@@ -3465,6 +3465,22 @@ export const model = {
         "ourCollectives" in old
           ? old
           : { ...old, ourCollectives: [...PUDDLEWORKS_COLLECTIVES] },
+    },
+    {
+      toVersion: "2026.12.22.1",
+      description:
+        "New extensions go public on one yes, asked before the first push. " +
+        "render drafts visibility: public unless told private. visibility " +
+        "takes the decision, public by default: a public one also needs the " +
+        "whole git history clean and namesFile, a list of names not to " +
+        "publish, and a private one needs privateReason, privateUntil and " +
+        "publicWhen. readiness blocks a private manifest without them, and " +
+        "a public decision checked at another commit. publication needs " +
+        "commit for a public decision, and refuses unless the visibility " +
+        "check passed for it. No data migration required: visibility and " +
+        "readiness records written before are still read, and readiness " +
+        "asks for the visibility check again.",
+      upgradeAttributes: (old: Record<string, unknown>) => old,
     },
   ],
   globalArguments: GlobalArgsSchema,
