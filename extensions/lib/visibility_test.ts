@@ -1056,10 +1056,10 @@ Deno.test("names: found in files, old files, messages and file names, and never 
 
 Deno.test("names: a name is hidden in every other finding too", () => {
   const a = assessVisibility(facts({
-    names: ["pshah9"],
-    files: replace("README.md", "see /Users/pshah9/notes/\n"),
+    names: ["example-user1"],
+    files: replace("README.md", "see /Users/example-user1/notes/\n"),
   }));
-  assertEquals(JSON.stringify(a).includes("pshah9"), false);
+  assertEquals(JSON.stringify(a).includes("example-user1"), false);
   assertEquals(check(a, "internal-details").ok, false);
 });
 
@@ -1108,9 +1108,12 @@ Deno.test("names: the repo's owner is in its address, so it is not looked for", 
 });
 
 Deno.test("names: a list is one name a line, without blanks and comments", () => {
-  assertEquals(parseNames("# people\n\n Morgan Lee \r\npshah9\npshah9\n"), {
-    names: ["Morgan Lee", "pshah9"],
-  });
+  assertEquals(
+    parseNames("# people\n\n Morgan Lee \r\nexample-user1\nexample-user1\n"),
+    {
+      names: ["Morgan Lee", "example-user1"],
+    },
+  );
   for (const bad of ["", "# only\n", "x\n", "...\n"]) {
     assertEquals("error" in parseNames(bad), true, JSON.stringify(bad));
   }
