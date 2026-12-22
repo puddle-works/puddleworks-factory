@@ -115,37 +115,65 @@ export function hideEmailsIn(text: string): string {
 }
 
 /** Every string in a JSON value, at any depth, with its emails hidden. */
-function hideEmails(value: unknown): unknown {
-  if (typeof value === "string") {
-    return hideEmailsIn(value);
-  }
-  if (Array.isArray(value)) return value.map(hideEmails);
+const hideEmails = (value: unknown) => mapStrings(value, hideEmailsIn);
+
+/** A role as a name: `outcome_owner` is "Owner", `team_lead` is "Team lead". */
+function roleName(role: string): string {
+  const words = (role === "outcome_owner" ? "owner" : role || "participant")
+    .replaceAll("_", " ");
+  return words[0].toUpperCase() + words.slice(1);
+}
+
+/** Every string in a JSON value, at any depth, changed by `change`. */
+function mapStrings(value: unknown, change: (s: string) => string): unknown {
+  if (typeof value === "string") return change(value);
+  if (Array.isArray(value)) return value.map((v) => mapStrings(v, change));
   if (value && typeof value === "object") {
     return Object.fromEntries(
-      Object.entries(value).map(([k, v]) => [k, hideEmails(v)]),
+      Object.entries(value).map(([k, v]) => [k, mapStrings(v, change)]),
     );
   }
   return value;
 }
 
 /**
- * The outcome spec as an app repo keeps it, with every person's email blank,
- * since the repo may be public one day (#145). Names stay, and so does every
- * other field, those this copy of the contract doesn't know included, with any
- * email written into free text (an approver, operationalExpectations) shown as
- * "(email hidden)". Pass the spec as read, not as parsed: parsing drops fields
- * such as `candidateExtensions` that `agreement.specHash` covers. A copy with
- * no email in its specification still hashes to specHash; one with a hidden
- * email doesn't, and nothing needs it to: revise reads specHash from the field.
+ * The outcome spec as an app repo keeps it, naming nobody, since the repo goes
+ * public with its whole history (ADR 0008). Each person's email is blank and
+ * their name is their role ("Owner"), here and where their full name is written
+ * in text; a name of one word is left in text, where it may be an ordinary
+ * word. `specification.recipe` keeps its names: a recipe must answer the agreed
+ * phrases as they are, so the names check refuses one and a person decides. An
+ * email in any text shows as "(email hidden)". Every other field stays, those
+ * this copy of the contract doesn't know included. Pass the spec as read, not
+ * as parsed: parsing drops fields such as `candidateExtensions`. A copy whose
+ * specification was changed no longer hashes to specHash, and nothing needs it
+ * to: revise reads specHash from the field.
  */
-export function withoutEmails(spec: OutcomeSpec): OutcomeSpec {
-  const hidden = hideEmails(spec) as OutcomeSpec;
+export function withoutPeople(spec: OutcomeSpec): OutcomeSpec {
+  const people = [
+    ...spec.participants.map((p) => [p.name.trim(), roleName(p.role)]),
+    [spec.agreement.agreedBy.name.trim(), "Owner"],
+  ].filter(([name]) => /\s/.test(name));
+  const named = mapStrings(
+    spec,
+    (text) =>
+      people.reduce((t, [name, role]) => t.replaceAll(name, role), text),
+  ) as OutcomeSpec;
+  const { recipe } = spec.specification;
+  const hidden = hideEmails({
+    ...named,
+    specification: { ...named.specification, ...(recipe ? { recipe } : {}) },
+  }) as OutcomeSpec;
   return {
     ...hidden,
     agreement: {
       ...hidden.agreement,
-      agreedBy: { ...hidden.agreement.agreedBy, email: "" },
+      agreedBy: { ...hidden.agreement.agreedBy, name: "Owner", email: "" },
     },
-    participants: hidden.participants.map((p) => ({ ...p, email: "" })),
+    participants: hidden.participants.map((p) => ({
+      ...p,
+      name: roleName(p.role),
+      email: "",
+    })),
   };
 }

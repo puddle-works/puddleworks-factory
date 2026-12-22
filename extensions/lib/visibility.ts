@@ -502,7 +502,7 @@ function publicChecks(
         ok: toSee.length === 0,
         detail: toSee.length === 0
           ? "nothing else in the history to look at"
-          : `a person must look: old test code, and addresses on commits main has, go public with the repo. ${
+          : `a person must look: old test code, and addresses on commits other than this branch's new ones, go public with the repo. ${
             summarise(toSee)
           }`,
       },

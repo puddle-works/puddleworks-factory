@@ -138,7 +138,7 @@ Deno.test("revise: writes v2 and its plan, and never touches the app's code", as
 
 // Capture lets an approver be written as an email (round 3 of 2026.11.30.1).
 // The copy then can't match specHash, which revise reads from the field.
-Deno.test("revise: hides every email in the copy's free text, and keeps the names", async () => {
+Deno.test("revise: hides every email and full name in the copy's free text", async () => {
   await withApp(async (dir, ctx) => {
     const outcome = await (async () => {
       const next = structuredClone(V2);
@@ -161,7 +161,7 @@ Deno.test("revise: hides every email in the copy's free text, and keeps the name
     assertEquals(text.includes("@"), false, text);
     const saved = JSON.parse(text);
     assertEquals(saved.specification.approvers, [
-      "Priya Shah",
+      "Owner",
       "(email hidden)",
       "(email hidden), (email hidden)",
     ]);
@@ -188,12 +188,12 @@ Deno.test("revise: the change plan compares the copies as kept, so no email reac
     const v1 = structuredClone(OUTCOME);
     v1.specification.constraints.push(...shared);
     v1.request.initialDescription = "Ask jo@acme-stores.co.uk first.";
-    const { withoutEmails } = await import(
+    const { withoutPeople } = await import(
       "../contracts/outcome_spec_v1.ts"
     );
     await Deno.writeTextFile(
       `${dir}/spec/outcome-spec.v1.json`,
-      JSON.stringify(withoutEmails(v1)),
+      JSON.stringify(withoutPeople(v1)),
     );
     await run(ctx, {
       outcomeSpec: v2((s) => {
@@ -234,12 +234,12 @@ Deno.test("revise: an address-only change is flagged, and the summary's email hi
     const v1 = structuredClone(V2);
     v1.specification.version = 1;
     v1.specification.constraints.push("Failures go to ops@acme-stores.co.uk");
-    const { withoutEmails } = await import(
+    const { withoutPeople } = await import(
       "../contracts/outcome_spec_v1.ts"
     );
     await Deno.writeTextFile(
       `${dir}/spec/outcome-spec.v1.json`,
-      JSON.stringify(withoutEmails(v1)),
+      JSON.stringify(withoutPeople(v1)),
     );
     const next = structuredClone(V2);
     next.specification.constraints.push("Failures go to it@acme-stores.co.uk");
@@ -253,9 +253,9 @@ Deno.test("revise: an address-only change is flagged, and the summary's email hi
   });
 });
 
-// The app repo may be public one day (#145). specHash covers only the
-// specification, which is kept whole, so the copy still matches its hash.
-Deno.test("revise: keeps v2 in the repo without anyone's email, names and hash as agreed", async () => {
+// The app repo goes public with its whole history (ADR 0008). specHash is kept
+// as agreed, though a copy that named an approver no longer hashes to it.
+Deno.test("revise: keeps v2 in the repo without anyone's email or name, and the hash as agreed", async () => {
   await withApp(async (dir, ctx) => {
     const outcome = v2((n) => {
       const next = n as typeof OUTCOME;
@@ -269,14 +269,17 @@ Deno.test("revise: keeps v2 in the repo without anyone's email, names and hash a
     );
     assertEquals(text.includes("@"), false, text);
     const saved = JSON.parse(text);
-    assertEquals(saved.agreement.agreedBy, { name: "Priya Shah", email: "" });
+    assertEquals(saved.agreement.agreedBy, { name: "Owner", email: "" });
     assertEquals(
       saved.participants.map((p: { name: string }) => p.name),
-      ["Priya Shah", "Tom Reyes"],
+      ["Owner", "Builder"],
     );
     assertEquals(saved.agreement.specHash, V2.agreement.specHash);
-    assertEquals(saved.specification, V2.specification);
-    assertEquals(await outcomeSpecHash(saved), V2.agreement.specHash);
+    assertEquals(/Priya|Tom Reyes/.test(text), false, text);
+    assertEquals(saved.specification, {
+      ...V2.specification,
+      approvers: ["Owner"],
+    });
     assertEquals(saved.request.url, "https://capture.acme.io/requests/1");
     assertEquals(
       saved.specification.changeSummary,

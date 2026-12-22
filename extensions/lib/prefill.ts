@@ -71,8 +71,9 @@ const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/;
 /** Prefill an app spec from an outcome spec. Pure. */
 export function prefillAppSpec(outcome: OutcomeSpec): Prefill {
   const { request, specification: s, agreement } = outcome;
-  // A name, never the email: the app spec is kept in the app's repo (#145).
-  const recordedBy = agreement.agreedBy.name.trim();
+  // A role, never a name or an email: the app spec is kept in the app's repo,
+  // which goes public with its whole history (ADR 0008).
+  const recordedBy = "Owner";
   const recordedAt = ISO_TIME.test(agreement.agreedAt)
     ? agreement.agreedAt
     : "";
@@ -102,11 +103,6 @@ export function prefillAppSpec(outcome: OutcomeSpec): Prefill {
       `specification.recipe: the phrases pass on ${
         recipe.pieces.map((p) => `${p.name} (${p.shape})`).join(", ")
       }; give each an input of that name, or no recipe can be written`,
-    );
-  }
-  if (!recordedBy) {
-    toDecide.push(
-      "specification.recordedBy: the agreement has no name; give the name of whoever agreed it, not their email",
     );
   }
   if (!recordedAt) {

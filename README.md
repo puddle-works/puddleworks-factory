@@ -326,9 +326,9 @@ every branch, tag and pull request, and `names` looks for the names in
 `namesFile`, in the files and the history. In a repo that is public already they
 read only what its default branch lacks. To do that, visibility and readiness
 run `git` in the checkout and fetch from origin, which stores no branch or tag.
-Old test code and addresses on commits main already has are listed as
-`history-to-see`, for a person to look at. The text of a pull request and its CI
-logs are not read.
+Old test code and addresses on commits other than this branch's new ones are
+listed as `history-to-see`, for a person to look at. The text of a pull request
+and its CI logs are not read.
 
 The manifest and `.github/workflows/ci.yml` must say what was decided before the
 review, since the review is of the content hash and the manifest's visibility is
@@ -494,15 +494,15 @@ its review: run the visibility checks with `decision=public` and that as the
 `privateReason`. The one yes then covers the private push and making it public.
 
 Factory's Stagecraft definition (`docs/stagecraft/factory-build.yaml`, run by
-the Swamp team's
-`@swamp/the Swamp team's`@swamp/stagecraft`extension) follows the same order. Its
+the Swamp team's `@swamp/stagecraft` extension) follows the same order. Its
 visibility stage records public without asking, and needs a person's approval
-and the three-part reason for private. Its`pr`stage needs the visibility checks
-to have passed on the pull request's head, and asks the one question. Its release
-stage makes the repo public and pushes with the approved visibility, and for a
-public decision the`publication`stage passes only when Factory's`publication`
-workflow ran with the name and the commit from that yes and the registry shows
-the package public. A work item keeps the definition it started on.
+and the three-part reason for private. Its `pr` stage needs the visibility
+checks to have passed on the pull request's head, and asks the one question. Its
+release stage makes the repo public and pushes with the approved visibility, and
+for a public decision the `publication` stage passes only when Factory's
+`publication` workflow ran with the name and the commit from that yes and the
+registry shows the package public. A work item keeps the definition it started
+on.
 
 The last step is to record the file against the request, in the tool the spec
 came from. Factory doesn't call that tool; the builder runs the tool's own

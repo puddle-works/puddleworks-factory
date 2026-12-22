@@ -81,7 +81,7 @@ import {
 import {
   type OutcomeSpec,
   parseOutcomeSpec,
-  withoutEmails,
+  withoutPeople,
 } from "../contracts/outcome_spec_v1.ts";
 import {
   builtInRecipeProblem,
@@ -1843,9 +1843,12 @@ async function publicFacts(
   const shipped = await shippedSkills(root);
   const history = await (context.readHistory ?? readHistory)(root, {
     repoVisibility: args.repoVisibility,
+    // Any other skill that was committed goes public with the repo, shipped
+    // or not; swamp's own are public text already.
     skip: (path) => {
       if (!path.startsWith(`${SKILLS_DIR}/`)) return false;
-      return !shipped.has(path.slice(SKILLS_DIR.length + 1).split("/")[0]);
+      const skill = path.slice(SKILLS_DIR.length + 1).split("/")[0];
+      return !shipped.has(skill) && /^swamp(-|$)/.test(skill);
     },
   });
   return { history, names: await readNames(root, args.namesFile) };
@@ -3479,7 +3482,9 @@ export const model = {
         "commit for a public decision, and refuses unless the visibility " +
         "check passed for it. No data migration required: visibility and " +
         "readiness records written before are still read, and readiness " +
-        "asks for the visibility check again.",
+        "asks for the visibility check again. prefill records who agreed a " +
+        "spec as Owner, and revise, extend and reuse keep the outcome spec " +
+        "with each person's role in place of their name.",
       upgradeAttributes: (old: Record<string, unknown>) => old,
     },
   ],
@@ -4318,11 +4323,11 @@ export const model = {
           root,
           "revise",
         );
-        // The old copy has its emails hidden, so compare it with the new one
-        // hidden the same way: an unchanged item then stays unchanged, and no
-        // address reaches the change plan.
-        const shownOld = withoutEmails(old.raw);
-        const shownNow = withoutEmails(agreed);
+        // The old copy has its emails and names hidden, so compare it with the new one
+        // hidden the same way: an unchanged item then stays unchanged, and nobody
+        // reaches the change plan.
+        const shownOld = withoutPeople(old.raw);
+        const shownNow = withoutPeople(agreed);
         const changes = specChanges(shownOld, shownNow);
         const source = {
           url: now.request.url,
@@ -4419,7 +4424,7 @@ export const model = {
             ],
             [
               `${dir}/outcome-spec.v${to}.json`,
-              JSON.stringify(withoutEmails(agreed), null, 2) + "\n",
+              JSON.stringify(withoutPeople(agreed), null, 2) + "\n",
             ],
           ];
         await writeSpec(root, moves, writes);
@@ -4623,14 +4628,14 @@ export const model = {
               purpose: checked.spec.specification.purpose,
               outOfScope: checked.spec.specification.outOfScope,
               // The plan goes in the app's repo, so it shows the request's
-              // text with its emails hidden, as the copy beside it does.
-            }, withoutEmails(now)),
+              // text without people in it, as the copy beside it does.
+            }, withoutPeople(now)),
           ]);
         }
         if (!old) {
           writes.push([
             `${dir}/outcome-spec.v${to}.json`,
-            JSON.stringify(withoutEmails(agreed), null, 2) + "\n",
+            JSON.stringify(withoutPeople(agreed), null, 2) + "\n",
           ]);
         }
         await writeSpec(root, moves, writes);
@@ -4790,7 +4795,7 @@ export const model = {
         await Deno.mkdir(specDir, { recursive: true });
         await Deno.writeTextFile(
           `${specDir}/outcome-spec.v${source.version}.json`,
-          JSON.stringify(withoutEmails(raw), null, 2) + "\n",
+          JSON.stringify(withoutPeople(raw), null, 2) + "\n",
         );
         const handle = await context.writeResource(
           "reuse",

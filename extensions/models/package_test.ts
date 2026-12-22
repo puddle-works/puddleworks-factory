@@ -2,6 +2,7 @@
  * The published package ships the README but not the rest of the repo, so
  * what the README points at must be shipped too, or be an absolute URL.
  */
+import { withoutPeople } from "../contracts/outcome_spec_v1.ts";
 import {
   assertEquals,
   assertObjectMatch,
@@ -1786,16 +1787,19 @@ Deno.test("package: step 4 says what a re-draft keeps and what it skips", async 
 
 // Step 3 copies the outcome spec into the app repo, which may be public one
 // day (#145). An approver may be written as an email, so that goes too.
-Deno.test("package: step 3's copy of the outcome spec blanks every email, approvers included", async () => {
+Deno.test("package: step 3's copy of the outcome spec names nobody and holds no email, approvers included", async () => {
   const skill = await Deno.readTextFile(SKILL);
-  const filter = /\njq '(\.agreement\.agreedBy\.email[^']*)' OUTCOME/.exec(
+  const filter = /\njq '([^']*\(email hidden\)[^']*)' OUTCOME/.exec(
     skill,
   )
     ?.[1];
   assertEquals(typeof filter, "string", "step 3's jq copy");
   const spec = {
     agreement: { agreedBy: { name: "Priya Shah", email: "priya@acme.co.uk" } },
-    participants: [{ name: "Tom Reyes", email: "tom@acme.co.uk" }],
+    participants: [
+      { role: "outcome_owner", name: "Priya Shah", email: "priya@acme.co.uk" },
+      { role: "team_lead", name: "Tom Reyes", email: "tom@acme.co.uk" },
+    ],
     request: { initialDescription: "Ask jo@acme.co.uk first." },
     specification: {
       approvers: [
@@ -1809,6 +1813,7 @@ Deno.test("package: step 3's copy of the outcome spec blanks every email, approv
         "Uses npm:zod@3.22.4, react@18.x, node@v18.x and @swamp/git@2026.1.1",
       ],
       operationalExpectations: ["Failures go to oncall@acme.co.uk"],
+      recipe: { phrase: "stock for Priya Shah" },
     },
   };
   const out = await new Deno.Command("jq", {
@@ -1823,6 +1828,13 @@ Deno.test("package: step 3's copy of the outcome spec blanks every email, approv
   for (const domain of ["acme.co.uk", "acme-stores.co.uk", "x.io", "y.io"]) {
     assertEquals(text.includes(domain), false, text);
   }
+  const copy = JSON.parse(text);
+  assertEquals(copy.agreement.agreedBy, { name: "Owner", email: "" });
+  assertEquals(copy.participants, [
+    { role: "outcome_owner", name: "Owner", email: "" },
+    { role: "team_lead", name: "Team lead", email: "" },
+  ]);
+  assertEquals(copy.specification.recipe, { phrase: "stock for Priya Shah" });
   // A version pin is not an email.
   assertEquals(JSON.parse(text).specification.constraints, [
     "Uses npm:zod@3.22.4, react@18.x, node@v18.x and @swamp/git@2026.1.1",
@@ -1832,7 +1844,7 @@ Deno.test("package: step 3's copy of the outcome spec blanks every email, approv
     "Ask (email hidden) first.",
   );
   assertEquals(JSON.parse(text).specification.approvers, [
-    "Priya Shah",
+    "Owner",
     "(email hidden)",
     "Ann <(email hidden)>",
     "(email hidden), (email hidden)",
@@ -1965,4 +1977,48 @@ Deno.test("package: the skill merges the PR once its CI passes, after the releas
     new URL("docs/stagecraft/factory-build.yaml", ROOT),
   )).replace(/\s+/g, " ");
   assertEquals(definition.includes("the person merges the PR"), false);
+});
+
+// The skill's jq and the methods that write the same copy must agree, or a
+// revision would show a change nobody made.
+Deno.test("package: step 3's copy is the one revise and extend write, and names nobody the example does", async () => {
+  const filter = /\njq '([^']*\(email hidden\)[^']*)' OUTCOME/.exec(
+    await Deno.readTextFile(SKILL),
+  )![1];
+  const example = new URL(
+    "docs/contracts/outcome-spec.v1.example.json",
+    ROOT,
+  );
+  const spec = JSON.parse(await Deno.readTextFile(example));
+  spec.specification.approvers = ["Priya Shah", "ann@x.io"];
+  spec.request.initialDescription = "Tom Reyes asked";
+  const file = await Deno.makeTempFile({ suffix: ".json" });
+  try {
+    await Deno.writeTextFile(file, JSON.stringify(spec));
+    const out = await new Deno.Command("jq", { args: [filter, file] }).output();
+    const copy = JSON.parse(new TextDecoder().decode(out.stdout));
+    assertEquals(copy, withoutPeople(spec));
+    assertEquals(/Priya|Shah|Tom|Reyes|@/.test(JSON.stringify(copy)), false);
+  } finally {
+    await Deno.remove(file);
+  }
+});
+
+Deno.test("package: names are searched for before the first push, and a pushed branch can be cleaned", async () => {
+  const five = await section("Step 5:");
+  const order = ["SP/names.txt", "grep -rniwF", "push -u origin draft/NAME"]
+    .map((t) => five.indexOf(t));
+  assertEquals(order.includes(-1), false, String(order));
+  assertEquals(order, [...order].sort((a, b) => a - b));
+  const nine = (await section("Step 9:")).replace(/\s+/g, " ");
+  for (
+    const want of [
+      "### Rewriting a pushed branch",
+      "Ask first",
+      "--force-with-lease",
+      "Never do this to `main`",
+      "No new version or review round is needed for that",
+      "':!spec'",
+    ]
+  ) assertStringIncludes(nine, want);
 });

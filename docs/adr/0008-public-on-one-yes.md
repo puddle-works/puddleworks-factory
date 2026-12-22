@@ -42,9 +42,10 @@ people's names, though both go public with the repo.
    means the checks and the question again.
 5. **The checks come first, in code.** For a public decision the `visibility`
    method also requires `history` (no secret, address or internal detail in any
-   version of any file or commit message on any branch, tag or pull request) and
-   `names` (none of the names in a list kept outside the repo). Readiness needs
-   them on the commit to be published, and `publication` refuses without them.
+   version of any file, and no secret or internal detail in any commit message,
+   on any branch, tag or pull request) and `names` (none of the names in a list
+   kept outside the repo). Readiness needs them on the commit to be published,
+   and `publication` refuses without them.
 6. **`publication` stays, as the last check.** A push that says public sends the
    registry nothing about visibility, so a new package follows its collective's
    default. `publication` sets it public, needs `approvedBy` and the commit, and
@@ -59,9 +60,17 @@ people's names, though both go public with the repo.
   the push fails, the repo is public and the package is not there yet: the same
   commit is pushed again, or, when a file has to change, nothing more is pushed
   to it until the checks and the question are done again.
-- An address on a commit that is already on main is shown, not refused. GitHub
-  writes the first commit of a repo made from a template with the account's own
-  address setting, so refusing it would block every new app.
+- An address on a commit that is already pushed is shown, not refused, unless
+  the build's own branch adds that commit. GitHub writes the first commit of a
+  repo made from a template with the account's own address setting, so refusing
+  it would block every new app.
+- Spec copies in an app's repo name nobody. `prefill`, `revise`, `extend` and
+  the skill write roles, such as "Owner", in place of the people a request
+  names, before the first push, since a later commit doesn't remove a name from
+  the history. Capture's own record keeps the names.
+- One repo is public before that yes: a new pack for recipes of other people's
+  extensions, which holds nothing but recipes and is asked about when it is
+  made.
 - The names check finds only the names it is given, as written or joined with
   other punctuation. A pull request's text and CI logs are not read.
 - `visibility` and `readiness` now fetch from origin, for a public decision.
@@ -70,4 +79,6 @@ people's names, though both go public with the repo.
   pushes what was approved, and `publication` has no approval of its own.
 - A build begun under the old rule keeps its private manifest and its review. It
   gives the rule it began under as its reason, and goes public on the same one
-  yes. A Stagecraft work item keeps the definition it started on.
+  yes. Its pushed branch holds the names the old skill kept, so that branch is
+  rewritten first, with the owner's agreement; `spec/` doesn't ship, so the
+  review still holds. A Stagecraft work item keeps the definition it started on.

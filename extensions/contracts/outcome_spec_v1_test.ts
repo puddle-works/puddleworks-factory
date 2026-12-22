@@ -8,7 +8,11 @@
  * @module
  */
 import { assertEquals, assertStringIncludes } from "jsr:@std/assert@1.0.19";
-import { OUTCOME_SPEC_V1, parseOutcomeSpec } from "./outcome_spec_v1.ts";
+import {
+  OUTCOME_SPEC_V1,
+  parseOutcomeSpec,
+  withoutPeople,
+} from "./outcome_spec_v1.ts";
 
 /** The contract's example. */
 const EXAMPLE = JSON.parse(
@@ -189,4 +193,31 @@ Deno.test("outcome-spec: the agreement has a spec hash", () => {
   const problems = problemsOf(spec);
   assertEquals(problems.length, 1);
   assertStringIncludes(problems[0], "agreement.specHash");
+});
+
+// The copy goes in the app's repo, which goes public with its whole history.
+Deno.test("outcome-spec: the copy for the app's repo names nobody, and keeps the phrases", () => {
+  const spec = structuredClone(EXAMPLE);
+  spec.participants.push({ role: "team_lead", name: "Mo", email: "" });
+  spec.request.initialDescription = "Priya Shah and Tom Reyes asked. Mode: all";
+  spec.specification.approvers = ["Priya Shah", "Ann Other"];
+  spec.specification.recipe.examples[0].phrase = "stock for Priya Shah";
+  const copy = withoutPeople(spec);
+  assertEquals(copy.agreement.agreedBy, { name: "Owner", email: "" });
+  assertEquals(
+    copy.participants.map((p: { name: string }) => p.name),
+    ["Owner", "Builder", "Team lead"],
+  );
+  assertEquals(
+    copy.request.initialDescription,
+    "Owner and Builder asked. Mode: all",
+  );
+  // deno-lint-ignore no-explicit-any
+  const kept = copy.specification as any;
+  assertEquals(kept.approvers, ["Owner", "Ann Other"]);
+  // An agreed phrase is what a recipe must answer, so it stays as agreed; the
+  // names check refuses it, and a person decides.
+  assertEquals(kept.recipe.examples[0].phrase, "stock for Priya Shah");
+  // Copying a copy changes nothing more.
+  assertEquals(withoutPeople(copy), copy);
 });

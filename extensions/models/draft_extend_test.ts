@@ -190,7 +190,7 @@ Deno.test("extend: writes the request's spec and plan in its own folder, and nev
     assertEquals(saved.request.id, B_ID);
     // The repo may be public one day: names stay, addresses don't.
     assertEquals(after[`${B_DIR}/outcome-spec.v1.json`].includes("@"), false);
-    assertEquals(saved.agreement.agreedBy, { name: "Priya Shah", email: "" });
+    assertEquals(saved.agreement.agreedBy, { name: "Owner", email: "" });
     assertEquals(await outcomeSpecHash(saved), saved.agreement.specHash);
     const plan = after[`${B_DIR}/change-plan.v1.md`];
     assertStringIncludes(plan, "Send the reorder list to suppliers");

@@ -450,3 +450,28 @@ Deno.test("visibility: reads the real history, fetching origin first", async () 
     }
   });
 });
+
+// Every committed skill goes public with the repo, shipped or not. Only the
+// ones swamp installs itself, which are public text, are left out.
+Deno.test("visibility: the history is read for every skill but swamp's own", async () => {
+  await withDraft(async (_dir, ctx) => {
+    let skip: (path: string) => boolean = () => true;
+    await model.methods.visibility.execute(args(), {
+      ...ctx,
+      readHistory: (_root, opts) => {
+        skip = opts.skip;
+        return cleanHistory();
+      },
+    });
+    assertEquals(
+      [
+        ".claude/skills/mine/SKILL.md",
+        ".claude/skills/swampy/SKILL.md",
+        ".claude/skills/swamp/SKILL.md",
+        ".claude/skills/swamp-getting-started/SKILL.md",
+        "README.md",
+      ].map((p) => skip(p)),
+      [false, false, true, true, false],
+    );
+  });
+});

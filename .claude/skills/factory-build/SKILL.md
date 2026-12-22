@@ -486,16 +486,25 @@ the app spec changes after this, the user agrees it again and you take
 `NAME` is now the agreed `name`. After step 4, both specs are kept beside the
 skeleton, so the build can always be traced back to what was agreed: the app
 spec in `W/spec/`, and the outcome spec in its request's folder, `W/RQ`. The app
-repo may be public one day, so the outcome spec is kept with every person's
-email blank; names stay, and `agreement.specHash` covers only `specification`,
-so the copy still matches the agreed version. An email written anywhere else,
-such as an approver or `operationalExpectations`, shows as `(email hidden)`;
-that copy no longer hashes to `specHash`, and nothing needs it to. The app
-spec keeps agreed text as it is, which is why it was checked for an email above.
+repo goes public with its whole history, so the copy names nobody: each email is
+blank, and each person's name is their role, such as "Owner", also where their
+full name is in the text. An email written anywhere else shows as
+`(email hidden)`. A copy changed like that no longer hashes to `specHash`, and
+nothing needs it to. `specification.recipe` stays as agreed, since a recipe must
+answer those phrases. The app spec keeps agreed text as it is, which is why it
+was checked for an email above; its `recordedBy` is "Owner".
 
 ```bash
 mkdir -p W/RQ
-jq '.agreement.agreedBy.email = "" | .participants |= map(.email = "")
+jq 'def as_name: (if . == "outcome_owner" then "owner" elif (. // "") == "" then "participant" else . end)
+    | gsub("_"; " ") | (.[:1] | ascii_upcase) + .[1:];
+  .specification.recipe as $recipe
+  | ([.participants[]? | {n: .name, r: (.role | as_name)}] + [{n: .agreement.agreedBy.name, r: "Owner"}]
+      | map(.n |= (. // "" | gsub("^\\s+|\\s+$"; ""))) | map(select(.n | test("\\s")))) as $people
+  | walk(if type == "string" then reduce $people[] as $p (.; split($p.n) | join($p.r)) else . end)
+  | if $recipe then .specification.recipe = $recipe else . end
+  | .agreement.agreedBy.name = "Owner" | .agreement.agreedBy.email = ""
+  | .participants |= map(.name = (.role | as_name) | .email = "")
   | walk(if type == "string"
       then gsub("[^\\s@<>,;:()]+@[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)*\\.[A-Za-z]{2,}[A-Za-z0-9-]*"; "(email hidden)") else . end)' OUTCOME \
   > W/RQ/outcome-spec.v$(jq -r .specification.version OUTCOME).json
@@ -661,6 +670,25 @@ message says in plain words and stop:
 | `repository "…" … Pass the plain https URL` | `repository` is not https, has a login, a query or fragment, or no path | Pass `REPO`, e.g. `https://github.com/ORG/NAME` |
 | `has changed since it was approved` | `SPEC`'s SHA-256 isn't `DIGEST`: it was edited after the user agreed it, or an inline spec lost its last newline | Show the user what changed and have them agree it again; for inline JSON, pass the file's path |
 | `specDigest must be` | `DIGEST` is missing or isn't 64 lower-case hex characters | Take it again as step 3 says |
+
+**Before the first commit, search for names.** The repo goes public with every
+commit, so a name pushed now can only be removed by rewriting the branch. Write
+the list to `SP/names.txt`, outside the checkout, one a line, `#` for a comment,
+and never commit it or show it in a report: the owner's full name, handles and
+usernames, and every person, client and team the request, its spec or its talk
+names. Give full names. A first name alone is worth a line of its own only if it
+isn't also an ordinary word or part of the product's name.
+
+```bash
+grep -vE '^[[:space:]]*(#|$)' SP/names.txt > SP/names.grep
+grep -rniwF -f SP/names.grep --exclude-dir=.git --exclude-dir=.swamp W || echo "no names"
+```
+
+`no names` means go on. The repo's own owner in its URL is fine. For any other
+line, write "the owner", a role or a made-up name in its place, and search
+again. In text the user agreed (the app spec's purpose, title, out-of-scope list
+or recipe), don't change it yourself: have the request reworded in the tool it
+came from, and start step 3 again from the new export, as for an email.
 
 Then commit the skeleton untouched (with `spec/` when it came from an outcome
 spec), so review can tell generated code from written code:
@@ -897,13 +925,9 @@ for whichever of the three they didn't say.
 ### Run the checks
 
 A public decision also looks for names, in the files and the whole history.
-Write the list to `SP/names.txt`, outside the checkout, one a line, `#` for a
-comment, and never commit it or show it in a report: the owner's full name,
-handles and usernames, and every person, client and team the request, its spec
-or its talk names. Give full names. A first name alone is worth a line of its
-own only if it isn't also an ordinary word or part of the product's name. The
-author and committer names of commits, and the repo's own owner in its URL, are
-not refused.
+The list is `SP/names.txt`, written as step 5 says; add anyone the build has met
+since. The author and committer names of commits, and the repo's own owner in
+its URL, are not refused.
 
 ```bash
 QJ=$(cd W && swamp extension quality manifest.yaml --json)
@@ -941,7 +965,7 @@ everything in `W` must be committed first.
 | `internal-details` | required | Home paths, internal hosts or private IPs in the files, tests included       |
 | `history`          | required | Public only: any of those three in an earlier version, a message or a branch  |
 | `names`            | required | Public only: a name in `SP/names.txt` is in the files or the history          |
-| `history-to-see`   | signal   | Public only: old test code or an address on a commit main has, to look at     |
+| `history-to-see`   | signal   | Public only: old test code, or an address on a commit pushed earlier     |
 | `secrets-in-tests` | signal   | Something like a key or token is in test code                                |
 | `audience`         | signal   | The spec's `specification` says it is internal, confidential, for "our team" |
 | `repo-visibility`  | info     | The GitHub repo and the manifest disagree; decides nothing                   |
@@ -958,13 +982,13 @@ and this again:
   hosts and documentation IPs such as `192.0.2.1` in fixtures and docs. A commit
   finding names the commit and where (`commit abc1234 (author)`): set
   `user.email` as in step 4.
-- `names`: write "the owner", a role or a made-up name. A name in the spec's
-  copy under `W/spec/` becomes "Owner"; leave its `specification` as agreed, and
-  if the name is in there, ask the user.
+- `names`: write "the owner", a role or a made-up name, in `W/spec/` too. If it
+  is in text the user agreed, ask them.
 - `history`: a later commit doesn't remove it. Amend or rebase commits that are
   not on `origin` yet. For anything already on `origin`, on any branch, stop and
   ask the user: rewriting what is pushed is their decision, and a repo made
-  afresh is the other way out.
+  afresh is the other way out. **Rewriting a pushed branch**, below, does it for
+  a branch of this build.
 
 A secret's text shows as `(hidden)` and a name's as `(name hidden)`. Never show
 a finding's line yourself, by opening the file: it may hold a secret that no
@@ -978,19 +1002,54 @@ none of them was checked.
 `private`, refuses one that the manifest doesn't say too, and never passes it
 to swamp as a flag. Never pass `--visibility` to `swamp extension push`.
 
+### Rewriting a pushed branch
+
+For a name or an address in commits that only this build's own branch has, with
+nothing of it on `origin/main`. Ask first, naming the branch and what is found:
+it replaces the branch on `origin`, and pull requests from it follow. Clean the
+files, commit, then squash the branch onto main and check that nothing outside
+`spec/` changed:
+
+```bash
+B=$(git -C W branch --show-current); OLD=$(git -C W rev-parse HEAD)
+git -C W fetch -q origin
+git -C W reset -q --soft "$(git -C W merge-base HEAD origin/main)"
+git -C W commit -q -m "Build NAME"
+git -C W diff --stat "$OLD" HEAD
+git -C W push --force-with-lease="$B" origin "$B"
+```
+
+The diff must be empty. `spec/` doesn't ship, so when only files there were
+cleaned the content hash, and so the review, still hold. Run the workflow above
+again on the new commit. A name in a commit message goes too, since the squash
+has one message of its own. If a check still names a commit, another branch,
+tag or pull request on `origin` has it: ask the user. Never do this to `main`.
+
 ### A build begun before this rule
 
 Until this Factory version every first push was private, so a build under way
 may have a manifest that says private, and a review of it. Keep both; changing
 the manifest would need another review round.
 
+Its branch was pushed with people's names in `spec/`, which were kept then, so
+expect `names` to fail. Before the workflow below, write `SP/names.txt`, make
+the copy in `W/RQ` again with step 3's command, set `recordedBy` in
+`W/spec/app-spec.json` to "Owner", search as step 5 does, and rewrite the branch
+as above. No new version or review round is needed for that: neither file ships.
+If the names are on `origin/main` already, stop and ask the user: they stay in
+the public history unless the app gets a repo made afresh.
+
 - **Not pushed yet:** `D` is `public` and `MV` stays `private`. Run the workflow
   above with `decision=public`, the names file, and
   `--input privateReason="Begun when every first push was private" --input privateUntil="Until the yes in step 12" --input publicWhen="That yes"`.
   Step 12's one yes then covers the private push and making it public after it.
 - **Already pushed private, and the owner not asked yet:** check out the
-  published commit, run the same workflow, and ask step 12's question once.
-  Then run its commands without `make publish`.
+  published commit and clean it as above. The package came from the old commit,
+  so check that `git -C W diff --stat PUBLISHED HEAD -- . ':!spec'`, with
+  `PUBLISHED` that old commit, is empty: the new
+  commit then ships the same thing. Run the same workflow on it, and ask step
+  12's question once, for the new commit. Then run its commands, `commit` and
+  `buildRef` included, for that commit and without `make publish`.
 - **Drafted but not at step 9 yet:** follow this step as it is, and set the
   manifest and `ci.yml` to public.
 
@@ -1639,8 +1698,6 @@ more and take `rework`. Record `release`, with `D` `publish-request`'s
 ```
 
 `commit` is the reviewed commit, which the example's gate checks; `head` is
-what `record` checks against the approval, and `visibility` is `MV`: how it
-`commit` is the reviewed commit, which the example's gate checks; `head` is
 what `record` checks against the approval, and `visibility` is how it was
 pushed, which must be what was approved. For `D` = `private`, take `released`,
 to `record`. For `D` = `public`, take `make-public`, to `publication`.
@@ -1671,7 +1728,9 @@ ask for a second yes. If it hasn't passed `generate` yet, pass
 `--input visibility=private` to the build workflow as well as its printed
 inputs, since the draft is public now. Run step 9's workflow as for a build
 begun before this rule, on the head it publishes too: the publication workflow
-needs it, and `commit`.
+needs it, and `commit`. Clean its names there while it is in `implement`, before
+`check`; if it is further on, take `rework` on the user's word. The content
+hash doesn't change, so the round workflow gives no new round for it.
 
 **At the end**, save the work item's timeline and metrics beside the run's log:
 
@@ -1806,7 +1865,8 @@ swamp workflow run @puddleworks/puddleworks-factory-revise --input name=NAME \
 `succeeded` means it wrote `W/RQ/outcome-spec.vN.json` and
 `W/RQ/change-plan.vN.md`, and brought `W/spec/app-spec.json`'s `source`,
 out-of-scope list and recipe phrases and answers up to version `N`, as agreed.
-In an app built before requests had folders, it first moved the request's
+Search `W` for names as step 5 does before you commit. In an app built before
+requests had folders, it first moved the request's
 files from `W/spec/` into `W/RQ`, as plain renames. Both copies hide emails,
 so a plan that says something it can't show changed may be an address:
 compare the two versions in the tool the request came from. It changes no code,
@@ -1891,9 +1951,10 @@ swamp workflow run @puddleworks/puddleworks-factory-extend --input name=NAME \
 ```
 
 `succeeded` means it wrote `W/RQ/outcome-spec.vN.json`, with every email
-removed, and `W/RQ/change-plan.vN.md`, which sets what the request asks beside
+removed and each person's name their role, and `W/RQ/change-plan.vN.md`, which sets what the request asks beside
 what the app is today; listed the request in `W/spec/app-spec.json`'s
-`requests`; and recorded it as the request being built. In an app built before
+`requests`; and recorded it as the request being built. Search `W` for names as
+step 5 does before you commit. In an app built before
 requests had folders, it also moved the first request's files from `W/spec/`
 into that request's folder, as plain renames. It changes no code, tests,
 manifest or docs. On `failed`:
