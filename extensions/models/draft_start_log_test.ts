@@ -6,7 +6,12 @@
 import { assertEquals, assertStringIncludes } from "jsr:@std/assert@1.0.19";
 import { stub } from "jsr:@std/testing@1.0.21/mock";
 import { guarded, model } from "./draft.ts";
-import { appCheckout, approved } from "../lib/target_testing.ts";
+import {
+  appCheckout,
+  approved,
+  cleanHistory,
+  NAMES_FILE,
+} from "../lib/target_testing.ts";
 import { fakeSwamp, passingTests } from "../lib/evidence_testing.ts";
 
 const APP_SPEC = await Deno.readTextFile(
@@ -60,6 +65,7 @@ function context(events: string[], store: Map<string, unknown>) {
   };
   return {
     globalArgs: { typeScope: "@puddleworks" },
+    readHistory: cleanHistory,
     logger: {
       debug: log("debug"),
       info: log("info"),
@@ -140,6 +146,7 @@ const run = {
         name: NAME,
         quality: 100,
         repoVisibility: "private",
+        namesFile: NAMES_FILE,
         ...over,
       }),
       ctx,

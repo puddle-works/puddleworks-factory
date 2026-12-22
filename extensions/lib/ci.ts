@@ -38,3 +38,16 @@ export function ciInput(ciYml: string | null, input: string): string {
   }
   return "";
 }
+
+/**
+ * A ci.yml with each `visibility:` input it gives a job set to `visibility`,
+ * and everything else, comments too, as it was.
+ */
+export const withCiVisibility = (
+  text: string,
+  visibility: "public" | "private",
+): string =>
+  text.replace(
+    /^([ \t]+visibility:[ \t]*)(["']?)(?:public|private)\2(?=[ \t]*(?:#|\r?$))/gm,
+    `$1$2${visibility}$2`,
+  );

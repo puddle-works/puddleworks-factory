@@ -11,7 +11,11 @@
  * @module
  */
 import { parse as parseYaml } from "jsr:@std/yaml@1.0.12";
-import { hideEmails, type Visibility } from "./visibility.ts";
+import {
+  hideEmails,
+  type PrivateReason,
+  type Visibility,
+} from "./visibility.ts";
 import type { QualityEvidence, TestRun } from "./evidence.ts";
 import { type ReviewRound, roundCheck } from "./rounds.ts";
 import { FLAT_DIR } from "./requests.ts";
@@ -57,6 +61,10 @@ export interface Readiness {
   visibility: Visibility | null;
   /** What the visibility check recommended. */
   recommendation: Visibility | null;
+  /** What is decided for the package, when the visibility check has run. */
+  decision?: Visibility;
+  /** Why it stays private, or is pushed private first. */
+  privateReason?: PrivateReason;
   review: ReviewSummary | null;
   /** The review round recorded for this content, or null when there is none. */
   round: ReviewRound | null;
@@ -109,6 +117,15 @@ export interface ReadinessFacts {
       recommendation: Visibility;
       canBePublic: boolean;
       checks?: Array<{ id: string; role: string; ok: boolean }>;
+      decision: Visibility;
+      privateReason?: PrivateReason;
+      /** What is wrong with the decision itself. */
+      problems: string[];
+      /**
+       * For a public decision, the commit the check recorded and the one
+       * checked out now: the yes is to one commit, so they must be the same.
+       */
+      commit?: { checked: string | null; now: string | null };
     }
     | "outdated"
     | null;
@@ -527,19 +544,50 @@ function checkCriteria(
 const clip = (s: string, n: number) =>
   s.length > n ? `${s.slice(0, n - 3)}...` : s;
 
+/** The checks a person must look at before they say yes, by id. */
+function toSee(facts: ReadinessFacts): string[] {
+  const checks = facts.visibility === null || facts.visibility === "outdated"
+    ? []
+    : facts.visibility.checks ?? [];
+  const ids = checks.filter((c) => c.role === "signal" && !c.ok)
+    .map((c) => c.id);
+  return ids.length
+    ? [
+      `To look at before a yes: ${
+        ids.join(", ")
+      } (the visibility check says where)`,
+    ]
+    : [];
+}
+
 function summarise(
   r: Omit<Readiness, "summary">,
   facts: ReadinessFacts,
   outcomePath: string | null,
 ): string {
   const lines: string[] = [];
-  const against = r.recommendation && r.visibility &&
-      r.recommendation !== r.visibility
-    ? `, against a ${r.recommendation} recommendation`
-    : ` (recommended: ${r.recommendation ?? "not checked"})`;
+  const publicNext = r.decision === "public" && r.visibility === "private";
+  const why = r.privateReason;
+  const decided = !r.decision
+    ? " (not checked)"
+    : r.visibility === "public"
+    ? ", as decided"
+    : publicNext
+    ? " when pushed, then public on the same yes"
+    : "";
+  const more = [
+    ...(r.visibility === "private" && why
+      ? [
+        clip(`  Why private: ${why.reason}`, 200),
+        clip(`  How long: ${why.until}; public when: ${why.publicWhen}`, 200),
+      ]
+      : []),
+    ...toSee(facts),
+  ];
   lines.push(
     clip(`${r.package ?? "(no package)"} ${r.version ?? "?"}`, 100),
-    `Visibility: ${r.visibility ?? "?"}${against}`,
+    `Visibility: ${r.visibility ?? "?"}${decided}`,
+    ...more,
     `Ready to publish: ${
       r.ready
         ? "yes"
@@ -583,7 +631,8 @@ function summarise(
         later ? `, ${later} to check after publishing` : ""
       } (${outcomePath})`,
     );
-    const shown = r.criteria.slice(0, 7);
+    // Still one screen: what the decision adds takes the place of criteria.
+    const shown = r.criteria.slice(0, 7 - more.length);
     for (const c of shown) {
       const how = [
         c.tests.length
@@ -735,6 +784,19 @@ export function assessReadiness(facts: ReadinessFacts): Readiness {
         : `The visibility check's required checks failed${which}, so it can't be public.`,
     );
   }
+  blockers.push(...(checked?.problems ?? []));
+  if (
+    checked?.decision === "public" && checked.commit &&
+    checked.commit.checked !== checked.commit.now
+  ) {
+    blockers.push(
+      `The visibility check was of ${
+        checked.commit.checked?.slice(0, 12) ?? "no commit"
+      }, and ${
+        checked.commit.now?.slice(0, 12) ?? "no commit"
+      } is checked out now: run it again, since the yes is to one commit.`,
+    );
+  }
   if (
     given !== undefined && given !== null && given !== "" &&
     given !== "public" && given !== "private"
@@ -755,6 +817,8 @@ export function assessReadiness(facts: ReadinessFacts): Readiness {
     version,
     visibility,
     recommendation: checked?.recommendation ?? null,
+    ...(checked ? { decision: checked.decision } : {}),
+    ...(checked?.privateReason ? { privateReason: checked.privateReason } : {}),
     review,
     round: rounds.round ?? null,
     criteria,

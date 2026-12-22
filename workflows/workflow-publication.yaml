@@ -1,10 +1,12 @@
 id: 6f3c1a2e-8b4d-4e57-9a61-2c7d9e0f4b18
 name: "@puddleworks/puddleworks-factory-publication"
 description: >-
-  After the first push, which is always private, carry out the outcome owner's
-  publication decision for an app (ADR-004). For public, and only with
-  approvedBy, the person who said yes, make the package public with swamp
-  extension visibility; for private, change nothing. Then ask the registry API,
+  After the push, carry out what the outcome owner said yes to before it (ADR
+  0008). For public, and only with approvedBy, the person who said yes, and
+  commit, the one they said yes to, make sure the package is public with swamp
+  extension visibility: a new one follows its collective's default. It refuses
+  a commit the visibility check has not passed for a public decision. For
+  private, change nothing. Then ask the registry API,
   with no login, whether the package is public, and record a publication
   resource on the puddleworks-factory model. Any problem, such as a package
   public without a public decision, fails the run.
@@ -25,8 +27,14 @@ inputs:
     approvedBy:
       type: string
       description: >-
-        The name of the person who said yes to making it public, asked just
-        before this run. Required for public; ignored for private.
+        The name of the person who said yes to publishing it publicly.
+        Required for public; ignored for private.
+      default: ""
+    commit:
+      type: string
+      description: >-
+        The full ID of the commit they said yes to, which was published.
+        Required for public; ignored for private.
       default: ""
     targetDir:
       type: string
@@ -61,4 +69,5 @@ jobs:
             name: ${{ inputs.name }}
             decision: ${{ inputs.decision }}
             approvedBy: ${{ inputs.approvedBy }}
+            commit: ${{ inputs.commit }}
             targetDir: ${{ inputs.targetDir }}

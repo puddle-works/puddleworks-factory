@@ -58,11 +58,11 @@ Deno.test("build workflow: takes a spec, its approved SHA-256, a target and its 
   ]);
 });
 
-Deno.test("build workflow: drafts private unless told otherwise", () => {
+Deno.test("build workflow: drafts public unless told otherwise", () => {
   const visibility = workflow.inputs.properties.visibility as {
     default: string;
   };
-  assertEquals(visibility.default, "private");
+  assertEquals(visibility.default, "public");
 });
 
 Deno.test("build workflow: one render step passes every input to the draft model", () => {

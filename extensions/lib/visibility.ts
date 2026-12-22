@@ -1,17 +1,22 @@
 /**
- * Whether a built app looks fit to share publicly, or should stay private.
+ * Whether a built app is fit to go public, which is the normal outcome, and
+ * what has to be fixed first (ADR 0008).
  *
  * The same files give the same answer every time. Required checks (licence,
  * repository, quality, no secrets, no email addresses, no details that look
  * internal) must pass before the app can be public, and readiness asks the
  * same of a private app, since a private repo can be made public later (#145).
- * Signals (secrets in test code, spec wording about who it is for) recommend
- * private but leave the choice to the builder. The repo's own visibility is
- * reported against the manifest's, and decides nothing.
+ * A public decision has two more: nothing of the kind in the git history, and
+ * none of the names the builder lists. Signals (secrets in test code, spec
+ * wording about who it is for) are for a person to look at, and decide
+ * nothing. Staying private needs a reason, how long, and what would end it.
+ * The repo's own visibility is reported against the manifest's, and decides
+ * nothing.
  *
  * @module
  */
 import { parse as parseYaml } from "jsr:@std/yaml@1.0.12";
+import type { History } from "./history.ts";
 import { exampleDomain, linkProblem, safeText, secretSpans } from "./redact.ts";
 
 /** Registry and repo visibility. */
@@ -24,6 +29,7 @@ export type FindingKind =
   | "internal-host"
   | "private-ip"
   | "email"
+  | "name"
   | "audience";
 
 /**
@@ -37,7 +43,7 @@ export interface Finding {
   text: string;
 }
 
-/** `required` must pass to go public; `signal` recommends private; `info` decides nothing. */
+/** `required` must pass to go public; `signal` is for a person to look at; `info` decides nothing. */
 export type CheckRole = "required" | "signal" | "info";
 
 /** One check and what it found, in plain words. */
@@ -48,8 +54,19 @@ export interface Check {
   detail: string;
 }
 
+/** Why a package stays private: about this extension, not about the process. */
+export interface PrivateReason {
+  /** The reason, for this extension. */
+  reason: string;
+  /** How long it stays private. */
+  until: string;
+  /** What would make it public. */
+  publicWhen: string;
+}
+
 /** The answer, with every check that led to it. */
 export interface Assessment {
+  /** Public once every required check passes; until then, not yet. */
   recommendation: Visibility;
   /** Every required check passed. */
   canBePublic: boolean;
@@ -57,6 +74,8 @@ export interface Assessment {
   manifestVisibility: Visibility | null;
   checks: Check[];
   findings: Finding[];
+  /** What is wrong with the decision itself, such as private with no reason. */
+  problems: string[];
 }
 
 /** What the assessment reads: the repo's text files, and two facts from outside it. */
@@ -79,6 +98,14 @@ export interface RepoFacts {
    * why git could not list them. Absent when there is no git history to read.
    */
   commits?: CommitPeople[] | { error: string };
+  /** What is decided for the package. Public needs `history` and `names`. */
+  decision: Visibility;
+  /** Why it is private, or is pushed private first. */
+  privateReason?: PrivateReason;
+  /** What the repo's history would make public, or why it can't be read. */
+  history?: History | { error: string };
+  /** People, clients and teams that must not be named, or why there is no list. */
+  names?: string[] | { error: string };
 }
 
 /** Who a commit names: its author, its committer and its trailers, like `Co-authored-by: Amp <amp@ampcode.com>`. */
@@ -93,7 +120,7 @@ export interface CommitPeople {
 
 /** What looks internal. Secrets are found by `secretSpans`. */
 const PATTERNS: Array<
-  { kind: Exclude<FindingKind, "secret" | "audience">; re: RegExp }
+  { kind: Exclude<FindingKind, "secret" | "audience" | "name">; re: RegExp }
 > = [
   {
     kind: "internal-host",
@@ -296,7 +323,229 @@ function summarise(findings: Finding[]): string {
   }`;
 }
 
-/** Recommend public or private for the repo's files, and say why. */
+/**
+ * What a reviewer writes, which may be left uncommitted: `round` lets it be,
+ * and it is committed with the review.
+ */
+export const REVIEW_OUTPUT =
+  /^(swamp-extension-review\/|spec\/(requests\/[^/]+\/)?acceptance\.json$)/;
+
+/** The names in a list: one a line, with blank lines and `#` comments left out. */
+export function parseNames(
+  text: string,
+): { names: string[] } | { error: string } {
+  const names = [
+    ...new Set(
+      text.split("\n").map((l) => l.trim()).filter((l) =>
+        l && !l.startsWith("#")
+      ),
+    ),
+  ];
+  if (!names.length) return { error: "it lists no names" };
+  if (names.some((n) => (n.match(/[\p{L}\p{N}]/gu) ?? []).length < 2)) {
+    return { error: "a name in it has fewer than two letters" };
+  }
+  return { names };
+}
+
+/**
+ * Finds a name as a whole word, never inside another. Several words match in
+ * any case, joined by anything a handle or file name joins them with. One
+ * word with a capital matches only as written, since many first names are
+ * ordinary words in lower case.
+ */
+function namePattern(name: string): RegExp {
+  const words = name.split(/[\s._-]+/).filter(Boolean)
+    .map((w) => w.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&"));
+  const asWritten = words.length === 1 && name !== name.toLowerCase();
+  return new RegExp(
+    `(?<![\\p{L}\\p{N}])${words.join("[\\s._-]*")}(?![\\p{L}\\p{N}])`,
+    asWritten ? "gu" : "giu",
+  );
+}
+
+/** What the history and names checks found, for a public decision. */
+function publicChecks(
+  facts: RepoFacts,
+  repository: string,
+): { checks: Check[]; findings: Finding[]; names: RegExp[] } {
+  const found: Finding[] = [];
+  const toSee: Finding[] = [];
+  const history = facts.history ?? { error: "it was not read" };
+  const known = "error" in history ? null : history;
+  const current = new Map(facts.files.map((f) => [f.path, f.text]));
+  const trailers = new Map(
+    known?.people.map((p) => [p.sha, new Set(p.trailers)]),
+  );
+  const inCommits = known === null ? [] : [
+    ...known.files.filter((f) => current.get(f.path) !== f.text)
+      .map((f) => ({
+        ...f,
+        scan: undefined,
+        where: `commit ${f.commit}: ${f.path}`,
+        fixture: TEST_FILE.test(f.path) && SOURCE_CODE.test(f.path),
+      })),
+    ...known.messages.map((m) => ({
+      commit: m.commit,
+      path: "message",
+      text: m.text,
+      // Trailers are checked as people, below.
+      scan: m.text.split("\n").map((l) =>
+        trailers.get(m.commit)?.has(l.trim()) ? "" : l
+      ).join("\n"),
+      // An annotated tag says what it is itself.
+      where: `${/^tag /.test(m.commit) ? "" : "commit "}${m.commit} (message)`,
+      fixture: false,
+    })),
+  ];
+  // The emails check refuses an address on a new commit, which can still be
+  // amended. One on a commit main has can't be, so it is shown.
+  const added = new Set(
+    Array.isArray(facts.commits) ? facts.commits.map((c) => c.sha) : [],
+  );
+  for (const c of inCommits) {
+    for (const f of scanFile(c.path, c.scan ?? c.text)) {
+      const settled = c.path === "message" && f.kind === "email" &&
+        !added.has(c.commit);
+      (c.fixture || settled ? toSee : found).push({ ...f, file: c.where });
+    }
+  }
+  toSee.push(
+    ...(known?.people ?? []).filter((p) => !added.has(p.sha))
+      .flatMap(commitFindings),
+  );
+  const uncommitted = (known?.dirty ?? []).filter((p) =>
+    !REVIEW_OUTPUT.test(p)
+  );
+  const historyProblem = "error" in history
+    ? `the history could not be read, so it was not checked: ${history.error}`
+    : history.head === null
+    ? "nothing is committed yet: commit first, since what goes public is a commit"
+    : uncommitted.length
+    ? `commit these first, since what goes public is a commit: ${
+      uncommitted.slice(0, 5).join(", ")
+    }${uncommitted.length > 5 ? ", ..." : ""}`
+    : null;
+
+  const given = facts.names ?? { error: "no list of names was given" };
+  const listed = "error" in given ? [] : given;
+  // The repo's own address says who owns it, so that name is public with it.
+  const owner = /^https:\/\/[^/]+\/([^/]+)/.exec(repository)?.[1]
+    ?.toLowerCase();
+  const wanted = listed.filter((n) => n.toLowerCase() !== owner);
+  const names = wanted.map(namePattern);
+  const named: Finding[] = [];
+  const lookIn = [
+    ...facts.files.map((f) => ({ where: f.path, text: f.text, path: f.path })),
+    ...inCommits,
+  ];
+  for (const { where, text, path } of lookIn) {
+    for (const re of names) {
+      if (path.search(re) >= 0) {
+        named.push({ file: where, line: 0, kind: "name", text: "(hidden)" });
+      }
+      for (const m of text.matchAll(re)) {
+        named.push({
+          file: where,
+          line: text.slice(0, m.index).split("\n").length,
+          kind: "name",
+          text: "(hidden)",
+        });
+      }
+    }
+  }
+  const namesProblem = "error" in given
+    ? `the names were not checked: ${given.error}`
+    : names.length === 0
+    ? "the names were not checked: the list holds only the repo's owner"
+    : null;
+  return {
+    names,
+    findings: [...found, ...toSee, ...named],
+    checks: [
+      {
+        id: "history",
+        role: "required",
+        ok: historyProblem === null && found.length === 0,
+        detail: [
+          historyProblem,
+          found.length
+            ? `a later commit doesn't remove these, and they go public with the repo: ${
+              summarise(found)
+            }. Rotate any secret first. Rewrite the commits main does not have; for one main has, ask the owner before the repo is public`
+            : historyProblem === null
+            ? `nothing found in ${known!.commits} commit${
+              known!.commits === 1 ? "" : "s"
+            }`
+            : null,
+          known?.notRead.length
+            ? `not read: ${known.notRead.join(", ")}`
+            : null,
+        ].filter(Boolean).join("; "),
+      },
+      {
+        id: "names",
+        role: "required",
+        ok: namesProblem === null && named.length === 0,
+        detail: namesProblem ??
+          (named.length
+            ? `someone or something on the list is named; write "the owner", a role or a made-up name instead: ${
+              summarise(named)
+            }`
+            : `none of the ${names.length} name${
+              names.length === 1 ? "" : "s"
+            } listed is in the files or the history`),
+      },
+      {
+        id: "history-to-see",
+        role: "signal",
+        ok: toSee.length === 0,
+        detail: toSee.length === 0
+          ? "nothing else in the history to look at"
+          : `a person must look: old test code, and addresses on commits main has, go public with the repo. ${
+            summarise(toSee)
+          }`,
+      },
+    ],
+  };
+}
+
+/** Whether the decision can stand, whatever the checks say. */
+function decisionProblems(
+  facts: RepoFacts,
+  manifest: Visibility | null,
+): string[] {
+  const problems: string[] = [];
+  if (facts.decision === "private" && manifest === "public") {
+    problems.push(
+      "The manifest says public, but the decision is private: set visibility: " +
+        "private in manifest.yaml and ci.yml, or decide public.",
+    );
+  }
+  if (facts.decision === "private" || manifest === "private") {
+    const why = facts.privateReason;
+    const missing = (["reason", "until", "publicWhen"] as const)
+      .filter((k) => !why?.[k].trim());
+    if (missing.length) {
+      problems.push(
+        `${
+          facts.decision === "private"
+            ? "The decision is private"
+            : "The manifest says private"
+        }, without saying ${
+          missing.map((k) => ({
+            reason: "why for this extension (reason)",
+            until: "how long (until)",
+            publicWhen: "what would make it public (publicWhen)",
+          }[k])).join(", ")
+        }. Public is the normal outcome: give all three, or make it public.`,
+      );
+    }
+  }
+  return problems;
+}
+
+/** Say whether the repo's files and history can go public, and why not. */
 export function assessVisibility(facts: RepoFacts): Assessment {
   const file = (p: string) => facts.files.find((f) => f.path === p);
   let manifest: Record<string, unknown> | null = null;
@@ -348,6 +597,10 @@ export function assessVisibility(facts: RepoFacts): Assessment {
     ? null
     : linkProblem(repository) ??
       (/^https:\/\/[^/]+\/./.test(repository) ? null : "names no repo");
+  const goingPublic = facts.decision === "public"
+    ? publicChecks(facts, repository)
+    : { checks: [], findings: [], names: [] };
+  findings.push(...goingPublic.findings);
   const checks: Check[] = [
     {
       id: "licence",
@@ -426,6 +679,7 @@ export function assessVisibility(facts: RepoFacts): Assessment {
           summarise(internal)
         }`,
     },
+    ...goingPublic.checks,
     {
       id: "secrets-in-tests",
       role: "signal",
@@ -455,15 +709,25 @@ export function assessVisibility(facts: RepoFacts): Assessment {
   ];
 
   // Details copy manifest values and file names as written: hide any secret in them.
-  for (const c of checks) c.detail = safeText(c.detail);
+  // And any name: a path or a host can hold one, and none is ever recorded.
+  const shownText = (text: string) =>
+    goingPublic.names.reduce(
+      (t, re) => t.replace(re, "(name hidden)"),
+      safeText(text),
+    );
+  for (const c of checks) c.detail = shownText(c.detail);
 
   const canBePublic = checks.every((c) => c.role !== "required" || c.ok);
-  const signalsClear = checks.every((c) => c.role !== "signal" || c.ok);
   return {
-    recommendation: canBePublic && signalsClear ? "public" : "private",
+    recommendation: canBePublic ? "public" : "private",
     canBePublic,
     manifestVisibility,
     checks,
-    findings,
+    findings: findings.map((f) => ({
+      ...f,
+      file: shownText(f.file),
+      text: shownText(f.text),
+    })),
+    problems: decisionProblems(facts, manifestVisibility),
   };
 }

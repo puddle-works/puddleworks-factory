@@ -1,13 +1,16 @@
 id: 71ccc195-1e5f-4e27-b2f2-dba57ae2b972
 name: "@puddleworks/puddleworks-factory-visibility"
 description: >-
-  Before publishing, check an app's repo and recommend sharing it publicly or
-  keeping it private. A licence, a repository link, 100% quality, and no
-  secrets, email addresses, home paths, internal hosts or private IP addresses
-  are required, and readiness holds a private app to them too; spec wording
-  about who the app is for, or a secret in test code, recommends private. The
-  answer is recorded as a visibility resource on the puddleworks-factory
-  model. It changes nothing: the builder decides.
+  Before publishing, check that an app's repo can go public, which is the
+  normal outcome. A licence, a repository link, 100% quality, and no secrets,
+  email addresses, home paths, internal hosts or private IP addresses are
+  required, and readiness holds a private app to them too. A public decision
+  also needs none of that in the git history, and none of the names in
+  namesFile. A private one needs a reason, how long, and what would make it
+  public. Spec wording about who the app is for, or a secret in test code, is
+  shown for a person to look at. The answer is recorded as a visibility
+  resource on the puddleworks-factory model. It publishes nothing, and changes
+  no branch or tag: it fetches origin's to read them.
 version: 1
 
 inputs:
@@ -38,6 +41,35 @@ inputs:
         The app repo's visibility on GitHub, from
         gh repo view --json visibility in lower case. Pass private for an
         INTERNAL repo: only members of its organisation can see it.
+    decision:
+      type: string
+      enum: [public, private]
+      description: >-
+        What is decided for the package. Public unless there is a reason, for
+        this extension, to keep it private.
+      default: public
+    privateReason:
+      type: string
+      description: >-
+        Why this extension stays private, or is pushed private first. Needed,
+        with privateUntil and publicWhen, when the decision or the manifest is
+        private.
+      default: ""
+    privateUntil:
+      type: string
+      description: How long it stays private.
+      default: ""
+    publicWhen:
+      type: string
+      description: What would make it public.
+      default: ""
+    namesFile:
+      type: string
+      description: >-
+        Absolute path of a file, outside the checkout, listing the people,
+        clients and teams that must not be named in public, one a line. Needed
+        for a public decision. Only the path is recorded, never a name.
+      default: ""
     targetDir:
       type: string
       description: >-
@@ -52,7 +84,7 @@ inputs:
 jobs:
   - name: visibility
     description: >-
-      Read the app repo's text files and record the recommendation.
+      Read the app repo's text files and history, and record the answer.
     dependsOn: []
     weight: 0
     steps:
@@ -72,4 +104,9 @@ jobs:
             quality: ${{ inputs.quality }}
             provisionalQuality: ${{ inputs.provisionalQuality }}
             repoVisibility: ${{ inputs.repoVisibility }}
+            decision: ${{ inputs.decision }}
+            privateReason: ${{ inputs.privateReason }}
+            privateUntil: ${{ inputs.privateUntil }}
+            publicWhen: ${{ inputs.publicWhen }}
+            namesFile: ${{ inputs.namesFile }}
             targetDir: ${{ inputs.targetDir }}

@@ -17,6 +17,19 @@ import {
 } from "./readiness.ts";
 import type { ReviewRound } from "./rounds.ts";
 
+/** A visibility check that says the app may be private, and why. */
+const CHECKED = {
+  recommendation: "public" as const,
+  canBePublic: true,
+  decision: "private" as const,
+  privateReason: {
+    reason: "It names a client's systems",
+    until: "The client agrees",
+    publicWhen: "The client's yes",
+  },
+  problems: [],
+};
+
 const MANIFEST = `manifestVersion: 1
 name: "@puddleworks/obsidian-puddle-scanner"
 version: "2026.10.26.1"
@@ -142,7 +155,7 @@ function facts(overrides: Partial<ReadinessFacts> = {}): ReadinessFacts {
       { path: "spec/acceptance.json", text: ACCEPTANCE },
     ],
     review: review(),
-    visibility: { recommendation: "private", canBePublic: true },
+    visibility: { ...CHECKED, canBePublic: true },
     quality: QUALITY,
     tests: PASSED,
     rounds: [ROUND],
@@ -175,7 +188,8 @@ Deno.test("readiness: a complete review with every criterion checked is ready", 
   assertEquals(r.package, "@puddleworks/obsidian-puddle-scanner");
   assertEquals(r.version, "2026.10.26.1");
   assertEquals(r.visibility, "private");
-  assertEquals(r.recommendation, "private");
+  assertEquals(r.recommendation, "public");
+  assertEquals(r.decision, "private");
   assertEquals(r.review?.counts, { pass: 14, na: 1, issue: 0, pending: 0 });
   assertEquals(r.criteria.map((c) => [c.id, c.ok]), [
     ["AC1", true],
@@ -381,17 +395,21 @@ Deno.test("readiness: public when the required checks failed blocks", () => {
   );
   const blocked = assessReadiness(facts({
     files,
-    visibility: { recommendation: "private", canBePublic: false },
+    visibility: { ...CHECKED, canBePublic: false },
   }));
   assertEquals(blocked.ready, false);
   assertStringIncludes(blocked.blockers.join("\n"), "public");
 
   const chosen = assessReadiness(facts({
     files,
-    visibility: { recommendation: "private", canBePublic: true },
+    visibility: {
+      ...CHECKED,
+      decision: "public",
+      privateReason: undefined,
+    },
   }));
   assertEquals(chosen.ready, true, chosen.blockers.join("\n"));
-  assertStringIncludes(chosen.summary, "against a private recommendation");
+  assertStringIncludes(chosen.summary, "Visibility: public, as decided");
 });
 
 // A private repo can be made public later, so private is held to the same
@@ -399,7 +417,7 @@ Deno.test("readiness: public when the required checks failed blocks", () => {
 Deno.test("readiness: private when the required checks failed blocks, and names them", () => {
   const r = assessReadiness(facts({
     visibility: {
-      recommendation: "private",
+      ...CHECKED,
       canBePublic: false,
       checks: [
         { id: "secrets", role: "required", ok: true },
@@ -440,7 +458,7 @@ Deno.test("readiness: no visibility line is public, and blocks when the required
   );
   const r = assessReadiness(facts({
     files,
-    visibility: { recommendation: "private", canBePublic: false },
+    visibility: { ...CHECKED, canBePublic: false },
   }));
   assertEquals(r.visibility, "public");
   assertEquals(r.ready, false);
@@ -461,7 +479,7 @@ Deno.test("readiness: an empty or unknown visibility is public, and the blocker 
     );
     const r = assessReadiness(facts({
       files,
-      visibility: { recommendation: "private", canBePublic: false },
+      visibility: { ...CHECKED, canBePublic: false },
     }));
     assertEquals(r.visibility, "public", line);
     assertEquals(r.ready, false, line);
@@ -484,7 +502,7 @@ Deno.test("readiness: the summary fits one screen and says what is published", (
   for (
     const s of [
       "@puddleworks/obsidian-puddle-scanner 2026.10.26.1",
-      "private (recommended: private)",
+      "Visibility: private",
       "Ready to publish: yes",
       "https://github.com/puddle-works/obsidian-puddle-scanner/pull/1",
       "0123456",
@@ -957,4 +975,61 @@ Deno.test("readiness: not knowing which request's files to read blocks, and says
     "spec/requests/ holds 2 requests",
   );
   assertEquals(r.criteria, []);
+});
+
+Deno.test("readiness: a decision with something wrong blocks", () => {
+  const r = assessReadiness(facts({
+    visibility: { ...CHECKED, problems: ["Private, without saying why."] },
+  }));
+  assertEquals(r.ready, false);
+  assertEquals(r.blockers, ["Private, without saying why."]);
+});
+
+Deno.test("readiness: a public decision checked at another commit blocks", () => {
+  const at = (checked: string | null, now: string | null) =>
+    assessReadiness(facts({
+      visibility: {
+        ...CHECKED,
+        decision: "public",
+        commit: { checked, now },
+      },
+    }));
+  const a = "a".repeat(40), b = "b".repeat(40);
+  assertEquals(at(a, a).ready, true, at(a, a).summary);
+  for (const r of [at(a, b), at(null, b)]) {
+    assertEquals(r.ready, false);
+    assertStringIncludes(r.blockers.join("\n"), "run it again");
+  }
+});
+
+Deno.test("readiness: the summary says what is decided, why private, and what to look at", () => {
+  const priv = assessReadiness(facts()).summary;
+  assertStringIncludes(priv, "Visibility: private\n");
+  assertStringIncludes(priv, "Why private: It names a client's systems");
+  assertStringIncludes(
+    priv,
+    "How long: The client agrees; public when: The client's yes",
+  );
+  const pub = assessReadiness(facts({
+    files: replace(
+      "manifest.yaml",
+      MANIFEST.replace("visibility: private", "visibility: public"),
+    ),
+    visibility: {
+      ...CHECKED,
+      decision: "public",
+      privateReason: undefined,
+      checks: [{ id: "secrets-in-tests", role: "signal", ok: false }],
+    },
+  })).summary;
+  assertStringIncludes(pub, "Visibility: public, as decided");
+  assertStringIncludes(pub, "To look at before a yes: secrets-in-tests");
+  // A build begun under the old rule: private at the push, public on one yes.
+  const underWay = assessReadiness(
+    facts({ visibility: { ...CHECKED, decision: "public" } }),
+  ).summary;
+  assertStringIncludes(
+    underWay,
+    "Visibility: private when pushed, then public on the same yes",
+  );
 });

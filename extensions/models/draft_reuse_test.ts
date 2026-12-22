@@ -19,7 +19,12 @@ import {
 } from "jsr:@std/assert@1.0.19";
 import { stub } from "jsr:@std/testing@1.0.21/mock";
 import { io, model } from "./draft.ts";
-import { gitCheckout, gitIn } from "../lib/target_testing.ts";
+import {
+  cleanHistory,
+  gitCheckout,
+  gitIn,
+  NAMES_FILE,
+} from "../lib/target_testing.ts";
 import type { SwampRun } from "../lib/recipe_check.ts";
 
 const OUTCOME_TEXT = await Deno.readTextFile(
@@ -91,6 +96,7 @@ function makeContext() {
   const store = new Map<string, Record<string, unknown>>();
   return {
     globalArgs: { typeScope: "@puddleworks" },
+    readHistory: cleanHistory,
     logger: { debug: () => {}, info: () => {}, warning: () => {} },
     writeResource(_spec: string, name: string, data: Record<string, unknown>) {
       store.set(name, structuredClone(data));
@@ -264,7 +270,11 @@ Deno.test("reuse: refuses a name an app Factory built already has", async () => 
 Deno.test("visibility: runs from the reuse record, on the whole repo", async () => {
   await withExisting(async (w, ctx) => {
     await reuse(ctx, w);
-    await call(ctx, "visibility", { quality: 100, repoVisibility: "private" });
+    await call(ctx, "visibility", {
+      quality: 100,
+      repoVisibility: "private",
+      namesFile: NAMES_FILE,
+    });
     const record = ctx.store.get(`visibility-${NAME}`) as {
       targetDir: string;
       findings: Array<{ file: string }>;
@@ -430,7 +440,11 @@ Deno.test("visibility, round, result and publication: with neither a draft nor a
   await withExisting(async (_w, ctx) => {
     for (
       const [method, args] of [
-        ["visibility", { quality: 100, repoVisibility: "private" }],
+        ["visibility", {
+          quality: 100,
+          repoVisibility: "private",
+          namesFile: NAMES_FILE,
+        }],
         ["round", {}],
         ["result", { buildRef: "main" }],
         ["publication", { decision: "private" }],

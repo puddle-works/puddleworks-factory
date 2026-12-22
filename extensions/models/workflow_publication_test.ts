@@ -41,6 +41,7 @@ Deno.test("publication workflow: runs the publication method with every input", 
   assertEquals(steps[0].task.methodName, "publication");
   assertEquals(Object.keys(steps[0].task.inputs).sort(), [
     "approvedBy",
+    "commit",
     "decision",
     "name",
     "targetDir",

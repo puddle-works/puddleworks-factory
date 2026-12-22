@@ -94,3 +94,46 @@ export async function approved<T extends Record<string, unknown>>(
   ).join("");
   return { specDigest, ...args };
 }
+
+/**
+ * Give a checkout made by gitCheckout an origin git can fetch from and push
+ * to: a new bare repo on this disk, which git uses in place of `repository`.
+ * Its path is returned, for the test to remove.
+ */
+export async function withOrigin(
+  dir: string,
+  repository: string,
+): Promise<string> {
+  const origin = await Deno.realPath(
+    await Deno.makeTempDir({ prefix: "app-origin-" }),
+  );
+  await gitIn(origin, "init", "-q", "--bare", "-b", "main");
+  await gitIn(dir, "config", `url.${origin}.insteadOf`, `${repository}.git`);
+  return origin;
+}
+
+/**
+ * A history with one clean commit, for tests that are not about it: what
+ * `readHistory` in a method's context gives instead of running git.
+ */
+export const cleanHistory = () =>
+  Promise.resolve({
+    head: "a".repeat(40),
+    dirty: [],
+    files: [],
+    messages: [],
+    people: [],
+    commits: 1,
+    notRead: [],
+  });
+
+/** A list of names for the visibility check that no fixture has. */
+export const NAMES_FILE = new URL("./testdata/names.txt", import.meta.url)
+  .pathname;
+
+/** Why a test's app is private, as the visibility method takes it. */
+export const PRIVATE_REASON = {
+  privateReason: "It names a client's systems",
+  privateUntil: "The client agrees",
+  publicWhen: "The client's yes",
+};

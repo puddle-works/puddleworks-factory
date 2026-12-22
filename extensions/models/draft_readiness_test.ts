@@ -15,7 +15,12 @@ import {
 } from "jsr:@std/assert@1.0.19";
 import { model } from "./draft.ts";
 import { REVIEW_DIMENSIONS } from "../lib/readiness.ts";
-import { appCheckout, approved } from "../lib/target_testing.ts";
+import {
+  appCheckout,
+  approved,
+  cleanHistory,
+  NAMES_FILE,
+} from "../lib/target_testing.ts";
 import {
   fakeSwamp,
   passingTests,
@@ -37,6 +42,7 @@ function makeContext() {
   const writes: Array<{ specName: string; name: string }> = [];
   return {
     globalArgs: { typeScope: "@puddleworks" },
+    readHistory: cleanHistory,
     logger: { debug: () => {}, info: () => {}, warning: () => {} },
     writeResource(
       specName: string,
@@ -79,6 +85,7 @@ async function withReviewedDraft(
         name: NAME,
         quality: 100,
         repoVisibility: "private",
+        namesFile: NAMES_FILE,
       }),
       ctx,
     );
@@ -125,7 +132,8 @@ Deno.test("readiness: a reviewed draft from an app spec is ready", async () => {
     assertEquals(data.targetDir, dir);
     assertEquals(data.ready, true, String(data.summary));
     assertEquals(data.package, `@puddleworks/${NAME}`);
-    assertEquals(data.visibility, "private");
+    assertEquals(data.visibility, "public");
+    assertEquals(data.decision, "public");
     assertEquals(data.recommendation, "public");
     assertEquals(data.reviewFile, `${dir}/${REVIEW}`);
     assertEquals(data.pullRequest, `${REPO}/pull/1`);
@@ -279,6 +287,7 @@ Deno.test("readiness: public quality short only by the registry's points is chec
         quality: 87,
         provisionalQuality: 100,
         repoVisibility: "public",
+        namesFile: NAMES_FILE,
       }),
       ctx,
     );
@@ -407,6 +416,99 @@ Deno.test("readiness: a missing or unshipped app definition blocks", async () =>
     assertStringIncludes(
       (ctx.store.get(`readiness-${NAME}`)!.blockers as string[]).join("\n"),
       `There is no ${NAME}.app-definition.json`,
+    );
+  });
+});
+
+Deno.test("readiness: a public decision is ready only at the commit the visibility check was of", async () => {
+  await withReviewedDraft(async (_dir, ctx) => {
+    const moved = async () => ({
+      ...await cleanHistory(),
+      head: "b".repeat(40),
+    });
+    await model.methods.readiness.execute(args(), {
+      ...ctx,
+      readHistory: moved,
+    });
+    const data = ctx.store.get(`readiness-${NAME}`)!;
+    assertEquals(data.ready, false);
+    assertStringIncludes(
+      (data.blockers as string[]).join("\n"),
+      "run it again",
+    );
+  });
+});
+
+Deno.test("readiness: history that turned bad since the visibility check blocks", async () => {
+  await withReviewedDraft(async (_dir, ctx) => {
+    await model.methods.readiness.execute(args(), {
+      ...ctx,
+      readHistory: async () => ({
+        ...await cleanHistory(),
+        files: [{
+          commit: "abc1234",
+          path: "old.md",
+          text: "/home/alice/x/\n",
+        }],
+      }),
+    });
+    const data = ctx.store.get(`readiness-${NAME}`)!;
+    assertEquals(data.ready, false);
+    assertStringIncludes((data.blockers as string[]).join("\n"), "(history)");
+  });
+});
+
+// A visibility record from before ADR 0008 checked no history or names.
+Deno.test("readiness: a visibility check that holds no decision is run again", async () => {
+  await withReviewedDraft(async (_dir, ctx) => {
+    const { decision: _d, ...old } = ctx.store.get(`visibility-${NAME}`)!;
+    ctx.store.set(`visibility-${NAME}`, old);
+    await model.methods.readiness.execute(args(), ctx);
+    const data = ctx.store.get(`readiness-${NAME}`)!;
+    assertEquals(data.ready, false);
+    assertStringIncludes(
+      (data.blockers as string[]).join("\n"),
+      "by an older Factory",
+    );
+  });
+});
+
+// A build begun when every first push was private keeps its manifest and its
+// review: the check is run again with the reason, and it can go on.
+Deno.test("readiness: a build under way with a private manifest goes on, with the reason", async () => {
+  await withReviewedDraft(async (dir, ctx) => {
+    const file = `${dir}/manifest.yaml`;
+    await Deno.writeTextFile(
+      file,
+      (await Deno.readTextFile(file)).replace(
+        "visibility: public",
+        "visibility: private",
+      ),
+    );
+    const check = async (more: Record<string, unknown>) => {
+      await model.methods.visibility.execute(
+        model.methods.visibility.arguments.parse({
+          name: NAME,
+          quality: 100,
+          repoVisibility: "private",
+          namesFile: NAMES_FILE,
+          ...more,
+        }),
+        ctx,
+      );
+      await model.methods.readiness.execute(args(), ctx);
+      return ctx.store.get(`readiness-${NAME}`)!;
+    };
+    assertEquals((await check({})).ready, false);
+    const data = await check({
+      privateReason: "Begun when every first push was private",
+      privateUntil: "The push, minutes before it is made public",
+      publicWhen: "The same yes",
+    });
+    assertEquals(data.ready, true, String(data.summary));
+    assertStringIncludes(
+      String(data.summary),
+      "private when pushed, then public on the same yes",
     );
   });
 });

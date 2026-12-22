@@ -13,7 +13,15 @@ import {
   assertStringIncludes,
 } from "jsr:@std/assert@1.0.19";
 import { model } from "./draft.ts";
-import { appCheckout, approved } from "../lib/target_testing.ts";
+import {
+  appCheckout,
+  approved,
+  cleanHistory,
+  gitIn,
+  NAMES_FILE,
+  PRIVATE_REASON,
+  withOrigin,
+} from "../lib/target_testing.ts";
 
 const EXAMPLE_TEXT = await Deno.readTextFile(
   new URL("../../docs/contracts/app-spec.v1.example.json", import.meta.url),
@@ -28,6 +36,7 @@ function makeContext() {
   const writes: Array<{ specName: string; name: string }> = [];
   return {
     globalArgs: { typeScope: "@puddleworks" },
+    readHistory: cleanHistory,
     logger: { debug: () => {}, info: () => {}, warning: () => {} },
     writeResource(
       specName: string,
@@ -73,6 +82,7 @@ const args = (overrides: Record<string, unknown> = {}) =>
     name: NAME,
     quality: 100,
     repoVisibility: "private",
+    namesFile: NAMES_FILE,
     ...overrides,
   });
 
@@ -87,7 +97,10 @@ Deno.test("visibility: a fresh draft is recommended public", async () => {
     assertEquals(data.targetDir, dir);
     assertEquals(data.recommendation, "public", JSON.stringify(data));
     assertEquals(data.canBePublic, true);
-    assertEquals(data.manifestVisibility, "private");
+    assertEquals(data.manifestVisibility, "public");
+    assertEquals(data.decision, "public");
+    assertEquals(data.commit, "a".repeat(40));
+    assertEquals(data.problems, []);
     assertEquals(data.repoVisibility, "private");
     assertEquals(data.findings, []);
   });
@@ -108,7 +121,7 @@ Deno.test("visibility: reads the repo's files, not .git or .swamp", async () => 
     );
     await model.methods.visibility.execute(args(), ctx);
     const data = ctx.store.get(`visibility-${NAME}`)!;
-    assertEquals(data.recommendation, "private");
+    assertEquals(data.recommendation, "public");
     assertEquals(
       (data.findings as Array<{ file: string }>).map((f) => f.file),
       ["spec/outcome-spec.v1.json"],
@@ -282,6 +295,7 @@ Deno.test("visibility: quality is a percentage", () => {
       name: NAME,
       quality,
       repoVisibility: "private",
+      namesFile: NAMES_FILE,
     });
     assertEquals(parsed.success, false, String(quality));
   }
@@ -308,6 +322,7 @@ Deno.test("visibility: the quality with the registry's points is a percentage, 0
       quality: 87,
       provisionalQuality,
       repoVisibility: "private",
+      namesFile: NAMES_FILE,
     });
     assertEquals(parsed.success, false, String(provisionalQuality));
   }
@@ -328,5 +343,110 @@ Deno.test("visibility: what it did not read is logged as a warning", async () =>
     });
     assertEquals(warned.length, 1, JSON.stringify(warned));
     assertStringIncludes(warned[0], "linked.md (symlink)");
+  });
+});
+
+const checkOf = (data: Record<string, unknown>, id: string) =>
+  (data.checks as Array<{ id: string; ok: boolean; detail: string }>)
+    .find((c) => c.id === id);
+
+Deno.test("visibility: a private decision needs its reason, and checks no history or names", async () => {
+  await withDraft(async (dir, ctx) => {
+    const private_ = { decision: "private", namesFile: "" };
+    const asRecorded = async (more: Record<string, unknown>) => {
+      await model.methods.visibility.execute(
+        args({ ...private_, ...more }),
+        { ...ctx, readHistory: () => Promise.reject(new Error("not read")) },
+      );
+      return ctx.store.get(`visibility-${NAME}`)!;
+    };
+    // The manifest still says public.
+    assertEquals(
+      ((await asRecorded(PRIVATE_REASON)).problems as string[]).length,
+      1,
+    );
+    const file = `${dir}/manifest.yaml`;
+    await Deno.writeTextFile(
+      file,
+      (await Deno.readTextFile(file)).replace(
+        "visibility: public",
+        "visibility: private",
+      ),
+    );
+    assertEquals(((await asRecorded({})).problems as string[]).length, 1);
+    const data = await asRecorded(PRIVATE_REASON);
+    assertEquals(data.problems, []);
+    assertEquals(data.privateReason, {
+      reason: PRIVATE_REASON.privateReason,
+      until: PRIVATE_REASON.privateUntil,
+      publicWhen: PRIVATE_REASON.publicWhen,
+    });
+    assertEquals(checkOf(data, "history"), undefined);
+    assertEquals(checkOf(data, "names"), undefined);
+  });
+});
+
+Deno.test("visibility: a list of names that is missing or in the checkout blocks, and no name is recorded or logged", async () => {
+  await withDraft(async (dir, ctx) => {
+    const said: string[] = [];
+    const log = (msg: string, props?: Record<string, unknown>) =>
+      void said.push(`${msg} ${JSON.stringify(props ?? {})}`);
+    const names = async (namesFile: string) => {
+      await model.methods.visibility.execute(args({ namesFile }), {
+        ...ctx,
+        logger: { debug: log, info: log, warning: log },
+      });
+      return ctx.store.get(`visibility-${NAME}`)!;
+    };
+    assertStringIncludes(
+      checkOf(await names(""), "names")!.detail,
+      "namesFile",
+    );
+    assertEquals((await names("/nowhere/names")).canBePublic, false);
+    await Deno.writeTextFile(`${dir}/names.txt`, "Quentin Vole\n");
+    const inside = await names(`${dir}/names.txt`);
+    assertStringIncludes(checkOf(inside, "names")!.detail, "inside");
+    await Deno.remove(`${dir}/names.txt`);
+
+    const list = await Deno.makeTempFile();
+    try {
+      await Deno.writeTextFile(list, "Quentin Vole\n");
+      await Deno.writeTextFile(`${dir}/NOTES.md`, "Ask Quentin Vole\n");
+      const data = await names(list);
+      assertEquals(checkOf(data, "names")!.ok, false);
+      assertStringIncludes(checkOf(data, "names")!.detail, "NOTES.md:1");
+      assertEquals(/quentin|vole/i.test(JSON.stringify(data)), false);
+      assertEquals(/quentin|vole/i.test(said.join()), false);
+    } finally {
+      await Deno.remove(list);
+    }
+  });
+});
+
+// With git itself: a file a later commit removed still goes public.
+Deno.test("visibility: reads the real history, fetching origin first", async () => {
+  await withDraft(async (dir, ctx) => {
+    const origin = await withOrigin(dir, REPO);
+    try {
+      const who = "Builder <42+builder@users.noreply.github.com>";
+      await Deno.writeTextFile(`${dir}/old.md`, "in /Users/alice/notes/\n");
+      await git(dir, who, "add", "-A");
+      await git(dir, who, "commit", "-q", "-m", "Build it");
+      await git(dir, who, "rm", "-q", "old.md");
+      await git(dir, who, "commit", "-q", "-m", "Tidy up");
+      await gitIn(dir, "push", "-q", "origin", "HEAD:refs/heads/main");
+      await model.methods.visibility.execute(args(), {
+        ...ctx,
+        readHistory: undefined,
+      });
+      const data = ctx.store.get(`visibility-${NAME}`)!;
+      assertEquals(data.commit, await git(dir, who, "rev-parse", "HEAD"));
+      assertEquals(checkOf(data, "internal-details")!.ok, true);
+      assertEquals(checkOf(data, "history")!.ok, false);
+      assertStringIncludes(checkOf(data, "history")!.detail, ": old.md:1");
+      assertEquals(data.canBePublic, false);
+    } finally {
+      await Deno.remove(origin, { recursive: true });
+    }
   });
 });

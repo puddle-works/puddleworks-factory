@@ -23,7 +23,12 @@ import {
 import { parse as parseYaml } from "jsr:@std/yaml@1.0.12";
 import { model } from "./draft.ts";
 import { REVIEW_DIMENSIONS } from "../lib/readiness.ts";
-import { gitCheckout, gitIn } from "../lib/target_testing.ts";
+import {
+  cleanHistory,
+  gitCheckout,
+  gitIn,
+  NAMES_FILE,
+} from "../lib/target_testing.ts";
 import { fakeType, passingTests } from "../lib/evidence_testing.ts";
 import { outcomeSpecHash } from "../lib/spec_source.ts";
 import type { SwampRun } from "../lib/recipe_check.ts";
@@ -204,6 +209,7 @@ type Store = Map<string, Record<string, unknown>>;
 function contextOver(store: Store, dir: string) {
   return {
     globalArgs: { typeScope: "@puddleworks" },
+    readHistory: cleanHistory,
     logger: { debug: () => {}, info: () => {}, warning: () => {} },
     writeResource(_spec: string, name: string, data: Record<string, unknown>) {
       store.set(name, structuredClone(data));
@@ -310,6 +316,7 @@ async function builtForA(
       name: NAME,
       quality: 100,
       repoVisibility: "private",
+      namesFile: NAMES_FILE,
     }, ctx);
     await fn(dir, store);
   } finally {
@@ -447,6 +454,7 @@ Deno.test("extend end to end: request B changes the app request A built, with re
       name: NAME,
       quality: 100,
       repoVisibility: "private",
+      namesFile: NAMES_FILE,
     }, contextOver(store, dir));
     const roundsB = await review(
       dir,
@@ -581,6 +589,7 @@ Deno.test("extend end to end: request B's plan review and its check after publis
       name: NAME,
       quality: 100,
       repoVisibility: "private",
+      namesFile: NAMES_FILE,
     }, contextOver(store, dir));
     const rounds = await review(dir, store, `review-rounds-${NAME}.${B_ID}`);
     await checkReady(dir, store, rounds.latest.file);
@@ -867,6 +876,7 @@ Deno.test("extend end to end: a later request's unpublished checkout is not file
       name: NAME,
       quality: 100,
       repoVisibility: "private",
+      namesFile: NAMES_FILE,
     }, contextOver(store, dir));
     const roundsB = await review(dir, store, `review-rounds-${NAME}.${B_ID}`);
     await checkReady(dir, store, roundsB.latest.file);

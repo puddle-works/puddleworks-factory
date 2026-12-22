@@ -1,0 +1,298 @@
+/**
+ * What a repo's git history would make public.
+ *
+ * Making a private repo public shows every commit on every branch, tag and
+ * pull request, not only the files as they are now. This reads them all: each
+ * version of each file, each commit's and tag's message, and who they name.
+ * In a repo that is public already, only the commits its default branch lacks
+ * are still to be checked.
+ *
+ * @module
+ */
+import type { CommitPeople, Visibility } from "./visibility.ts";
+
+/** One version of one file, and the first commit that has it. */
+export interface HistoryFile {
+  /** The commit, abbreviated. */
+  commit: string;
+  path: string;
+  text: string;
+}
+
+/** What the history holds that is public once the repo is. */
+export interface History {
+  /** The full id of the commit checked out, or null before the first. */
+  head: string | null;
+  /** Files changed or added since that commit: they are in no commit. */
+  dirty: string[];
+  files: HistoryFile[];
+  /** Each commit's message, and each annotated tag's. */
+  messages: Array<{ commit: string; text: string }>;
+  people: CommitPeople[];
+  /** How many commits were read. */
+  commits: number;
+  /** What was skipped and why, e.g. `data/big.json (over 512 KB)`. */
+  notRead: string[];
+}
+
+/** Read a checkout's history, or say why it can't be read. */
+export type HistoryReader = (
+  root: string,
+  opts: {
+    /** Who can see the repo now. */
+    repoVisibility: Visibility;
+    /** Paths not to read, such as skills the manifest doesn't ship. */
+    skip: (path: string) => boolean;
+  },
+) => Promise<History | { error: string }>;
+
+const LIMIT = 512 * 1024;
+const decoder = new TextDecoder();
+
+/** Run git in root, with `input` on its stdin; an error names the command. */
+async function git(
+  root: string,
+  args: string[],
+  input = "",
+): Promise<Uint8Array> {
+  // No shell is involved, so each argument stays one; the README says
+  // visibility and readiness run git, and fetch.
+  // swamp-quality-ignore deno-command
+  const child = new Deno.Command("git", {
+    args: ["-C", root, "-c", "log.showRoot=true", ...args],
+    env: {
+      // Never a repo above the checkout, and never a question.
+      GIT_CEILING_DIRECTORIES: root.replace(/\/[^/]*$/, "") || "/",
+      GIT_TERMINAL_PROMPT: "0",
+      GIT_NO_REPLACE_OBJECTS: "1",
+    },
+    stdin: "piped",
+    stdout: "piped",
+    stderr: "piped",
+    signal: AbortSignal.timeout(120_000),
+  }).spawn();
+  const done = child.output();
+  const writer = child.stdin.getWriter();
+  // git may end without reading it all: its exit code says so.
+  await writer.write(new TextEncoder().encode(input)).catch(() => {});
+  await writer.close().catch(() => {});
+  const out = await done;
+  if (out.code !== 0) {
+    throw new Error(
+      `git ${args[0]} failed: ${
+        decoder.decode(out.stderr).trim().split("\n").at(-1) ?? ""
+      }`,
+    );
+  }
+  return out.stdout;
+}
+
+const text = async (...args: Parameters<typeof git>) =>
+  decoder.decode(await git(...args));
+
+/** What origin has, by full ref name, and the commit its default branch is at. */
+async function originRefs(root: string) {
+  const refs = new Map<string, string>();
+  let main: string | undefined;
+  const lines = (await text(root, ["ls-remote", "origin"])).split("\n");
+  for (const line of lines) {
+    const [sha, ref] = line.split("\t");
+    if (ref === "HEAD") main = sha;
+    else if (
+      ref && /^refs\/(heads|tags)\/.*[^}]$|^refs\/pull\/\d+\/head$/.test(ref)
+    ) {
+      refs.set(ref, sha);
+    }
+  }
+  return { refs, main };
+}
+
+/** Each object's type and bytes, by id; blobs over the limit without bytes. */
+async function objects(root: string, ids: string[]) {
+  const found = new Map<string, { type: string; bytes: Uint8Array | null }>();
+  const input = (list: string[]) => list.map((id) => `${id}\n`).join("");
+  const small: string[] = [];
+  for (
+    const line of (await text(root, ["cat-file", "--batch-check"], input(ids)))
+      .split("\n")
+  ) {
+    const [id, type, size] = line.split(" ");
+    if (!size) continue;
+    found.set(id, { type, bytes: null });
+    if (Number(size) <= LIMIT) small.push(id);
+  }
+  const out = await git(root, ["cat-file", "--batch"], input(small));
+  for (let at = 0; at < out.length;) {
+    const eol = out.indexOf(10, at);
+    const [id, type, size] = decoder.decode(out.subarray(at, eol)).split(" ");
+    const end = eol + 1 + Number(size);
+    found.set(id, { type, bytes: out.subarray(eol + 1, end) });
+    at = end + 1;
+  }
+  return found;
+}
+
+/** Every version of every file in the commits `range` names, oldest first. */
+async function fileVersions(root: string, range: string) {
+  const seen = new Map<string, { commit: string; path: string; id: string }>();
+  // -m: a merge against each parent, so what only the merge wrote is there.
+  const tokens = (await text(root, [
+    "log",
+    "--stdin",
+    "--reverse",
+    "-m",
+    "--raw",
+    "--no-abbrev",
+    "--no-renames",
+    "--no-ext-diff",
+    "--no-show-signature",
+    "-z",
+    "--format=%x1e%H",
+  ], range)).split("\0");
+  let commit = "";
+  for (let i = 0; i < tokens.length; i++) {
+    const at = /\x1e([0-9a-f]+)/.exec(tokens[i]);
+    if (at) commit = at[1];
+    const entry = /:\d{6} (\d{6}) [0-9a-f]+ ([0-9a-f]+) [A-Z]\d*$/.exec(
+      tokens[i],
+    );
+    if (!entry) continue;
+    const path = tokens[++i];
+    const [, mode, id] = entry;
+    // Deleted, or a submodule, whose commit is not in this repo.
+    if (/^0+$/.test(id) || mode === "160000") continue;
+    const key = `${id} ${path}`;
+    if (!seen.has(key)) seen.set(key, { commit, path, id });
+  }
+  return [...seen.values()];
+}
+
+/** git itself. It fetches origin's branches, tags and pull requests first. */
+export const readHistory: HistoryReader = async (root, opts) => {
+  try {
+    if (
+      (await text(root, ["rev-parse", "--is-shallow-repository"])).trim() ===
+        "true"
+    ) {
+      return {
+        error:
+          "the checkout is a shallow clone, without its whole history: run git fetch --unshallow",
+      };
+    }
+    // Both NUL-separated, so a path is never quoted.
+    const status = (await text(root, [
+      "status",
+      "--porcelain",
+      "-z",
+      "--no-renames",
+      "--untracked-files=all",
+    ])).split("\0").filter(Boolean).map((l) => l.slice(3)).sort();
+    const head = (await text(root, ["rev-parse", "--verify", "--quiet", "HEAD"])
+      .catch(() => "")).trim() || null;
+    const { refs, main } = await originRefs(root);
+    if (refs.size) {
+      // By name with nowhere to store them, so no branch or tag here changes.
+      await git(root, [
+        "fetch",
+        "--quiet",
+        "--no-tags",
+        "--no-write-fetch-head",
+        "origin",
+        "--stdin",
+      ], [...refs.keys()].map((r) => `${r}\n`).join(""));
+    }
+    // What is on a public repo's default branch is public already.
+    const isPublic = opts.repoVisibility === "public";
+    const tips = [
+      ...new Set([
+        ...(head ? [head] : []),
+        ...(isPublic ? [] : refs.values()),
+      ]),
+    ];
+    const history: History = {
+      head,
+      dirty: status,
+      files: [],
+      messages: [],
+      people: [],
+      commits: 0,
+      notRead: [],
+    };
+    if (!tips.length) return history;
+    const range = [...tips, ...(isPublic && main ? [`^${main}`] : [])]
+      .map((t) => `${t}\n`).join("");
+
+    const log = await text(root, [
+      "log",
+      "--stdin",
+      "--encoding=UTF-8",
+      "--no-show-signature",
+      "--format=%x1e%H%x1f%h%x1f%an <%ae>%x1f%cn <%ce>%x1f%(trailers:only,unfold)%x1f%B",
+    ], range);
+    // --no-abbrev, below, would give the full id for %h too.
+    const short = new Map<string, string>();
+    for (const entry of log.split("\x1e").slice(1)) {
+      const [id, sha, author, committer, trailers, body = ""] = entry.split(
+        "\x1f",
+      );
+      short.set(id, sha);
+      history.commits++;
+      history.messages.push({ commit: sha, text: body.trim() });
+      history.people.push({
+        sha,
+        author,
+        committer,
+        trailers: trailers.split("\n").map((t) => t.trim()).filter(Boolean),
+      });
+    }
+
+    const versions = await fileVersions(root, range);
+    const notRead = new Set<string>();
+    const wanted = versions.filter((v) => {
+      if (!opts.skip(v.path)) return true;
+      notRead.add(`${v.path} (not shipped)`);
+      return false;
+    });
+    const tags = isPublic
+      ? []
+      : [...refs].filter(([ref]) => ref.startsWith("refs/tags/"));
+    const read = await objects(root, [
+      ...new Set([...wanted.map((v) => v.id), ...tags.map(([, id]) => id)]),
+    ]);
+    for (const { commit, path, id } of wanted) {
+      const bytes = read.get(id)?.bytes;
+      if (!bytes) notRead.add(`${path} (over 512 KB)`);
+      else if (bytes.includes(0)) notRead.add(`${path} (binary)`);
+      else {
+        history.files.push({
+          commit: short.get(commit) ?? commit,
+          path,
+          text: decoder.decode(bytes),
+        });
+      }
+    }
+    for (const [ref, id] of tags) {
+      const tag = read.get(id);
+      // A lightweight tag is only a name for a commit, read above.
+      if (tag?.type !== "tag" || !tag.bytes) continue;
+      const name = ref.slice("refs/tags/".length);
+      const raw = decoder.decode(tag.bytes);
+      const blank = raw.indexOf("\n\n");
+      const tagger = /^tagger (.*>)/m.exec(raw.slice(0, blank))?.[1] ?? "";
+      history.messages.push({
+        commit: `tag ${name}`,
+        text: raw.slice(blank + 2).trim(),
+      });
+      history.people.push({
+        sha: `tag ${name}`,
+        author: tagger,
+        committer: "",
+        trailers: [],
+      });
+    }
+    history.notRead = [...notRead].sort();
+    return history;
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : String(e) };
+  }
+};

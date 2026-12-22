@@ -15,7 +15,7 @@ import {
 } from "jsr:@std/assert@1.0.19";
 import { stub } from "jsr:@std/testing@1.0.21/mock";
 import { io, model } from "./draft.ts";
-import { appCheckout, approved } from "../lib/target_testing.ts";
+import { appCheckout, approved, cleanHistory } from "../lib/target_testing.ts";
 
 const EXAMPLE_TEXT = await Deno.readTextFile(
   new URL("../../docs/contracts/app-spec.v1.example.json", import.meta.url),
@@ -24,6 +24,15 @@ const REPO = "https://github.com/example/obsidian-puddle-scanner";
 const NAME = "obsidian-puddle-scanner";
 const PKG = `@puddleworks/${NAME}`;
 
+const COMMIT = "c".repeat(40);
+/** What the visibility check records when a public decision may go ahead. */
+const PASSED = {
+  decision: "public",
+  canBePublic: true,
+  problems: [] as string[],
+  commit: COMMIT,
+};
+
 /** swamp's registry, as `extension visibility` reads and sets it. */
 function context(registry: { visibility: "public" | "private" }) {
   const store = new Map<string, Record<string, unknown>>();
@@ -31,6 +40,7 @@ function context(registry: { visibility: "public" | "private" }) {
   const dirs: string[] = [];
   return {
     globalArgs: { typeScope: "@puddleworks" },
+    readHistory: cleanHistory,
     logger: { debug: () => {}, info: () => {}, warning: () => {} },
     writeResource(_s: string, name: string, data: Record<string, unknown>) {
       store.set(name, data);
@@ -92,6 +102,7 @@ async function withDraft(
       ),
       ctx,
     );
+    ctx.store.set(`visibility-${NAME}`, { ...PASSED });
     await fn(ctx, fetched, dir);
   } finally {
     await Deno.remove(dir, { recursive: true }).catch(() => {});
@@ -100,7 +111,11 @@ async function withDraft(
 
 const run = (ctx: ReturnType<typeof context>, args: object) =>
   model.methods.publication.execute(
-    model.methods.publication.arguments.parse({ name: NAME, ...args }),
+    model.methods.publication.arguments.parse({
+      name: NAME,
+      commit: COMMIT,
+      ...args,
+    }),
     ctx,
   );
 
@@ -136,6 +151,7 @@ Deno.test("publication: making it public needs the name of the person who said y
     const parsed = model.methods.publication.arguments.safeParse({
       name: NAME,
       decision: "public",
+      commit: COMMIT,
       approvedBy,
     });
     assertEquals(parsed.success, false, String(approvedBy));
@@ -447,4 +463,47 @@ Deno.test("result: a private record refuses public, and a record with no answer 
     await result(ctx, "public");
     assertEquals(published(ctx), "public");
   });
+});
+
+// Skill text is not the only guard: nothing is asked of swamp or the registry
+// until the visibility check has passed on the commit the yes was to.
+Deno.test("publication: refuses a public decision the visibility check has not passed on that commit", async () => {
+  for (
+    const [record, why] of [
+      [null, "has not run"],
+      // Written by a Factory from before the history and names checks.
+      [{ canBePublic: true }, "not for a public decision"],
+      [{ ...PASSED, decision: "private" }, "not for a public decision"],
+      [{ ...PASSED, canBePublic: false }, "did not pass"],
+      [{ ...PASSED, problems: ["no reason"] }, "did not pass"],
+      [{ ...PASSED, commit: "d".repeat(40) }, "was of dddd"],
+      [{ ...PASSED, commit: null }, "was of no commit"],
+    ] as Array<[Record<string, unknown> | null, string]>
+  ) {
+    await withDraft({ ...PRIVATE }, () => 200, async (ctx, fetched) => {
+      if (record) ctx.store.set(`visibility-${NAME}`, record);
+      else ctx.store.delete(`visibility-${NAME}`);
+      const err = await assertRejects(
+        () => run(ctx, { decision: "public", approvedBy: "Priya Shah" }),
+        Error,
+      );
+      assertStringIncludes(err.message, why);
+      assertEquals(ctx.calls, []);
+      assertEquals(fetched, []);
+      assertEquals(ctx.store.has(`publication-${NAME}`), false);
+    });
+  }
+});
+
+Deno.test("publication: a public decision needs the full ID of the commit", () => {
+  for (const commit of [undefined, "", "abc1234", "main"]) {
+    const parsed = model.methods.publication.arguments.safeParse({
+      name: NAME,
+      decision: "public",
+      approvedBy: "Priya Shah",
+      commit,
+    });
+    assertEquals(parsed.success, false, String(commit));
+    assertStringIncludes(parsed.error!.message, "commit");
+  }
 });

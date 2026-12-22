@@ -13,7 +13,12 @@ import { model, renderDraft } from "./draft.ts";
 import { DRAFT_LINE, recipeFromWorkflow } from "../lib/recipes.ts";
 import { parseAppSpec } from "../contracts/app_spec_v1.ts";
 import { REVIEW_DIMENSIONS } from "../lib/readiness.ts";
-import { appCheckout, approved } from "../lib/target_testing.ts";
+import {
+  appCheckout,
+  approved,
+  cleanHistory,
+  NAMES_FILE,
+} from "../lib/target_testing.ts";
 import {
   fakeQuality,
   passingTests,
@@ -242,6 +247,7 @@ function makeContext(swampCalls: string[][] = []) {
   const store = new Map<string, Record<string, unknown>>();
   return {
     globalArgs: { typeScope: "@puddleworks" },
+    readHistory: cleanHistory,
     logger: { debug: () => {}, info: () => {}, warning: () => {} },
     writeResource(
       _spec: string,
@@ -331,6 +337,7 @@ const readinessOf = async (
       name: "my-app",
       quality: 100,
       repoVisibility: "private",
+      namesFile: NAMES_FILE,
     }),
     ctx,
   );

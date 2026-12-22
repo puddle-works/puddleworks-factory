@@ -103,10 +103,20 @@ export const FindingSchema = z.object({
   text: z.string(),
 });
 
+/** Why a package stays private, in the three parts a private question gives. */
+export const PrivateReasonSchema = z.object({
+  /** The reason, for this extension. */
+  reason: z.string(),
+  /** How long it stays private. */
+  until: z.string(),
+  /** What would make it public. */
+  publicWhen: z.string(),
+});
+
 export const VisibilitySchema = z.object({
   name: z.string(),
   targetDir: z.string(),
-  /** `public` only when every required check passes and no signal says otherwise. */
+  /** Public is the normal outcome: `private` only while a required check fails. */
   recommendation: z.enum(["public", "private"]),
   /** Every required check passed, so public is allowed. */
   canBePublic: z.boolean(),
@@ -119,6 +129,19 @@ export const VisibilitySchema = z.object({
   quality: z.number().optional(),
   /** The quality with the registry's provisional points; 0 when none were given. */
   provisionalQuality: z.number().optional(),
+  /**
+   * What was decided when it ran. Not in records written before ADR 0008,
+   * whose checks left the history and the names out.
+   */
+  decision: z.enum(["public", "private"]).optional(),
+  /** Why it stays private, or is pushed private first. */
+  privateReason: PrivateReasonSchema.optional(),
+  /** What is wrong with the decision itself, such as private with no reason. */
+  problems: z.array(z.string()).optional(),
+  /** The commit a public decision was checked at; null before the first. */
+  commit: z.string().nullable().optional(),
+  /** Where the names looked for are listed. The names are never recorded. */
+  namesFile: z.string().optional(),
   checks: z.array(z.object({
     id: z.string(),
     role: z.enum(["required", "signal", "info"]),
@@ -191,6 +214,10 @@ export const ReadinessSchema = z.object({
   visibility: z.enum(["public", "private"]).nullable(),
   /** What the visibility check recommended, or null when it has not run. */
   recommendation: z.enum(["public", "private"]).nullable(),
+  /** What the visibility check was told is decided; absent before ADR 0008. */
+  decision: z.enum(["public", "private"]).optional(),
+  /** Why it stays private, or is pushed private first. */
+  privateReason: PrivateReasonSchema.optional(),
   reviewFile: z.string(),
   review: z.object({
     file: z.string(),

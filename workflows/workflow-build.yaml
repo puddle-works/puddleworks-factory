@@ -52,9 +52,10 @@ inputs:
       type: string
       enum: [public, private]
       description: >-
-        Registry visibility of the drafted package. Default private, until
-        someone decides to share it.
-      default: private
+        What the drafted manifest and ci.yml say. Public is the normal outcome,
+        and nothing is public until it is pushed; private needs a reason, which
+        the visibility check asks for.
+      default: public
   required:
     - spec
     - targetDir

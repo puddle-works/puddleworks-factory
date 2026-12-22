@@ -19,7 +19,12 @@ import {
 } from "jsr:@std/assert@1.0.19";
 import { model } from "./draft.ts";
 import { REVIEW_DIMENSIONS } from "../lib/readiness.ts";
-import { approved, gitCheckout } from "../lib/target_testing.ts";
+import {
+  approved,
+  cleanHistory,
+  gitCheckout,
+  NAMES_FILE,
+} from "../lib/target_testing.ts";
 import { fakeType, passingTests } from "../lib/evidence_testing.ts";
 import type { SwampRun } from "../lib/recipe_check.ts";
 import { reportFile, type ReviewRound } from "../lib/rounds.ts";
@@ -122,6 +127,7 @@ function makeContext(registry: Registry) {
   const store = new Map<string, Record<string, unknown>>();
   return {
     globalArgs: { typeScope: "@puddleworks" },
+    readHistory: cleanHistory,
     logger: { debug: () => {}, info: () => {}, warning: () => {} },
     writeResource(_spec: string, name: string, data: Record<string, unknown>) {
       store.set(name, structuredClone(data));
@@ -345,6 +351,7 @@ Deno.test("round: freezes what ships after round 8, as readiness says", async ()
         name: NAME,
         quality: 100,
         repoVisibility: "private",
+        namesFile: NAMES_FILE,
       }),
       ctx,
     );

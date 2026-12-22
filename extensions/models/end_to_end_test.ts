@@ -20,7 +20,13 @@ import {
 } from "jsr:@std/assert@1.0.19";
 import { model } from "./draft.ts";
 import { REVIEW_DIMENSIONS } from "../lib/readiness.ts";
-import { appCheckout, gitCheckout, gitIn } from "../lib/target_testing.ts";
+import {
+  appCheckout,
+  cleanHistory,
+  gitCheckout,
+  gitIn,
+  NAMES_FILE,
+} from "../lib/target_testing.ts";
 import { fakeType, passingTests } from "../lib/evidence_testing.ts";
 import type { SwampRun } from "../lib/recipe_check.ts";
 
@@ -123,6 +129,7 @@ function contextOver(
   const writes: string[] = [];
   const ctx = {
     globalArgs: { typeScope: "@puddleworks" },
+    readHistory: cleanHistory,
     logger: { debug: () => {}, info: () => {}, warning: () => {} },
     failWrites: 0,
     writeResource(_spec: string, name: string, data: Record<string, unknown>) {
@@ -269,6 +276,7 @@ async function built(
       name: NAME,
       quality: 100,
       repoVisibility: "private",
+      namesFile: NAMES_FILE,
     }, ctx);
     await fn(dir, store);
   } finally {

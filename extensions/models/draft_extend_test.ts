@@ -15,7 +15,7 @@ import {
 } from "jsr:@std/assert@1.0.19";
 import { stub } from "jsr:@std/testing@1.0.21/mock";
 import { io, model } from "./draft.ts";
-import { appCheckout, approved } from "../lib/target_testing.ts";
+import { appCheckout, approved, cleanHistory } from "../lib/target_testing.ts";
 import { roundRecord } from "../lib/evidence_testing.ts";
 import { outcomeSpecHash } from "../lib/spec_source.ts";
 
@@ -66,6 +66,7 @@ function makeContext() {
   const store = new Map<string, Record<string, unknown>>();
   return {
     globalArgs: { typeScope: "@puddleworks" },
+    readHistory: cleanHistory,
     logger: { debug: () => {}, info: () => {}, warning: () => {} },
     writeResource(_spec: string, name: string, data: Record<string, unknown>) {
       store.set(name, structuredClone(data));

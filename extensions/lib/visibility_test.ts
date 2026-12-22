@@ -13,9 +13,11 @@ import {
   type CommitPeople,
   type FindingKind,
   findingText,
+  parseNames,
   type RepoFacts,
   scanFile,
 } from "./visibility.ts";
+import type { History } from "./history.ts";
 
 const MANIFEST = `manifestVersion: 1
 name: "@puddleworks/obsidian-puddle-scanner"
@@ -57,6 +59,23 @@ function facts(overrides: Partial<RepoFacts> = {}): RepoFacts {
     ],
     quality: 100,
     repoVisibility: "private",
+    decision: "public",
+    names: ["Morgan Lee"],
+    history: history(),
+    ...overrides,
+  };
+}
+
+/** A history with one clean commit. */
+function history(overrides: Partial<History> = {}): History {
+  return {
+    head: "a".repeat(40),
+    dirty: [],
+    files: [],
+    messages: [],
+    people: [],
+    commits: 1,
+    notRead: [],
     ...overrides,
   };
 }
@@ -82,6 +101,9 @@ Deno.test("visibility: a clean app is recommended public", () => {
       ["secrets", "required", true],
       ["emails", "required", true],
       ["internal-details", "required", true],
+      ["history", "required", true],
+      ["names", "required", true],
+      ["history-to-see", "signal", true],
       ["secrets-in-tests", "signal", true],
       ["audience", "signal", true],
       ["repo-visibility", "info", true],
@@ -300,7 +322,7 @@ Deno.test("visibility: the secrets check names what it did not read", () => {
   );
 });
 
-Deno.test("visibility: spec wording about who it is for recommends private", () => {
+Deno.test("visibility: spec wording about who it is for is shown, and still recommends public", () => {
   const internal = OUTCOME.replace(
     "Runs on a laptop",
     "Only for our team; the data is confidential",
@@ -309,7 +331,7 @@ Deno.test("visibility: spec wording about who it is for recommends private", () 
     facts({ files: replace("spec/outcome-spec.v1.json", internal) }),
   );
   assertEquals(check(a, "audience").ok, false);
-  assertEquals(a.recommendation, "private");
+  assertEquals(a.recommendation, "public");
   assertEquals(a.canBePublic, true);
   const found = a.findings.filter((f) => f.kind === "audience");
   assertEquals(found.length, 1);
@@ -803,7 +825,7 @@ Deno.test("visibility: a secret-looking value in a test file goes to a person, n
       path,
     );
     assertEquals(a.canBePublic, true, path);
-    assertEquals(a.recommendation, "private", path);
+    assertEquals(a.recommendation, "public", path);
     // Still scanned and reported, not skipped.
     assertEquals(
       a.findings.some((f) => f.file === path && f.kind === "secret"),
@@ -845,4 +867,330 @@ Deno.test("visibility: a secret in a shell test script blocks public", () => {
     assertEquals(check(a, "secrets-in-tests").ok, true, path);
     assertEquals(a.canBePublic, false, path);
   }
+});
+
+// ---------------------------------------------------------------------------
+// Going public (ADR 0008)
+// ---------------------------------------------------------------------------
+
+Deno.test("public: a history or names check that did not run blocks it", () => {
+  for (
+    const [id, without] of [
+      ["history", { history: undefined }],
+      ["history", { history: { error: "git ls-remote failed: no route" } }],
+      ["names", { names: undefined }],
+      ["names", { names: { error: "it does not exist" } }],
+      ["names", { names: [] }],
+    ] as Array<[string, Partial<RepoFacts>]>
+  ) {
+    const a = assessVisibility(facts(without));
+    assertEquals(a.canBePublic, false, JSON.stringify(without));
+    assertEquals(check(a, id).ok, false);
+    assertEquals(check(a, id).role, "required");
+  }
+});
+
+// The two checks follow the decision, not what the repo or manifest says now
+// (plan check round 1, finding 2).
+Deno.test("public: history and names are checked whatever the repo and manifest say", () => {
+  const bad = history({
+    files: [{ commit: "abc1234", path: "old.md", text: "/Users/alice/x\n" }],
+  });
+  for (const repoVisibility of ["public", "private"] as const) {
+    for (const manifest of ["public", "private"]) {
+      const files = replace(
+        "manifest.yaml",
+        MANIFEST.replace("visibility: private", `visibility: ${manifest}`),
+      );
+      const a = assessVisibility(
+        facts({ repoVisibility, files, history: bad }),
+      );
+      assertEquals(a.canBePublic, false, `${repoVisibility} ${manifest}`);
+      assertEquals(check(a, "history").ok, false);
+    }
+  }
+});
+
+Deno.test("public: what an old commit holds blocks, and is named by its commit", () => {
+  for (
+    const [text, kind] of [
+      [`token: ${KEY}\n`, "secret"],
+      ["see /Users/alice/notes/\n", "home-path"],
+      ["ask sam@acme.io\n", "email"],
+      ["http://build.corp/\n", "internal-host"],
+    ]
+  ) {
+    const a = assessVisibility(facts({
+      history: history({
+        files: [{ commit: "abc1234", path: "old.md", text }],
+      }),
+    }));
+    assertEquals(check(a, "history").ok, false, kind);
+    assertStringIncludes(check(a, "history").detail, "commit abc1234: old.md");
+    assertEquals(a.findings.map((f) => f.kind), [kind]);
+    assertEquals(JSON.stringify(a).includes(KEY), false);
+    assertEquals(JSON.stringify(a).includes("sam@"), false);
+  }
+  const said = assessVisibility(facts({
+    history: history({
+      messages: [{
+        commit: "abc1234",
+        text: "Fix it\n\nran in /home/alice/x/",
+      }],
+    }),
+  }));
+  assertEquals(check(said, "history").ok, false);
+  assertEquals(said.findings[0].file, "commit abc1234 (message)");
+});
+
+Deno.test("public: a fixture in old test code, and an address on main, are shown and don't block", () => {
+  const a = assessVisibility(facts({
+    commits: [{
+      sha: "bbb2222",
+      author: "New <1+new@users.noreply.github.com>",
+      committer: "New <1+new@users.noreply.github.com>",
+      trailers: [],
+    }],
+    history: history({
+      files: [{
+        commit: "abc1234",
+        path: "tests/keys_test.ts",
+        text: `const t = "${KEY}"; // sam@acme.io in /Users/alice/x/\n`,
+      }],
+      people: [
+        {
+          sha: "aaa1111",
+          author: "Owner <owner@acme.io>",
+          committer: "GitHub <noreply@github.com>",
+          trailers: [],
+        },
+      ],
+    }),
+  }));
+  assertEquals(a.canBePublic, true, JSON.stringify(a.checks));
+  assertEquals(a.recommendation, "public");
+  const shown = check(a, "history-to-see");
+  assertEquals(shown.role, "signal");
+  assertEquals(shown.ok, false);
+  assertStringIncludes(shown.detail, "commit abc1234: tests/keys_test.ts");
+  assertStringIncludes(shown.detail, "commit aaa1111 (author)");
+  assertEquals(JSON.stringify(a).includes("owner@"), false);
+});
+
+// A new commit's address is the emails check's to refuse, once.
+Deno.test("public: a new commit's address is not reported twice", () => {
+  const person = {
+    sha: "bbb2222",
+    author: "Sam <sam@acme.io>",
+    committer: "Sam <sam@acme.io>",
+    trailers: [],
+  };
+  const a = assessVisibility(
+    facts({ commits: [person], history: history({ people: [person] }) }),
+  );
+  assertEquals(check(a, "emails").ok, false);
+  assertEquals(check(a, "history-to-see").ok, true);
+  assertEquals(a.findings.length, 2);
+});
+
+Deno.test("public: the file as it is now is not reported again from history", () => {
+  const text = "in /Users/alice/x/\n";
+  const a = assessVisibility(facts({
+    files: replace("README.md", text),
+    history: history({
+      files: [{ commit: "abc1234", path: "README.md", text }],
+    }),
+  }));
+  assertEquals(a.findings.length, 1);
+  assertEquals(check(a, "history").ok, true);
+});
+
+Deno.test("public: uncommitted files block, but not what a reviewer writes", () => {
+  const dirty = (files: string[]) =>
+    check(
+      assessVisibility(facts({ history: history({ dirty: files }) })),
+      "history",
+    );
+  assertEquals(dirty(["src/late.ts"]).ok, false);
+  assertStringIncludes(dirty(["src/late.ts"]).detail, "src/late.ts");
+  assertEquals(
+    dirty([
+      "swamp-extension-review/_x.json",
+      "spec/acceptance.json",
+      "spec/requests/r-1/acceptance.json",
+    ]).ok,
+    true,
+  );
+  assertEquals(
+    check(
+      assessVisibility(facts({ history: history({ head: null, commits: 0 }) })),
+      "history",
+    ).ok,
+    false,
+  );
+});
+
+Deno.test("names: found in files, old files, messages and file names, and never recorded", () => {
+  const places: Array<Partial<RepoFacts>> = [
+    { files: replace("README.md", "by morgan\nlee for the team\n") },
+    { files: replace("README.md", "handle: morganlee\n") },
+    { files: [...facts().files, { path: "docs/Morgan-Lee.md", text: "x" }] },
+    {
+      history: history({
+        files: [{ commit: "abc1234", path: "a.md", text: "Morgan Lee" }],
+      }),
+    },
+    {
+      history: history({
+        messages: [{ commit: "abc1234", text: "As Morgan Lee asked" }],
+      }),
+    },
+  ];
+  for (const place of places) {
+    const a = assessVisibility(facts(place));
+    assertEquals(check(a, "names").ok, false, JSON.stringify(place));
+    assertEquals(a.canBePublic, false);
+    assertEquals(/morgan|\blee/i.test(JSON.stringify(a)), false);
+  }
+});
+
+Deno.test("names: a name is hidden in every other finding too", () => {
+  const a = assessVisibility(facts({
+    names: ["pshah9"],
+    files: replace("README.md", "see /Users/pshah9/notes/\n"),
+  }));
+  assertEquals(JSON.stringify(a).includes("pshah9"), false);
+  assertEquals(check(a, "internal-details").ok, false);
+});
+
+// Detection is tested both ways: what must be found, and what must not.
+Deno.test("names: whole words only, and a capitalised single name as written", () => {
+  const hit = (name: string, text: string) =>
+    !check(
+      assessVisibility(
+        facts({ names: [name], files: replace("README.md", text) }),
+      ),
+      "names",
+    ).ok;
+  for (
+    const [name, text] of [
+      ["Bill", "Bill asked"],
+      ["Bill", "(Bill)"],
+      ["bjones", "BJones"],
+      ["Bill Jones", "bill.jones"],
+      ["Bill Jones", "BILL JONES"],
+      ["José", "for José."],
+      ["C++ Guild", "the C++ Guild"],
+    ]
+  ) assertEquals(hit(name, text), true, `${name} in ${text}`);
+  for (
+    const [name, text] of [
+      ["Bill", "pay the bill"],
+      ["Bill", "Billing"],
+      ["Bill Jones", "Bill and Jones"],
+      ["Ann", "Announce"],
+      ["José", "Joséphine"],
+    ]
+  ) assertEquals(hit(name, text), false, `${name} in ${text}`);
+});
+
+Deno.test("names: the repo's owner is in its address, so it is not looked for", () => {
+  const a = assessVisibility(facts({
+    names: ["puddle-works", "Morgan Lee"],
+    files: replace("LICENSE", "Copyright (c) 2026 puddle-works\n"),
+  }));
+  assertEquals(check(a, "names").ok, true);
+  assertEquals(
+    check(assessVisibility(facts({ names: ["puddle-works"] })), "names").ok,
+    false,
+    "nothing was looked for",
+  );
+});
+
+Deno.test("names: a list is one name a line, without blanks and comments", () => {
+  assertEquals(parseNames("# people\n\n Morgan Lee \r\npshah9\npshah9\n"), {
+    names: ["Morgan Lee", "pshah9"],
+  });
+  for (const bad of ["", "# only\n", "x\n", "...\n"]) {
+    assertEquals("error" in parseNames(bad), true, JSON.stringify(bad));
+  }
+});
+
+const REASON = {
+  reason: "It names a client's systems",
+  until: "The client agrees, asked again in March",
+  publicWhen: "The client's yes",
+};
+
+Deno.test("private: a private manifest or decision needs all three parts of a reason", () => {
+  for (const decision of ["public", "private"] as const) {
+    assertEquals(
+      assessVisibility(facts({ decision, privateReason: REASON })).problems,
+      [],
+    );
+    for (const part of ["reason", "until", "publicWhen"] as const) {
+      const { problems } = assessVisibility(
+        facts({ decision, privateReason: { ...REASON, [part]: "  " } }),
+      );
+      assertEquals(problems.length, 1, part);
+      assertStringIncludes(problems[0], part);
+    }
+    assertEquals(assessVisibility(facts({ decision })).problems.length, 1);
+  }
+});
+
+Deno.test("private: a public manifest can't carry a private decision", () => {
+  const files = replace(
+    "manifest.yaml",
+    MANIFEST.replace("visibility: private", "visibility: public"),
+  );
+  const { problems } = assessVisibility(
+    facts({ files, decision: "private", privateReason: REASON }),
+  );
+  assertEquals(problems.length, 1);
+  assertStringIncludes(problems[0], "manifest says public");
+  assertEquals(assessVisibility(facts({ files })).problems, []);
+});
+
+Deno.test("private: history and names are not checked, and nothing is public", () => {
+  const a = assessVisibility(
+    facts({
+      decision: "private",
+      privateReason: REASON,
+      history: undefined,
+      names: undefined,
+    }),
+  );
+  assertEquals(a.checks.some((c) => /history|names/.test(c.id)), false);
+  assertEquals(a.canBePublic, true);
+});
+
+// GitHub writes a Co-authored-by line into a squash commit's message, on main,
+// where it can't be amended: the same address as a trailer, so shown once.
+Deno.test("public: an address in a message is shown when main has it, and blocks on a new commit", () => {
+  const trailer = "Co-authored-by: Sam <sam@acme.io>";
+  const person = {
+    sha: "abc1234",
+    author: "O <o@users.noreply.github.com>",
+    committer: "GitHub <noreply@github.com>",
+    trailers: [trailer],
+  };
+  const squash = history({
+    messages: [{ commit: "abc1234", text: `Squash\n\n${trailer}` }],
+    people: [person],
+  });
+  const old = assessVisibility(facts({ history: squash }));
+  assertEquals(old.canBePublic, true, JSON.stringify(old.checks));
+  assertEquals(old.findings.length, 1);
+  const body = history({
+    messages: [{ commit: "abc1234", text: "Ask sam@acme.io about it" }],
+    people: [{ ...person, trailers: [] }],
+  });
+  assertEquals(assessVisibility(facts({ history: body })).canBePublic, true);
+  assertEquals(
+    assessVisibility(
+      facts({ history: body, commits: [{ ...person, trailers: [] }] }),
+    ).canBePublic,
+    false,
+  );
 });

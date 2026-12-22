@@ -90,7 +90,18 @@ import {
   RESOURCE_PREFIX,
   secretNameProblem,
 } from "../lib/names.ts";
-import { assessVisibility, type CommitPeople } from "../lib/visibility.ts";
+import {
+  assessVisibility,
+  type CommitPeople,
+  parseNames,
+  REVIEW_OUTPUT,
+} from "../lib/visibility.ts";
+import {
+  type History,
+  type HistoryReader,
+  readHistory,
+} from "../lib/history.ts";
+import { withCiVisibility } from "../lib/ci.ts";
 import { linkProblem, safeData, safeText } from "../lib/redact.ts";
 import {
   acceptancePath,
@@ -829,7 +840,7 @@ version: ${q(n.version)}
 description: ${q(input.specification.purpose)}
 repository: ${q(opts.repository)}
 license: MIT
-visibility: ${opts.visibility ?? "private"}
+visibility: ${opts.visibility ?? "public"}
 ${recipe ? `labels:\n  - ${RECIPE_LABEL}\n` : ""}additionalFiles:
   - README.md
   - LICENSE
@@ -857,6 +868,9 @@ function checkLink(arg: string, url: string, example: string): void {
 
 const REPO_EXAMPLE = "https://github.com/<owner>/<name>";
 const PR_EXAMPLE = "https://github.com/<owner>/<name>/pull/<number>";
+
+/** Where the drafted CI is, and what a repo made from the template has too. */
+const CI_FILE = ".github/workflows/ci.yml";
 
 /** The puddle-tooling tag the drafted ci.yml runs the publish dry run from. */
 const TOOLING_REF = "v0.2.3";
@@ -889,7 +903,7 @@ jobs:
     uses: puddle-works/puddle-tooling/.github/workflows/publish.yml@${TOOLING_REF}
     with:
       visibility: ${
-    opts.visibility ?? "private"
+    opts.visibility ?? "public"
   } # must equal visibility: in manifest.yaml
       dry-run: true # false pushes
       tests: ${tests}
@@ -1256,7 +1270,7 @@ export function renderDraft(
       existing: "section",
     },
     {
-      path: ".github/workflows/ci.yml",
+      path: CI_FILE,
       content: renderCi(opts),
       existing: "keep",
     },
@@ -1345,8 +1359,12 @@ const RenderArgsSchema = z.object({
     }),
   ),
   overwrite: z.boolean().default(false),
-  /** "private" (the default) keeps the package off the public registry until it is decided otherwise. */
-  visibility: z.enum(["public", "private"]).default("private"),
+  /**
+   * What the manifest and ci.yml say. Public is the normal outcome (ADR
+   * 0008), and nothing is public until the push; private needs a reason,
+   * which the visibility check asks for.
+   */
+  visibility: z.enum(["public", "private"]).default("public"),
 });
 
 type RenderArgs = z.infer<typeof RenderArgsSchema>;
@@ -1420,6 +1438,23 @@ const VisibilityArgsSchema = z.object({
   provisionalQuality: z.number().int().min(0).max(100).default(0),
   /** The app repo's visibility on GitHub. */
   repoVisibility: z.enum(["public", "private"]),
+  /**
+   * What is decided for the package. Public, the default, also checks the
+   * git history and the names.
+   */
+  decision: z.enum(["public", "private"]).default("public"),
+  /** Why this extension is private. Needed, with the next two, when it is. */
+  privateReason: optional(z.string()),
+  /** How long it stays private. */
+  privateUntil: optional(z.string()),
+  /** What would make it public. */
+  publicWhen: optional(z.string()),
+  /**
+   * A file, outside the checkout, listing the people, clients and teams that
+   * must not be named in public, one a line. Needed for a public decision. A
+   * path, so the names are in no command, log or record.
+   */
+  namesFile: optional(z.string().startsWith("/")),
   /**
    * The app repo checkout to check. Defaults to where the draft was written.
    * Either way it must pass the same checks as render's targetDir, against
@@ -1515,6 +1550,12 @@ const PublicationArgsSchema = z.object({
    */
   approvedBy: optional(z.string().trim().min(1)),
   /**
+   * The full ID of the commit they said yes to, which was published.
+   * Required for a public decision: the visibility check must have passed on
+   * exactly that commit.
+   */
+  commit: optional(z.string().regex(/^[0-9a-f]{40}$/)),
+  /**
    * The folder to run swamp in. Defaults to the checkout of the build, which
    * may be gone once its pull request is merged. swamp only asks the
    * registry from there, so any folder that exists will do: nothing in it is
@@ -1526,6 +1567,10 @@ const PublicationArgsSchema = z.object({
   message:
     "approvedBy must name the person who said yes to making it public: " +
     "ask them first, every time.",
+}).refine((a) => a.decision === "private" || a.commit !== undefined, {
+  path: ["commit"],
+  message:
+    "commit must be the full ID of the published commit they said yes to.",
 });
 
 type PublicationArgs = z.infer<typeof PublicationArgsSchema>;
@@ -1606,16 +1651,24 @@ const ReuseArgsSchema = z.object({
 
 type ReuseArgs = z.infer<typeof ReuseArgsSchema>;
 
-/** What a reviewer writes, which may be left uncommitted when a round starts. */
-const REVIEW_OUTPUT =
-  /^(swamp-extension-review\/|spec\/(requests\/[^/]+\/)?acceptance\.json$)/;
-
 /** The part of a visibility resource that readiness needs. */
 const VisibilityAnswerSchema = VisibilitySchema.pick({
   targetDir: true,
   repoVisibility: true,
   quality: true,
   provisionalQuality: true,
+  decision: true,
+  privateReason: true,
+  commit: true,
+  namesFile: true,
+});
+
+/** The parts of a visibility resource publication needs. */
+const PublicCheckSchema = VisibilitySchema.pick({
+  decision: true,
+  canBePublic: true,
+  problems: true,
+  commit: true,
 });
 
 /** Directories the visibility check does not read: git, swamp runtime data, dependencies. */
@@ -1748,6 +1801,58 @@ async function newCommits(
   }
 }
 
+/** The names in namesFile, or why they can't be read. The path is given, not the names. */
+async function readNames(
+  root: string,
+  file: string | undefined,
+): Promise<string[] | { error: string }> {
+  if (file === undefined) {
+    return {
+      error:
+        "pass namesFile, a file outside the checkout listing the people, clients and teams not to name",
+    };
+  }
+  try {
+    const real = await Deno.realPath(file);
+    if (real.startsWith(`${root}/`)) {
+      return {
+        error:
+          "namesFile is inside the checkout, where it could be published: move it out",
+      };
+    }
+    const list = parseNames(await Deno.readTextFile(real));
+    return "error" in list ? list : list.names;
+  } catch {
+    return { error: "namesFile could not be read" };
+  }
+}
+
+/** What only a public decision is checked for: the history, and the names in it. */
+async function publicFacts(
+  context: MethodContext,
+  root: string,
+  args: {
+    decision: "public" | "private";
+    repoVisibility: "public" | "private";
+    namesFile?: string;
+  },
+) {
+  if (args.decision === "private") return {};
+  const shipped = await shippedSkills(root);
+  const history = await (context.readHistory ?? readHistory)(root, {
+    repoVisibility: args.repoVisibility,
+    skip: (path) => {
+      if (!path.startsWith(`${SKILLS_DIR}/`)) return false;
+      return !shipped.has(path.slice(SKILLS_DIR.length + 1).split("/")[0]);
+    },
+  });
+  return { history, names: await readNames(root, args.namesFile) };
+}
+
+/** The commit a history was read at; null when there is none. */
+const headOf = (facts: { history?: History | { error: string } }) =>
+  facts.history && "head" in facts.history ? facts.history.head : null;
+
 /** Where specs are read from. Tests swap these to avoid the network. */
 export const io: SpecIo = {
   readTextFile: (path) => Deno.readTextFile(path),
@@ -1776,6 +1881,8 @@ interface MethodContext {
   runTests?: TestRunner;
   /** Stands in for git in tests. */
   runGit?: GitRun;
+  /** Stands in for reading the repo's history, with a fetch, in tests. */
+  readHistory?: HistoryReader;
 }
 
 /** Where a check runs when it is not given a targetDir, as a start log says it. */
@@ -3609,8 +3716,9 @@ export const model = {
       description:
         "Write a first draft (extension, tests, workflow, manifest, README, LICENSE, " +
         "ci.yml and CLAUDE.md section) for an app spec, read from a file, an https URL or " +
-        "inline JSON, into the root of the app's own repo checkout. Private unless " +
-        "visibility=public. An existing LICENSE or ci.yml is kept; other files are not " +
+        "inline JSON, into the root of the app's own repo checkout. The manifest and " +
+        "ci.yml say public unless visibility=private; nothing is published. An " +
+        "existing LICENSE or ci.yml is kept, but for ci.yml's visibility: line; other files are not " +
         "overwritten unless overwrite=true.",
       arguments: RenderArgsSchema,
       execute: method(async (args: RenderArgs, context: MethodContext) => {
@@ -3675,7 +3783,16 @@ export const model = {
             if (placed.replaced) present.push(f.path);
             writes.push({ file: f.path, path, text: placed.text });
           } else if (old !== null && mode === "keep") {
-            writes.push({ file: f.path, path, text: null });
+            // The template's ci.yml has a visibility of its own, and CI's
+            // publish dry run refuses one the manifest doesn't say.
+            const text = f.path === CI_FILE
+              ? withCiVisibility(old, args.visibility)
+              : old;
+            writes.push({
+              file: f.path,
+              path,
+              text: text === old ? null : text,
+            });
           } else {
             if (old !== null) present.push(f.path);
             writes.push({ file: f.path, path, text: f.content });
@@ -4670,13 +4787,20 @@ export const model = {
     },
     visibility: {
       description:
-        "Check the app's repo before publishing and recommend public or private. Every app " +
+        "Check the app's repo before it goes public, which is the normal outcome (ADR " +
+        "0008). Every app " +
         "is checked as if public, since a private repo can be made public later: licence, " +
         "repository, quality, no secrets, no email addresses in the files or the commits " +
         "main does not have yet (other than example, no-reply and tool ones), and no home " +
         "paths, internal hosts or private IPs must pass, and readiness holds a private app " +
-        "to them too. Spec wording about who the app is for, or a secret in test code, " +
-        "recommends private. Secrets are never repeated; emails are kept as their domain. " +
+        "to them too. For decision=public, the default, none of that may be in the git " +
+        "history either (every branch, tag and pull request on origin, which are " +
+        "fetched first; in a repo that is public already, the commits its default " +
+        "branch lacks), nor any name in namesFile, and everything must be committed. " +
+        "A private decision, or a private manifest, needs privateReason, privateUntil " +
+        "and publicWhen. Spec wording about who the app is for, a secret in test code, " +
+        "or an address on a commit main has, is shown for a person to look at. Secrets " +
+        "and names are never repeated; emails are kept as their domain. " +
         "Records the visibility resource, one for each request the app is built or " +
         "changed for.",
       arguments: VisibilityArgsSchema,
@@ -4696,6 +4820,15 @@ export const model = {
         context.logger.debug("Scanning {targetDir}", { targetDir: root });
         const { files, notRead } = await textFiles(root);
         warnNotRead(context, notRead);
+        const forPublic = await publicFacts(context, root, args);
+        const given = [args.privateReason, args.privateUntil, args.publicWhen];
+        const privateReason = given.some((p) => p !== undefined)
+          ? {
+            reason: args.privateReason ?? "",
+            until: args.privateUntil ?? "",
+            publicWhen: args.publicWhen ?? "",
+          }
+          : undefined;
         const assessment = assessVisibility({
           files,
           notRead,
@@ -4703,11 +4836,18 @@ export const model = {
           quality: args.quality,
           provisionalQuality: args.provisionalQuality,
           repoVisibility: args.repoVisibility,
+          decision: args.decision,
+          privateReason,
+          ...forPublic,
         });
-        context.logger.info("Visibility for {name}: {recommendation}", {
-          name: args.name,
-          recommendation: assessment.recommendation,
-        });
+        context.logger.info(
+          "Visibility for {name}: decided {decision}, every required check passed: {passed}",
+          {
+            name: args.name,
+            decision: args.decision,
+            passed: assessment.canBePublic,
+          },
+        );
         const handle = await context.writeResource(
           "visibility",
           build.record(RESOURCE_PREFIX.visibility),
@@ -4717,6 +4857,12 @@ export const model = {
             repoVisibility: args.repoVisibility,
             quality: args.quality,
             provisionalQuality: args.provisionalQuality,
+            decision: args.decision,
+            ...(privateReason ? { privateReason } : {}),
+            ...(args.decision === "public"
+              ? { commit: headOf(forPublic) }
+              : {}),
+            ...(args.namesFile ? { namesFile: args.namesFile } : {}),
             ...assessment,
             assessedAt: new Date().toISOString(),
           },
@@ -4974,8 +5120,9 @@ export const model = {
         "acceptance criterion of the request being built maps to tests that exist or a " +
         "manual check (acceptance.json beside its outcome spec, in spec/requests/<request " +
         "id>/, or in spec/ in an app built before requests had folders), and the visibility checks, run again on the files as they " +
-        "are now with the quality and repo visibility last given, pass, whatever the " +
-        "manifest's visibility. If the spec has a recipe, each agreed phrase goes through the recipe " +
+        "are now with the quality, repo visibility and decision last given, pass, whatever the " +
+        "manifest's visibility. A private manifest needs its reason, and a public " +
+        "decision clean history and names checks of the commit checked out. If the spec has a recipe, each agreed phrase goes through the recipe " +
         "engine in a throwaway swamp repo, which needs swamp and network access, and " +
         "an app whose manifest says effects-read is run there to time it. " +
         "A checkout that is not the request's being built blocks, as round refuses it. " +
@@ -5032,19 +5179,41 @@ export const model = {
         warnNotRead(context, notRead);
         // The files change after the visibility check (the manifest's
         // visibility, the review report, a late fix): check them again as
-        // they are now, with the quality and repo visibility it was given.
-        const visibility = !answer.success
-          ? null
-          : answer.data.quality === undefined || answer.data.targetDir !== root
-          ? "outdated" as const
-          : assessVisibility({
-            files,
-            notRead,
-            commits: await newCommits(root),
-            quality: answer.data.quality,
-            provisionalQuality: answer.data.provisionalQuality,
-            repoVisibility: answer.data.repoVisibility,
+        // they are now, with the quality, repo visibility and decision it was
+        // given.
+        const recheck = async (was: z.infer<typeof VisibilityAnswerSchema>) => {
+          const { decision, quality } = was;
+          if (
+            decision === undefined || quality === undefined ||
+            was.targetDir !== root
+          ) return "outdated" as const;
+          const forPublic = await publicFacts(context, root, {
+            decision,
+            repoVisibility: was.repoVisibility,
+            namesFile: was.namesFile,
           });
+          return {
+            ...assessVisibility({
+              files,
+              notRead,
+              commits: await newCommits(root),
+              quality,
+              provisionalQuality: was.provisionalQuality,
+              repoVisibility: was.repoVisibility,
+              decision,
+              privateReason: was.privateReason,
+              ...forPublic,
+            }),
+            decision,
+            ...(was.privateReason ? { privateReason: was.privateReason } : {}),
+            ...(decision === "public"
+              ? {
+                commit: { checked: was.commit ?? null, now: headOf(forPublic) },
+              }
+              : {}),
+          };
+        };
+        const visibility = answer.success ? await recheck(answer.data) : null;
         const swamp = context.runSwamp ?? realSwamp;
         // Evidence is taken from runs on the checkout as it is now, never from
         // what the builder reports: the content hash and quality from swamp,
@@ -5134,8 +5303,10 @@ export const model = {
     },
     publication: {
       description:
-        "After the first, private push and the outcome owner's publication decision " +
-        "(ADR-004): for public, and only with approvedBy, the person who said yes, " +
+        "After the push, carry out the decision the owner said yes to before it " +
+        "(ADR 0008): for public, and only with approvedBy, the person who said yes, " +
+        "and commit, the one they said yes to, on which the visibility check must " +
+        "have passed for a public decision, " +
         "make the package public with swamp extension visibility --set public --yes; " +
         "for private, change nothing. Then check from outside: the registry API, " +
         "asked with no login, must answer 200 for public and 404 for private, so a " +
@@ -5180,6 +5351,34 @@ export const model = {
               "targetDir, any folder that exists: swamp only asks the " +
               "registry from there, and reads and changes nothing in it.",
           );
+        }
+        if (args.decision === "public") {
+          const last = PublicCheckSchema.safeParse(
+            await context.readResource?.(
+              build.record(RESOURCE_PREFIX.visibility),
+            ),
+          );
+          const why = !last.success
+            ? "the visibility check has not run"
+            : last.data.decision !== "public"
+            ? "the last visibility check was not for a public decision, so it " +
+              "left out the history and the names"
+            : last.data.commit !== args.commit
+            ? `the last visibility check was of ${
+              last.data.commit ?? "no commit"
+            }, not ${args.commit}`
+            : !last.data.canBePublic || last.data.problems?.length
+            ? "the last visibility check did not pass"
+            : null;
+          if (why) {
+            throw new Error(
+              `${pkg} was not made public: ${why}. Nothing was changed or ` +
+                "recorded. With the published commit checked out, run " +
+                "@puddleworks/puddleworks-factory-visibility with " +
+                "decision=public and namesFile, and run this again once every " +
+                "required check passes.",
+            );
+          }
         }
         const problems: string[] = [];
         const swamp = context.runSwamp ?? realSwamp;

@@ -357,10 +357,10 @@ Deno.test("render: ci.yml gives the visibility check nothing to flag", () => {
   }
 });
 
-// The skill switches a draft to public with this exact line.
+// The skill switches a draft to private with this exact line.
 Deno.test("render: ci.yml's visibility line is the one the skill edits", () => {
   const ci = fileMap(OBSIDIAN).get(".github/workflows/ci.yml")!;
-  assertStringIncludes(ci, "visibility: private # must equal");
+  assertStringIncludes(ci, "visibility: public # must equal");
 });
 
 Deno.test("render: the LICENSE is MIT, for the repository's owner and this year", () => {
@@ -411,13 +411,14 @@ Deno.test("render: refuses a repository with a query, or that does not parse, wi
   }
 });
 
-// The draft starts private and stays so until someone decides to share it.
-Deno.test("render: the manifest is private by default", () => {
-  assertEquals(manifestOf().visibility, "private");
+// Public is the normal outcome, settled before the review; nothing is public
+// until it is pushed (ADR 0008).
+Deno.test("render: the manifest is public by default", () => {
+  assertEquals(manifestOf().visibility, "public");
 });
 
-Deno.test("render: visibility public is written into the manifest", () => {
-  assertEquals(manifestOf({ visibility: "public" }).visibility, "public");
+Deno.test("render: visibility private is written into the manifest", () => {
+  assertEquals(manifestOf({ visibility: "private" }).visibility, "private");
 });
 
 Deno.test("render: the README creates the instance the workflow runs and runs the workflow", () => {
@@ -1176,14 +1177,14 @@ Deno.test("method: visibility private reaches the written manifest", async () =>
   }
 });
 
-Deno.test("method: visibility is private when not given", () => {
+Deno.test("method: visibility is public when not given", () => {
   const args = model.methods.render.arguments.parse({
     spec: EXAMPLE_TEXT,
     targetDir: "/x",
     repository: REPO,
     specDigest: "0".repeat(64),
   });
-  assertEquals(args.visibility, "private");
+  assertEquals(args.visibility, "public");
 });
 
 Deno.test("method: a repository is required", () => {
@@ -1240,6 +1241,41 @@ Deno.test("method: an existing ci.yml is kept and does not block the draft", asy
     assertEquals((ctx.writes[0].data.files as string[]).length, 8);
   } finally {
     await Deno.remove(dir, { recursive: true });
+  }
+});
+
+// The template's ci.yml says private, and its publish dry run stops on a
+// manifest that says otherwise (plan check round 1, finding 1).
+Deno.test("method: a kept ci.yml says the manifest's visibility, and is otherwise as it was", async () => {
+  const theirs = (v: string) =>
+    `name: theirs\njobs:\n  publish:\n    with:\n      visibility: ${v} # keep me\n`;
+  for (
+    const [was, asked] of [
+      ["private", "public"],
+      ["public", "private"],
+      ["public", "public"],
+    ] as const
+  ) {
+    const dir = await appRepo();
+    try {
+      const ci = `${dir}/.github/workflows/ci.yml`;
+      await Deno.mkdir(`${dir}/.github/workflows`, { recursive: true });
+      await Deno.writeTextFile(ci, theirs(was));
+      const ctx = makeContext();
+      await model.methods.render.execute(
+        await approved(renderArgs(dir, false, asked)),
+        ctx,
+      );
+      assertEquals(await Deno.readTextFile(ci), theirs(asked));
+      assertEquals(
+        (ctx.writes[0].data.files as string[]).includes(
+          ".github/workflows/ci.yml",
+        ),
+        was !== asked,
+      );
+    } finally {
+      await Deno.remove(dir, { recursive: true });
+    }
   }
 });
 

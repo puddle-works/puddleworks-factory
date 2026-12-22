@@ -7,7 +7,7 @@
  * @module
  */
 import { assertEquals } from "jsr:@std/assert@1.0.19";
-import { ciInput } from "./ci.ts";
+import { ciInput, withCiVisibility } from "./ci.ts";
 
 const ci = (publishWith: string) =>
   `jobs:
@@ -83,4 +83,23 @@ Deno.test("ciInput: no value is empty, never the next line", () => {
   assertEquals(ciInput("jobs: [", "tests"), "");
   assertEquals(ciInput("on: push\n", "tests"), "");
   assertEquals(ciInput(null, "tests"), "");
+});
+
+Deno.test("withCiVisibility: sets each visibility input, and leaves the rest as it was", () => {
+  const text = (v: string) =>
+    `# visibility: private in a comment\njobs:\n  publish:\n    with:\n` +
+    `      visibility: ${v} # must equal visibility: in manifest.yaml\n` +
+    `      dry-run: true\n`;
+  assertEquals(withCiVisibility(text("private"), "public"), text("public"));
+  assertEquals(withCiVisibility(text("public"), "private"), text("private"));
+  assertEquals(withCiVisibility(text('"private"'), "public"), text('"public"'));
+  for (
+    const same of [
+      text("${{ inputs.visibility }}"),
+      "theirs",
+      "",
+      "visibility: private\n",
+      "      visibility: private-ish\n",
+    ]
+  ) assertEquals(withCiVisibility(same, "public"), same);
 });

@@ -7,7 +7,12 @@ import {
   assertStringIncludes,
 } from "jsr:@std/assert@1.0.19";
 import { model } from "./draft.ts";
-import { appCheckout, approved } from "../lib/target_testing.ts";
+import {
+  appCheckout,
+  approved,
+  cleanHistory,
+  NAMES_FILE,
+} from "../lib/target_testing.ts";
 import { fakeSwamp, passingTests } from "../lib/evidence_testing.ts";
 
 const EXAMPLE_TEXT = await Deno.readTextFile(
@@ -20,6 +25,7 @@ function makeContext() {
   const store = new Map<string, Record<string, unknown>>();
   return {
     globalArgs: { typeScope: "@puddleworks" },
+    readHistory: cleanHistory,
     logger: { debug: () => {}, info: () => {}, warning: () => {} },
     writeResource(_spec: string, name: string, data: Record<string, unknown>) {
       writes.push(name);
@@ -265,6 +271,7 @@ const CHECKS = {
         name: NAME,
         quality: 100,
         repoVisibility: "private",
+        namesFile: NAMES_FILE,
         ...(targetDir ? { targetDir } : {}),
       }),
       ctx,
