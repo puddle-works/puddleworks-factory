@@ -1585,6 +1585,8 @@ const PublicationSchema = z.object({
   extension: z.string(),
   decision: z.enum(["public", "private"]),
   approvedBy: z.string().optional(),
+  /** The commit they said yes to; for a public decision. */
+  commit: z.string().optional(),
   /** The later request whose build this step was of, when it was one. */
   request: z.string().optional(),
   /** The visibility swamp reported before and after. */
@@ -5461,6 +5463,7 @@ export const model = {
             extension: pkg,
             decision: args.decision,
             ...(args.approvedBy ? { approvedBy: args.approvedBy } : {}),
+            ...(args.commit ? { commit: args.commit } : {}),
             before,
             after,
             registryStatus,

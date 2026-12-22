@@ -9,9 +9,10 @@
 # work item then takes a request that changes the app the first one drafted:
 # it never goes to generate, Factory's extend writes the request's spec and
 # change plan and no code, and code-review's prompt names that request's
-# folder and round record. A third work item, with a public choice for a
-# package pushed private first, shows that the round and pr prompts run the
-# publish dry run with what the manifest says. A refused
+# folder and round record. A third work item, for a new package that goes
+# public, shows that the round and pr prompts run the publish dry run as
+# public, that pr asks the one question about the package and its repo, and
+# that release asks nothing more. A refused
 # write must leave the work item's run record as it was, except a dispatch past
 # a cap, which journals the park, and a rejected payload, which is kept as
 # feedback. Nothing is pushed or published, and the Factory checkout is left as
@@ -338,23 +339,27 @@ grep -q "This is review round 1 of 8" "$work/last.out" &&
   grep -q '"review-rounds-tides.5c0a9e1e-3d1e-4b8a-9f62-0b7d4e6c2a11"' "$work/last.out" ||
   fail "the extend route's review prompt"
 
-echo "==> the publish dry run is of what the manifest says, not the person's choice"
-# A public choice for a package pushed private first: the manifest says
-# private, and so must the dry run, since the publish script refuses a
-# visibility the manifest doesn't say.
+echo "==> a public extension: one question, at pr, and none after it"
 key=fb-3
 : > "$work/expect"
 w start factory=fb || fail "start $key"
-walk 1 22 public-after-private-push
+walk 1 22 public-on-one-yes
 stage round
-w dispatch || fail dispatch
-grep -q "make publish VISIBILITY=private DRY_RUN=1" "$work/last.out" ||
-  fail "round's prompt does not run the dry run with the manifest's visibility: $(grep -o 'VISIBILITY=[a-z]*' "$work/last.out" | head -1)"
-walk 23 27 public-after-private-push
+says() {
+  w dispatch || fail dispatch
+  tr -s ' \n' ' ' < "$work/last.out" > "$work/prompt"
+  for text; do
+    grep -qF -- "$text" "$work/prompt" || fail "$key's prompt does not say \"$text\""
+  done
+}
+says "make publish VISIBILITY=public DRY_RUN=1"
+walk 23 27 public-on-one-yes
 stage pr
-w dispatch || fail dispatch
-grep -q "make publish VISIBILITY=private DRY_RUN=1" "$work/last.out" ||
-  fail "pr's prompt does not run the dry run with the manifest's visibility: $(grep -o 'VISIBILITY=[a-z]*' "$work/last.out" | head -1)"
+says "make publish VISIBILITY=public DRY_RUN=1" "Ask one question." \
+  "its GitHub repo is made public, with its whole history" "don't ask twice"
+walk 28 36 public-on-one-yes
+stage release
+says "Publish what was approved: public." "so don't ask again"
 
 test "$(git -C "$factory" status --porcelain)" = "$before" ||
   { echo "the Factory checkout changed" >&2; exit 1; }

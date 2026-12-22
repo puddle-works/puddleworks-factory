@@ -138,6 +138,7 @@ Deno.test("publication: a public decision makes it public, then checks from outs
       assertEquals(data.extension, PKG);
       assertEquals(data.decision, "public");
       assertEquals(data.approvedBy, "Priya Shah");
+      assertEquals(data.commit, COMMIT);
       assertEquals(data.before, "private");
       assertEquals(data.after, "public");
       assertEquals(data.registryStatus, 200);
