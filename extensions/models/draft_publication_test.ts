@@ -1,7 +1,7 @@
 /**
- * Tests for the draft model's `publication` method (ADR-004 item 2): every
- * package is pushed private first, and made public afterwards, only on the
- * decision and a person's yes, then checked from outside.
+ * Tests for the draft model's `publication` method (ADR 0008): after the push,
+ * a package is made public only for the commit a named person said yes to and
+ * the visibility check passed on, then checked from outside.
  *
  * Run with:
  *   ~/.swamp/deno/deno test -A extensions/models/draft_publication_test.ts

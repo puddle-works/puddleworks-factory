@@ -961,10 +961,10 @@ and this again:
 - `names`: write "the owner", a role or a made-up name. A name in the spec's
   copy under `W/spec/` becomes "Owner"; leave its `specification` as agreed, and
   if the name is in there, ask the user.
-- `history`: a later commit doesn't remove it. For commits on `draft/NAME` that
-  `origin/main` does not have yet, amend or rebase them, before anything more is
-  pushed. For anything already on `origin`, stop and ask the user: rewriting
-  what is pushed is their decision, and a repo made afresh is the other way out.
+- `history`: a later commit doesn't remove it. Amend or rebase commits that are
+  not on `origin` yet. For anything already on `origin`, on any branch, stop and
+  ask the user: rewriting what is pushed is their decision, and a repo made
+  afresh is the other way out.
 
 A secret's text shows as `(hidden)` and a name's as `(name hidden)`. Never show
 a finding's line yourself, by opening the file: it may hold a secret that no
