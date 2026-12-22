@@ -2030,7 +2030,8 @@ Deno.test("package: names are searched for before the first push, and a pushed b
 
 Deno.test("package: step 5's search finds a listed name however its words are joined", async () => {
   const five = await section("Step 5:");
-  const script = five.match(/```bash\n(grep -vE [\s\S]*?)```/)?.[1];
+  const script = five.match(/```bash\n((?:command )?grep -vE [\s\S]*?)```/)
+    ?.[1];
   if (!script) throw new Error("step 5 has no search");
   const dir = await Deno.makeTempDir();
   try {
@@ -2040,7 +2041,9 @@ Deno.test("package: step 5's search finds a listed name however its words are jo
       await Deno.writeTextFile(`${dir}/SP/names.txt`, names);
       await Deno.writeTextFile(`${dir}/W/a.md`, text);
       const out = await new Deno.Command("sh", {
-        args: ["-c", script],
+        // Claude Code's shell has a grep function of its own, which misses some
+        // of these: the search must not use it.
+        args: ["-c", `grep() { return 1; }\n${script}`],
         cwd: dir,
       }).output();
       assertEquals(new TextDecoder().decode(out.stderr), "");
