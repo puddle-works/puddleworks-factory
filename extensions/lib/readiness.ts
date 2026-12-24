@@ -687,7 +687,7 @@ function summarise(
 export function skeletonLeftovers(files: ReadinessFacts["files"]): string[] {
   const leftovers: Array<[RegExp, string]> = [
     [
-      /`run` is a stub/,
+      /`run`\s+(?:\*\s+)?is\s+(?:\*\s+)?a\s+(?:\*\s+)?stub/,
       "still says `run` is a stub: take that sentence out of its module comment",
     ],
     [/TODO\(draft\)/, "still has TODO(draft): implement it, then remove it"],

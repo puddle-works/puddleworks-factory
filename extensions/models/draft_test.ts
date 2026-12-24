@@ -28,6 +28,7 @@ import {
 } from "./draft.ts";
 import { parseAppDefinition } from "../contracts/app_definition_v1.ts";
 import type { AppSpec } from "../contracts/app_spec_v1.ts";
+import { skeletonLeftovers } from "../lib/readiness.ts";
 import { scanFile } from "../lib/visibility.ts";
 import { appCheckout, approved } from "../lib/target_testing.ts";
 
@@ -1690,6 +1691,39 @@ Deno.test("render: the shipped README doesn't link to CLAUDE.md, which isn't pac
   const readme = fileMap(OBSIDIAN).get("README.md")!;
   assertEquals(readme.includes("](CLAUDE.md)"), false);
   assertStringIncludes(readme, "`CLAUDE.md`");
+});
+
+// MC-PF3 L1: the module comment wraps at 77 columns, so for some app names
+// the stub sentence breaks inside "`run` is a stub". readiness must still see
+// it, for every name length, and see nothing once a builder takes it out.
+Deno.test("readiness sees the skeleton's stub sentence however its comment wraps", () => {
+  const path = (name: string) =>
+    `extensions/models/${name.replaceAll("-", "_")}.ts`;
+  let tried = 0;
+  let wrapped = 0;
+  for (let length = 3; length <= 90; length++) {
+    const name = `a${"b".repeat(length - 2)}c`.slice(0, length);
+    let files: Map<string, string>;
+    try {
+      files = fileMap({ ...OBSIDIAN, name });
+    } catch {
+      continue; // a name the contract refuses
+    }
+    const model = [...files].find(([p]) =>
+      p.startsWith("extensions/models/") && !p.endsWith("_test.ts")
+    );
+    if (!model) continue;
+    tried++;
+    if (/`run` is a\n/.test(model[1])) wrapped++;
+    const found = skeletonLeftovers([{ path: model[0], text: model[1] }]);
+    assertEquals(
+      found.some((f) => f.includes("stub")),
+      true,
+      `${length}: ${path(name)}`,
+    );
+  }
+  assertEquals(tried >= 50, true, `only ${tried} names rendered`);
+  assertEquals(wrapped > 0, true, "no name length wraps inside the sentence");
 });
 
 Deno.test("render: run returns the result's item type", () => {
