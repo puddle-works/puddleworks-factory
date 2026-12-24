@@ -12,6 +12,7 @@ import {
   assertRejects,
   assertStringIncludes,
 } from "jsr:@std/assert@1.0.19";
+import { parse } from "jsr:@std/yaml@1.0.12";
 import { model } from "./draft.ts";
 
 const OUTCOME = await Deno.readTextFile(
@@ -362,6 +363,103 @@ Deno.test("assess: the upgrade gives an existing instance no other collectives",
   assertEquals(
     upgrade({ typeScope: "@acme", ourCollectives: ["@acme-labs"] }),
     { typeScope: "@acme", ourCollectives: ["@acme-labs"] },
+  );
+});
+
+// swamp runs every upgrade newer than an instance's typeVersion, in order.
+function upgradeFrom(
+  typeVersion: string,
+  old: Record<string, unknown>,
+): Record<string, unknown> {
+  const n = (v: string) => v.split(".").map(Number);
+  const after = (a: string, b: string) => {
+    const [x, y] = [n(a), n(b)];
+    const i = x.findIndex((p, j) => p !== y[j]);
+    return i >= 0 && x[i] > y[i];
+  };
+  return model.upgrades.filter((u) => after(u.toVersion, typeVersion))
+    .reduce((args, u) => u.upgradeAttributes(args), old);
+}
+
+const BUILDERS = ["@puddleworks", "@mesgme"];
+
+// Before 2026.12.24.1, the 2026.12.09.1 upgrade gave an instance without
+// ourCollectives the builder's two collectives. 2026.12.24.1 stopped giving
+// them but left them on instances that already had them (L2, ADR 0009).
+Deno.test("assess: upgrading drops the builder's two collectives an old upgrade gave", () => {
+  for (const from of ["2026.12.09.1", "2026.12.22.1", "2026.12.24.1"]) {
+    assertEquals(
+      upgradeFrom(from, { typeScope: "@acme", ourCollectives: [...BUILDERS] }),
+      { typeScope: "@acme" },
+      from,
+    );
+  }
+  // swamp fills in the setting's default, so the instance counts only its
+  // own typeScope as ours.
+  assertEquals(
+    model.globalArguments.parse(
+      upgradeFrom("2026.12.24.1", {
+        typeScope: "@acme",
+        ourCollectives: [...BUILDERS],
+      }),
+    ).ourCollectives,
+    [],
+  );
+});
+
+// Only that exact list came from the old upgrade; any other is the owner's.
+Deno.test("assess: upgrading keeps any other ourCollectives list", () => {
+  for (
+    const ours of [
+      ["@mesgme", "@puddleworks"],
+      ["@puddleworks"],
+      ["@mesgme"],
+      [...BUILDERS, "@acme-labs"],
+      ["@acme-labs"],
+      [],
+    ]
+  ) {
+    const old = { typeScope: "@acme", ourCollectives: ours };
+    assertEquals(upgradeFrom("2026.12.24.1", old), old, ours.join(","));
+  }
+});
+
+// A stale instance as swamp stores it, saved by 2026.12.24.1 after the old
+// upgrade gave it the builder's collectives.
+Deno.test("assess: a stale instance file upgrades to the manifest's version without the builder's collectives", async () => {
+  const saved = parse(`type: '@puddleworks/puddleworks-factory/draft'
+typeVersion: 2026.12.24.1
+id: 0b6a6c1e-4c1a-4e53-9d0e-7f1f2a3b4c5d
+name: factory
+version: 1
+tags: {}
+globalArguments:
+  typeScope: '@acme'
+  ourCollectives:
+    - '@puddleworks'
+    - '@mesgme'
+methods: {}
+`) as {
+    type: string;
+    typeVersion: string;
+    globalArguments: Record<string, unknown>;
+  };
+  assertEquals(saved.type, model.type);
+  const { version } = parse(
+    await Deno.readTextFile(new URL("../../manifest.yaml", import.meta.url)),
+  ) as { version: string };
+  assertEquals(model.upgrades.at(-1)?.toVersion, version);
+  const args = model.globalArguments.parse(
+    upgradeFrom(String(saved.typeVersion), saved.globalArguments),
+  );
+  assertEquals(args.typeScope, "@acme");
+  assertEquals(args.ourCollectives, []);
+  // The same file with a list its owner chose keeps it.
+  const own = { ...saved.globalArguments, ourCollectives: ["@acme-labs"] };
+  assertEquals(
+    model.globalArguments.parse(upgradeFrom(String(saved.typeVersion), own))
+      .ourCollectives,
+    ["@acme-labs"],
   );
 });
 
