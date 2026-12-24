@@ -29,6 +29,7 @@ const candidate = (
   method: "list",
   checks: { ...ALL, ...checks },
   note: "",
+  home: false,
 });
 
 Deno.test("assess: ours by collective, not by a name that starts the same", () => {
@@ -224,5 +225,158 @@ Deno.test("assess: only one of our own extensions can be extended", () => {
     () => assess([], "packaged_script", [], OURS, "@webframp/github"),
     Error,
     "not in one of our collectives",
+  );
+});
+
+// puddleworks-factory#168 (Y211): a candidate may say one of our extensions is
+// the request's home. With no exact fit, assess then extends it without an
+// extend input, naming its closest method and the checks the change must fix.
+const home = (
+  extension: string,
+  method: string,
+  checks: Partial<typeof ALL>,
+): Candidate => ({ ...candidate(extension, checks), method, home: true });
+
+Deno.test("assess: with no fit, one of ours that is home is extended, at its closest method", () => {
+  const a = assess(
+    [
+      candidate("@puddleworks/other", { output: false }),
+      home("@puddleworks/obsidian-puddle-scanner", "run", {
+        wholeJob: false,
+        output: false,
+      }),
+    ],
+    "packaged_script",
+    [],
+    OURS,
+  );
+  assertEquals(a.verdict, "extend-our-extension");
+  assertEquals(a.chosen, {
+    extension: "@puddleworks/obsidian-puddle-scanner",
+    type: "@puddleworks/obsidian-puddle-scanner/model",
+    method: "run",
+  });
+  for (const want of ["run", "wholeJob", "output"]) {
+    assertEquals(a.reason.includes(want), true, `${want}: ${a.reason}`);
+  }
+  // A check it passed is not one the change must fix.
+  assertEquals(a.reason.includes("inputs"), false, a.reason);
+  assertEquals(a.candidates[1].home, true);
+  assertEquals(a.candidates[0].home, false);
+});
+
+Deno.test("assess: of several home methods, the fewest failed checks wins, then the order given", () => {
+  const fewest = assess(
+    [
+      home("@puddleworks/a", "one", { wholeJob: false, output: false }),
+      home("@mesgme/b", "two", { output: false }),
+      home("@puddleworks/a", "three", { inputs: false }),
+    ],
+    "packaged_script",
+    [],
+    OURS,
+  );
+  assertEquals(fewest.chosen, {
+    extension: "@mesgme/b",
+    type: "@mesgme/b/model",
+    method: "two",
+  });
+  const tie = assess(
+    [
+      home("@puddleworks/a", "one", { wholeJob: false, output: false }),
+      home("@mesgme/b", "two", { settings: false, output: false }),
+    ],
+    "packaged_script",
+    [],
+    OURS,
+  );
+  assertEquals(tie.chosen?.method, "one");
+  // A schedule doesn't need read-only, so that failure doesn't count.
+  const scheduled = assess(
+    [
+      home("@puddleworks/a", "one", { output: false }),
+      home("@mesgme/b", "two", { readOnly: false }),
+    ],
+    "scheduled_workflow",
+    [],
+    OURS,
+  );
+  assertEquals(scheduled.verdict, "workflow-in-our-extension");
+  assertEquals(scheduled.chosen?.method, "two");
+});
+
+Deno.test("assess: an exact fit, ours or not, still wins over a home that needs a change", () => {
+  for (const fit of ["@puddleworks/other", "@webframp/github"]) {
+    const a = assess(
+      [
+        home("@puddleworks/a", "one", { output: false }),
+        candidate(fit),
+      ],
+      "packaged_script",
+      [],
+      OURS,
+    );
+    assertEquals(a.chosen?.extension, fit);
+    assertEquals(a.verdict === "extend-our-extension", false, fit);
+  }
+});
+
+Deno.test("assess: only one of ours can be home: someone else's that says so is built around", () => {
+  const a = assess(
+    [home("@webframp/github", "prs", { output: false })],
+    "packaged_script",
+    [],
+    OURS,
+  );
+  assertEquals(a.verdict, "build-functionality");
+  assertEquals(a.chosen, null);
+  assertEquals(a.candidates[0].home, true);
+});
+
+Deno.test("assess: an extend input picks among its own home methods, and one naming another extension is refused", () => {
+  const rows = [
+    home("@puddleworks/a", "one", { output: false }),
+    home("@mesgme/b", "two", { output: false, inputs: false }),
+    home("@mesgme/b", "three", { output: false }),
+  ];
+  const named = assess(rows, "packaged_script", [], OURS, "@mesgme/b");
+  assertEquals(named.verdict, "extend-our-extension");
+  assertEquals(named.chosen?.method, "three");
+  assertThrows(
+    () =>
+      assess(
+        [home("@puddleworks/a", "one", { output: false })],
+        "packaged_script",
+        [],
+        OURS,
+        "@mesgme/b",
+      ),
+    Error,
+    "@puddleworks/a",
+  );
+  // With no home candidate, the input alone decides, as before.
+  assertEquals(
+    assess(
+      [candidate("@puddleworks/a", { output: false })],
+      "packaged_script",
+      [],
+      OURS,
+      "@mesgme/b",
+    ).chosen,
+    { extension: "@mesgme/b", type: null, method: null },
+  );
+});
+
+Deno.test("assess: home is optional and false when left out", () => {
+  const c = CandidateSchema.parse({
+    extension: "@puddleworks/a",
+    type: "t",
+    method: "m",
+    checks: ALL,
+  });
+  assertEquals(c.home, false);
+  assertEquals(
+    CandidateSchema.safeParse({ ...c, home: "yes" }).success,
+    false,
   );
 });

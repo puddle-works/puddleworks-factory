@@ -1503,7 +1503,9 @@ const AssessArgsSchema = z.object({
    * `@puddleworks/stock-count` or `@puddleworks/aws/ec2`, when the builder knows it is for an app that
    * is already built. With no exact fit the verdict is then
    * extend-our-extension, not build-functionality. Ours are those of the
-   * model's own `typeScope` and its `ourCollectives`.
+   * model's own `typeScope` and its `ourCollectives`. When a candidate of ours
+   * says it is home, this must name one of those; leave it blank to take the
+   * closest.
    */
   extend: optional(ExtensionNameSchema),
 });
@@ -3774,8 +3776,10 @@ export const model = {
         "Before anything is built, decide from the candidate methods the builder found " +
         "whether one fits an agreed outcome spec exactly: a recipe (or, for a schedule, a " +
         "workflow) in our own extension's repo or in an external pack or app repo. When " +
-        "none fits, the verdict is extend-our-extension if extend names one of our own " +
-        "extensions that the request changes, and build-functionality if not. Our own " +
+        "none fits, the verdict is extend-our-extension if a candidate of ours is the " +
+        "request's home (the one with the fewest failed checks, then the first listed, " +
+        "at its closest method) or extend names one of our own extensions that the " +
+        "request changes, and build-functionality if not. Our own " +
         "are those of this model's typeScope and ourCollectives. Changes " +
         "nothing; records the assessment resource.",
       arguments: AssessArgsSchema,

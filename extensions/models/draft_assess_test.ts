@@ -215,6 +215,68 @@ Deno.test("assess: with extend naming one of our extensions, the verdict is to e
   });
 });
 
+// puddleworks-factory#168 (Y211): a candidates file that says one of ours is
+// home is extended at its closest method, with no extend input, and the record
+// keeps each candidate's home judgment.
+Deno.test("assess: a home candidate in the file is extended with no extend input, and recorded", async () => {
+  const all = {
+    wholeJob: true,
+    readOnly: true,
+    inputs: true,
+    settings: true,
+    output: true,
+  };
+  await withCandidates(
+    JSON.stringify([
+      {
+        extension: "@puddleworks/stock-count",
+        type: "@puddleworks/stock-count",
+        method: "count",
+        checks: { ...all, output: false },
+        home: true,
+      },
+      {
+        extension: "@webframp/github",
+        type: "@webframp/github",
+        method: "prs",
+        checks: { ...all, wholeJob: false },
+      },
+    ]),
+    async (file, matches) => {
+      const ctx = makeContext();
+      await run(ctx, { candidates: file, matches });
+      const data = ctx.writes[0].data as {
+        verdict: string;
+        chosen: unknown;
+        reason: string;
+        candidates: Array<{ home: boolean }>;
+      };
+      assertEquals(data.verdict, "extend-our-extension");
+      assertEquals(data.chosen, {
+        extension: "@puddleworks/stock-count",
+        type: "@puddleworks/stock-count",
+        method: "count",
+      });
+      assertStringIncludes(data.reason, "output");
+      assertEquals(data.candidates.map((c) => c.home), [true, false]);
+      // An extend input naming another of ours is refused, and nothing is
+      // recorded.
+      const other = makeContext();
+      await assertRejects(
+        () =>
+          run(other, {
+            candidates: file,
+            matches,
+            extend: "@puddleworks/exchange",
+          }),
+        Error,
+        "@puddleworks/stock-count",
+      );
+      assertEquals(other.writes, []);
+    },
+  );
+});
+
 Deno.test("assess: refuses to extend an extension that isn't ours, and records nothing", async () => {
   await withCandidates("[]", async (file, matches) => {
     const ctx = makeContext();
