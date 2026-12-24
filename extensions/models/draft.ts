@@ -420,10 +420,12 @@ function wrongFor(i: SpecInput): string {
 
 /**
  * Whether a URL's host can only be reached from this machine or its network:
- * loopback, the unspecified address, link-local, a private or shared block
- * (100.64/10), a .local name or a name with no dot. An IPv4 address written
- * as IPv6 (`[::ffff:127.0.0.1]`) counts as that IPv4 address, and a name's
- * trailing dot is ignored. One that isn't a URL counts too, so nothing
+ * loopback, 0.0.0.0/8 and the unspecified address, link-local, a private or
+ * shared block (100.64/10), the local-use NAT64 block (64:ff9b:1::/48), a
+ * .local name or a name with no dot. An IPv4 address written as IPv6
+ * (`[::ffff:127.0.0.1]`, `[::127.0.0.1]` or behind the NAT64 prefix,
+ * `[64:ff9b::127.0.0.1]`) counts as that IPv4 address, and a name's trailing
+ * dot is ignored. One that isn't a URL counts too, so nothing
  * unreadable is published.
  */
 export function localAddress(url: string): boolean {
@@ -434,10 +436,21 @@ export function localAddress(url: string): boolean {
   } catch {
     return true;
   }
-  // URL parsing writes ::ffff:127.0.0.1 as ::ffff:7f00:1.
-  const mapped = host.match(/^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
-  if (mapped) {
-    const [hi, lo] = [parseInt(mapped[1], 16), parseInt(mapped[2], 16)];
+  // The local-use NAT64 block 64:ff9b:1::/48 is only routed inside a network.
+  if (/^64:ff9b:1:/.test(host)) return true;
+  // An IPv4 address inside IPv6 counts as that address: mapped (::ffff:),
+  // compatible (::) or behind the NAT64 prefix (64:ff9b::). URL parsing
+  // writes ::ffff:127.0.0.1 as ::ffff:7f00:1.
+  // An address in 0.0.0.0/16 is written with one group (::5), and
+  // 64:ff9b:: alone is 0.0.0.0.
+  const mapped = host.match(
+    /^(?:::ffff:|::|64:ff9b::)(?:([0-9a-f]{1,4}):)?([0-9a-f]{1,4})?$/,
+  );
+  if (mapped && (mapped[2] !== undefined || host === "64:ff9b::")) {
+    const [hi, lo] = [
+      parseInt(mapped[1] ?? "0", 16),
+      parseInt(mapped[2] ?? "0", 16),
+    ];
     host = [hi >> 8, hi & 255, lo >> 8, lo & 255].join(".");
   }
   if (
@@ -449,7 +462,7 @@ export function localAddress(url: string): boolean {
   const v4 = host.match(/^(\d+)\.(\d+)\.\d+\.\d+$/);
   if (!v4) return false;
   const [a, b] = [Number(v4[1]), Number(v4[2])];
-  return a === 127 || a === 10 || (a === 192 && b === 168) ||
+  return a === 0 || a === 127 || a === 10 || (a === 192 && b === 168) ||
     (a === 172 && b >= 16 && b <= 31) || (a === 169 && b === 254) ||
     (a === 100 && b >= 64 && b <= 127);
 }
@@ -3366,7 +3379,7 @@ async function carriedReview(
  */
 export const model = {
   type: "@puddleworks/puddleworks-factory/draft",
-  version: "2026.12.24.6",
+  version: "2026.12.24.7",
   upgrades: [
     {
       toVersion: "2026.10.16.2",
@@ -3887,6 +3900,21 @@ export const model = {
         "(#161); extend names the assessment's whole package; readiness " +
         "keeps no address (#157). No data migration required: records " +
         "written before are read as before.",
+      upgradeAttributes: (old: Record<string, unknown>) => old,
+    },
+    {
+      toVersion: "2026.12.24.7",
+      description:
+        "readiness passes the tests command's --no-config and --config " +
+        "(also -c and --config=) through to deno, so it reads the config CI " +
+        "does, and refuses an ambiguous form rather than guess: -qc, " +
+        "-cci.json, -c with no file or before --, and a config path the shell " +
+        "would expand (#147, ADR 0023). It reads a no-break space or " +
+        "byte-order mark in that command as sh does, as part of its word. " +
+        "render's shipped README also leaves out more local spec addresses: " +
+        "0.0.0.0/8, IPv4 written as [::a.b.c.d] or behind the NAT64 prefix " +
+        "64:ff9b::, and the local-use NAT64 block 64:ff9b:1::/48. No data " +
+        "migration required.",
       upgradeAttributes: (old: Record<string, unknown>) => old,
     },
   ],
@@ -5769,7 +5797,9 @@ export const model = {
         const quality = await qualityOf(root, swamp);
         const tests = await (context.runTests ?? realTests(swamp))(root);
         context.logger.info("Ran the app's tests with {flags}", {
-          flags: tests.flags?.length ? tests.flags.join(" ") : "no permissions",
+          flags:
+            (tests.flags?.length ? tests.flags.join(" ") : "no permissions") +
+            (tests.config?.length ? `, and ${tests.config.join(" ")}` : ""),
         });
         // The criteria, map and phrases are the request's being built, from
         // its own folder: on a reuse path, the scratch folder outside the

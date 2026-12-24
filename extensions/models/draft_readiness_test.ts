@@ -329,11 +329,15 @@ Deno.test("readiness: what it did not read is logged as a warning", async () => 
 // ran the app's tests with, or that it gave them none.
 Deno.test("readiness: logs the flags it ran the app's tests with", async () => {
   await withReviewedDraft(async (_dir, ctx) => {
-    const logged = async (flags: string[]) => {
+    const logged = async (flags: string[], config: string[] = []) => {
       const info: string[] = [];
       await model.methods.readiness.execute(args(), {
         ...ctx,
-        runTests: async (d: string) => ({ ...(await ctx.runTests(d)), flags }),
+        runTests: async (d: string) => ({
+          ...(await ctx.runTests(d)),
+          flags,
+          config,
+        }),
         logger: {
           ...ctx.logger,
           info: (msg: string, props?: Record<string, unknown>) =>
@@ -347,6 +351,10 @@ Deno.test("readiness: logs the flags it ran the app's tests with", async () => {
     ]);
     assertEquals(await logged([]), [
       'Ran the app\'s tests with {flags} {"flags":"no permissions"}',
+    ]);
+    // The config options passed on with them (#147).
+    assertEquals(await logged([], ["--config", "ci.json"]), [
+      'Ran the app\'s tests with {flags} {"flags":"no permissions, and --config ci.json"}',
     ]);
   });
 });
