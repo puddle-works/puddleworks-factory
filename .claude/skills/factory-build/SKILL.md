@@ -861,6 +861,11 @@ need Deno permissions (`--allow-read` and so on), add the same flags to the
 one, and the `deno test` lines of `W/.github/workflows/ci.yml`, so they all run
 the same tests.
 
+When `run` is written, take the skeleton's placeholders out of its model file:
+the module comment's sentence saying `run` is a stub, the `TODO(draft)` line,
+and `items: z.array(z.unknown())`, which gets the type of the spec's output.
+Readiness blocks while any of them is left.
+
 Then run the workflow once for real, as `W/README.md` says (create the model
 instance, then `swamp workflow run <entryPointRef>`), with settings that work
 on this machine. If a setting needs a credential the user has not given, ask

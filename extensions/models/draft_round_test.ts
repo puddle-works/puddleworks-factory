@@ -25,7 +25,11 @@ import {
   gitCheckout,
   NAMES_FILE,
 } from "../lib/target_testing.ts";
-import { fakeType, passingTests } from "../lib/evidence_testing.ts";
+import {
+  fakeType,
+  finishSkeleton,
+  passingTests,
+} from "../lib/evidence_testing.ts";
 import type { SwampRun } from "../lib/recipe_check.ts";
 import { reportFile, type ReviewRound } from "../lib/rounds.ts";
 
@@ -187,6 +191,7 @@ async function withDraft(
       ),
       ctx,
     );
+    await finishSkeleton(w.dir);
     await Deno.writeTextFile(
       `${w.dir}/extensions/models/app.ts`,
       behavior(await versionOf(w.dir), [await versionOf(w.dir)]),

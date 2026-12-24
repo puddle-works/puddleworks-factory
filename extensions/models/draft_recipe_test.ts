@@ -21,6 +21,7 @@ import {
 } from "../lib/target_testing.ts";
 import {
   fakeQuality,
+  finishSkeleton,
   passingTests,
   reviewPathFor,
   roundRecord,
@@ -307,6 +308,7 @@ async function drafted(
       ),
       ctx,
     );
+    await finishSkeleton(dir);
     await fn(dir, ctx);
   } finally {
     await Deno.remove(dir, { recursive: true });
@@ -911,6 +913,7 @@ Deno.test("recipe through the model: a result after a new draft doesn't report t
       ),
       ctx,
     );
+    await finishSkeleton(dir);
     await model.methods.result.execute(
       model.methods.result.arguments.parse({
         name: "my-app",

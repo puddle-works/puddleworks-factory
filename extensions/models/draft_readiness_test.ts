@@ -23,6 +23,7 @@ import {
 } from "../lib/target_testing.ts";
 import {
   fakeSwamp,
+  finishSkeleton,
   passingTests,
   reviewPathFor,
   roundRecord,
@@ -80,6 +81,7 @@ async function withReviewedDraft(
       ),
       ctx,
     );
+    await finishSkeleton(dir);
     await model.methods.visibility.execute(
       model.methods.visibility.arguments.parse({
         name: NAME,

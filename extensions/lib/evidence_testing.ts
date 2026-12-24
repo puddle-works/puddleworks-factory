@@ -116,3 +116,30 @@ export const roundRecord = (name: string, pkg: string, version: string) => {
     latest: { ...round, skeleton: null, previous: null },
   };
 };
+
+/**
+ * Do to a rendered skeleton what every builder does, so readiness doesn't
+ * block on it (#219): drop the sentence calling `run` a stub and its
+ * TODO(draft), and give the result items a type.
+ */
+export async function finishSkeleton(dir: string): Promise<void> {
+  const models = `${dir}/extensions/models`;
+  for await (const e of Deno.readDir(models)) {
+    if (!e.name.endsWith(".ts") || e.name.endsWith("_test.ts")) continue;
+    const path = `${models}/${e.name}`;
+    const text = await Deno.readTextFile(path);
+    await Deno.writeTextFile(
+      path,
+      text
+        .replace(
+          /\. `run` is a stub: replace it with\n \* the real behaviour, keeping the argument names the workflow passes\./,
+          ".",
+        )
+        .replace(
+          /\n *\*\n *\* TODO\(draft\): implement\. Returns no items until then\./,
+          "",
+        )
+        .replace("items: z.array(z.unknown())", "items: z.array(z.object({}))"),
+    );
+  }
+}

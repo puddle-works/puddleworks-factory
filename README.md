@@ -428,10 +428,16 @@ swamp data query 'behavior("puddleworks-factory") && name == "readiness-obsidian
 It is ready when the report matches the manifest's name and version with no
 `issue` or `pending` verdict, a round is recorded for the content as it is now,
 every criterion has a test that exists or a manual check, and every required
-visibility check passes, whatever the manifest's visibility. Once round 2 is
-recorded, anything that ships is frozen: a later change blocks until it is
-undone or the user grants another round. The summary fits on one screen: confirm
-publishing against it.
+visibility check passes, whatever the manifest's visibility. The app's own model
+files must have nothing left from the skeleton: the sentence calling `run` a
+stub, `TODO(draft)`, or result `items` still typed `z.unknown()`. The README the
+skeleton writes, which ships in the package, names `CLAUDE.md` without linking
+to it, and leaves out a spec address only this machine or network can open
+(localhost, a private block, a `.local` name), keeping the version and hash;
+`CLAUDE.md`, which doesn't ship, keeps the link. Once round 2 is recorded,
+anything that ships is frozen: a later change blocks until it is undone or the
+user grants another round. The summary fits on one screen: confirm publishing
+against it.
 
 Write the build result once the draft is pushed. Add `pullRequest` once the pull
 request is open, and `publishedVersion` with `publishedVisibility` once it is

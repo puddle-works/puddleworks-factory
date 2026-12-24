@@ -29,7 +29,11 @@ import {
   gitIn,
   NAMES_FILE,
 } from "../lib/target_testing.ts";
-import { fakeType, passingTests } from "../lib/evidence_testing.ts";
+import {
+  fakeType,
+  finishSkeleton,
+  passingTests,
+} from "../lib/evidence_testing.ts";
 import { outcomeSpecHash } from "../lib/spec_source.ts";
 import type { SwampRun } from "../lib/recipe_check.ts";
 
@@ -237,6 +241,7 @@ const run = <M extends keyof typeof model.methods>(
 
 /** Add a test to the drafted behaviour's test file, as implement does. */
 async function implement(dir: string, test: string) {
+  await finishSkeleton(dir);
   const models = `${dir}/extensions/models`;
   const file =
     [...Deno.readDirSync(models)].find((e) => e.name.endsWith("_test.ts"))!

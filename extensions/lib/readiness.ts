@@ -679,6 +679,33 @@ function summarise(
   return lines.join("\n");
 }
 
+/**
+ * What the generated skeleton leaves in an app's own model files for the
+ * builder to replace (#219): the sentence calling `run` a stub, its
+ * TODO(draft) and the untyped result items. Tests may name them.
+ */
+export function skeletonLeftovers(files: ReadinessFacts["files"]): string[] {
+  const leftovers: Array<[RegExp, string]> = [
+    [
+      /`run` is a stub/,
+      "still says `run` is a stub: take that sentence out of its module comment",
+    ],
+    [/TODO\(draft\)/, "still has TODO(draft): implement it, then remove it"],
+    [
+      /items:\s*z\.array\(z\.unknown\(\)\)/,
+      "still has items: z.array(z.unknown()): give the items the type of the spec's output",
+    ],
+  ];
+  return files
+    .filter((f) => /^extensions\/models\/[^/]+\.ts$/.test(f.path))
+    .filter((f) => !f.path.endsWith("_test.ts"))
+    .flatMap((f) =>
+      leftovers.filter(([re]) => re.test(f.text)).map(([, what]) =>
+        `${f.path} ${what}.`
+      )
+    );
+}
+
 /** Say whether the reviewed app is ready to publish, and summarise it. */
 export function assessReadiness(facts: ReadinessFacts): Readiness {
   const blockers: string[] = [];
@@ -810,6 +837,7 @@ export function assessReadiness(facts: ReadinessFacts): Readiness {
 
   blockers.push(...(facts.recipe?.blockers ?? []));
   blockers.push(...(facts.appDefinition ?? []));
+  blockers.push(...skeletonLeftovers(facts.files));
 
   const result = {
     ready: blockers.length === 0,

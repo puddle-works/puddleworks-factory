@@ -27,7 +27,11 @@ import {
   gitIn,
   NAMES_FILE,
 } from "../lib/target_testing.ts";
-import { fakeType, passingTests } from "../lib/evidence_testing.ts";
+import {
+  fakeType,
+  finishSkeleton,
+  passingTests,
+} from "../lib/evidence_testing.ts";
 import type { SwampRun } from "../lib/recipe_check.ts";
 
 const SPEC_PATH = new URL(
@@ -203,6 +207,7 @@ async function writeReview(
 
 /** Fill in the drafted behaviour test-first, as implement does. */
 async function implement(dir: string, test: string) {
+  await finishSkeleton(dir);
   const models = `${dir}/extensions/models`;
   const file =
     [...Deno.readDirSync(models)].find((e) => e.name.endsWith("_test.ts"))!
