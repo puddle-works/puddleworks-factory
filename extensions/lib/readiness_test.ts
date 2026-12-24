@@ -1033,3 +1033,55 @@ Deno.test("readiness: the summary says what is decided, why private, and what to
     "Visibility: private when pushed, then public on the same yes",
   );
 });
+
+// puddleworks-factory#219: what the skeleton leaves for the builder to replace
+// must be gone before an app is published.
+Deno.test("readiness: a model still holding the skeleton's stub text or untyped items blocks", () => {
+  const model = "extensions/models/obsidian_puddle_scanner.ts";
+  const done = `export const ResultSchema = z.object({
+  items: z.array(z.object({ title: z.string() })),
+});
+/** Lists every open task. */
+export function run(): Promise<Result["items"]> {
+  return Promise.resolve([]);
+}
+`;
+  const ready = assessReadiness(
+    facts({ files: [...facts().files, { path: model, text: done }] }),
+  );
+  assertEquals(ready.blockers, []);
+  for (
+    const [left, says] of [
+      [
+        " * `obsidian-puddle-scanner`. `run` is a stub: replace it with\n",
+        "stub",
+      ],
+      [
+        " * TODO(draft): implement. Returns no items until then.\n",
+        "TODO(draft)",
+      ],
+      ["  items: z.array(z.unknown()),\n", "z.unknown()"],
+    ]
+  ) {
+    const r = assessReadiness(
+      facts({
+        files: [...facts().files, { path: model, text: done + left }],
+      }),
+    );
+    assertEquals(r.ready, false, says);
+    assertEquals(r.blockers.length, 1, says);
+    assertStringIncludes(r.blockers[0], model);
+    assertStringIncludes(r.blockers[0], says);
+  }
+  // A test may name the stub text, and only the app's own models count.
+  assertEquals(
+    assessReadiness(facts({
+      files: [
+        ...facts().files,
+        { path: "extensions/models/x_test.ts", text: "// TODO(draft)\n" },
+        { path: "docs/notes.ts", text: "items: z.array(z.unknown())\n" },
+      ],
+    })).blockers,
+    [],
+  );
+});

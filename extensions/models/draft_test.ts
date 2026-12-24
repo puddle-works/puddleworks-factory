@@ -1637,13 +1637,66 @@ const SOURCE = {
 const SOURCED: AppSpec = { ...OBSIDIAN, source: SOURCE };
 
 Deno.test("render: with a source, CLAUDE.md and the README link to where the spec was agreed", () => {
-  const files = fileMap(SOURCED);
+  const url = "https://capture.example.com/requests/8f0c6a52";
+  const files = fileMap({ ...OBSIDIAN, source: { ...SOURCE, url } });
   for (const path of ["CLAUDE.md", "README.md"]) {
     const doc = files.get(path)!;
-    assertStringIncludes(doc, `[where it was agreed](${SOURCE.url})`);
+    assertStringIncludes(doc, `[where it was agreed](${url})`);
     assertStringIncludes(doc, "version 2");
     assertStringIncludes(doc, SOURCE.specHash);
   }
+});
+
+// puddleworks-factory#219: the README ships in the package, so it links to no
+// address only this machine or network can reach. CLAUDE.md stays in the repo.
+Deno.test("render: the shipped README leaves out a loopback or private spec address", () => {
+  for (
+    const url of [
+      SOURCE.url,
+      "http://127.0.0.1:3002/requests/1",
+      "http://[::1]:3002/requests/1",
+      "http://10.1.2.3/requests/1",
+      "http://192.168.0.5:3002/requests/1",
+      "http://172.20.0.1/requests/1",
+      "http://desk.local/requests/1",
+    ]
+  ) {
+    const files = fileMap({ ...OBSIDIAN, source: { ...SOURCE, url } });
+    const readme = files.get("README.md")!;
+    assertEquals(readme.includes(url), false, url);
+    assertEquals(readme.includes("where it was agreed"), false, url);
+    assertStringIncludes(readme, "version 2", url);
+    assertStringIncludes(readme, SOURCE.specHash, url);
+    assertStringIncludes(
+      files.get("CLAUDE.md")!,
+      `[where it was agreed](${url})`,
+      url,
+    );
+  }
+  // 172.32 is outside the private block, and a public name that merely
+  // starts with "local" is public.
+  for (
+    const url of ["http://172.32.0.1/r/1", "https://localhost.example.com/r/1"]
+  ) {
+    assertStringIncludes(
+      fileMap({ ...OBSIDIAN, source: { ...SOURCE, url } }).get("README.md")!,
+      `[where it was agreed](${url})`,
+      url,
+    );
+  }
+});
+
+Deno.test("render: the shipped README doesn't link to CLAUDE.md, which isn't packaged", () => {
+  const readme = fileMap(OBSIDIAN).get("README.md")!;
+  assertEquals(readme.includes("](CLAUDE.md)"), false);
+  assertStringIncludes(readme, "`CLAUDE.md`");
+});
+
+Deno.test("render: run returns the result's item type", () => {
+  const model = fileMap(OBSIDIAN).get(
+    "extensions/models/obsidian_puddle_scanner.ts",
+  )!;
+  assertStringIncludes(model, 'Promise<Result["items"]>');
 });
 
 Deno.test("render: a source with only a link gives only the link", () => {
