@@ -1,7 +1,7 @@
 {
   "extension": "@puddleworks/puddleworks-factory",
   "version": "2026.12.24.2",
-  "reviewedAt": "2026-12-24T08:59:52Z",
+  "reviewedAt": "2026-12-24T09:05:52Z",
   "dimensions": [
     {
       "id": "credentials-secrets",
@@ -40,8 +40,8 @@
     },
     {
       "id": "published-surface-hygiene",
-      "verdict": "issue",
-      "note": "LOW N2: docs/adr/0005-our-collectives-per-instance.md:42-43 still says 'A team that installed Factory before this keeps @puddleworks and @mesgme as its own until it removes them from its instance's definition', and its Status (:10-12) names only the 2026.12.24.1 change; since 2026.12.24.2 the upgrade removes that pair. ADR 0005 is not packaged. Smallest fix: one sentence in ADR 0005's Status: 'From 2026.12.24.2 the upgrade also removes the exact pair the old upgrade gave (ADR 0009, decision 2).' (S). README.md:137-147 and ADR 0009 (Status, decision 2 second paragraph, decision 6, Consequences :108-116) are true against real swamp: exact-pair removal, any other list kept including reversed order, swamp's default none afterwards, once-only (re-added pair survives), Mark's typeScope still ours. Packaged diff vs fa59b5f is only the upgrade steps, versions, README and tests; .git-history-secrets-allow is not in the archive (manifest additionalFiles: README.md, LICENSE, docs/stagecraft/factory-build.yaml). Published @puddleworks/git-history-secrets 2026.12.17.2 on a fresh clone at c93ccc8, all 72 remote branches: run 0a77baff-59dc-446e-81f5-cf49be97a053, status clean, 405 commits (= git rev-list --all --count), 14 allowed (13 fingerprints), 0 findings; each allowed value, inspected masked, is a patterned fake in a redact/visibility/prefill/draft test. Carried forward: N1 closed (rev-pf-2862b9c)."
+      "verdict": "pass",
+      "note": "N2 fixed at d035a35 (re-issue of rev-pf-c93ccc8; d035a35 touches only docs/adr/0005-our-collectives-per-instance.md and this review file, neither in the archive, hash unchanged). ADR 0005 Status (:10-13) now says from 2026.12.24.2 an instance the old upgrade gave exactly @puddleworks and @mesgme loses them (ADR 0009 decision 2); Consequences :43-45 says an older install kept the pair until 2026.12.24.2, whose upgrade removes exactly that list, and another list is kept. True against draft.ts:3533-3550 and the real-swamp results in rev-pf-c93ccc8 (pair removed from 2026.12.09.1/22.1/24.1; reversed, single, superset, mixed, [] kept). deno fmt --check clean; no other 'keeps ... until it removes them' text remains in README, docs, draft.ts or the skill. Rest unchanged from rev-pf-c93ccc8: README.md:137-147 and ADR 0009 (Status, decision 2 second paragraph, decision 6, Consequences :108-116) are true against real swamp: exact-pair removal, any other list kept including reversed order, swamp's default none afterwards, once-only (re-added pair survives), Mark's typeScope still ours. Packaged diff vs fa59b5f is only the upgrade steps, versions, README and tests; .git-history-secrets-allow is not in the archive (manifest additionalFiles: README.md, LICENSE, docs/stagecraft/factory-build.yaml). Published @puddleworks/git-history-secrets 2026.12.17.2 on a fresh clone at c93ccc8, all 72 remote branches: run 0a77baff-59dc-446e-81f5-cf49be97a053, status clean, 405 commits (= git rev-list --all --count), 14 allowed (13 fingerprints), 0 findings; each allowed value, inspected masked, is a patterned fake in a redact/visibility/prefill/draft test. Carried forward: N1 closed (rev-pf-2862b9c)."
     },
     {
       "id": "schema-strictness",
