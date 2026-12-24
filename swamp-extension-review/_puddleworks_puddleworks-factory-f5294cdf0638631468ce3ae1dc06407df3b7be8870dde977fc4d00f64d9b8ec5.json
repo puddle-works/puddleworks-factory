@@ -1,0 +1,82 @@
+{
+  "extension": "@puddleworks/puddleworks-factory",
+  "version": "2026.12.24.2",
+  "reviewedAt": "2026-12-24T08:59:52Z",
+  "dimensions": [
+    {
+      "id": "credentials-secrets",
+      "verdict": "pass",
+      "note": "Carried forward from rev-pf-2862b9c (fa59b5f..c93ccc8 changes only draft.ts's version and a new 2026.12.24.2 upgrade step, web.ts's version and a version-only step, manifest version, README.md:140-146, ADR 0009, tests, and the unpackaged .git-history-secrets-allow; full suite rerun offline: 977 pass, 1 environment-caused fail): M1 fixed: SKILL.md's settings block (run here in bash) has no org or template default; files missing org, template or collective each stop naming the key, empty or null values stop, and a full file gives ORG=acme TEMPLATE=acme/t. Nothing resolves to puddle-works; secrets are names granted from orgs/ORG (SKILL.md:558). git-history-secrets not rerun: the 7684139 diff adds no secret-shaped line (0 hits for token/key prefixes, no 32+ char high-entropy run); run 696c74af-30f6-4fa3-8769-12af21f38896 at 0f2ea8c had 14 fake fixtures only. Throwaway homes scanned for both signed-in values: 0."
+    },
+    {
+      "id": "logging-quality",
+      "verdict": "pass",
+      "note": "Carried forward from rev-pf-2862b9c (fa59b5f..c93ccc8 changes only draft.ts's version and a new 2026.12.24.2 upgrade step, web.ts's version and a version-only step, manifest version, README.md:140-146, ADR 0009, tests, and the unpackaged .git-history-secrets-allow; full suite rerun offline: 977 pass, 1 environment-caused fail): No log lines added. NEEDS_TYPESCOPE now names swamp model edit, the YAML route and --global-arg for create; swamp model edit with EDITOR worked as described on real swamp, and assess then ran. Carried forward from rev-pf-0f2ea8c (unchanged by 7684139, which touches only draft.ts's method wrapper, NEEDS_TYPESCOPE, assess/render's scope lines, prefill's latest check and the upgrade text, plus SKILL.md, README, ADR 0009 and tests): refusal messages carry no @puddleworks."
+    },
+    {
+      "id": "error-handling",
+      "verdict": "pass",
+      "note": "Carried forward from rev-pf-2862b9c (fa59b5f..c93ccc8 changes only draft.ts's version and a new 2026.12.24.2 upgrade step, web.ts's version and a version-only step, manifest version, README.md:140-146, ADR 0009, tests, and the unpackaged .git-history-secrets-allow; full suite rerun offline: 977 pass, 1 environment-caused fail): H1 and L1 fixed: scopeOf runs first in the shared method() wrapper (draft.ts:2124). Real store, offline, canary PATH: an instance created at 2026.12.22.1 with globalArguments {} and upgraded to 2026.12.24.1 got the message from all 12 methods (13 runs), both with no draft and with a rendered draft present; checkouts byte-identical, store unchanged, 0 fake gh/swamp calls (round made no push --dry-run, publication no visibility call or fetch), no @undefined anywhere. assess with an unreachable https spec refused before the fetch."
+    },
+    {
+      "id": "testing-completeness",
+      "verdict": "issue",
+      "note": "LOW T1: draft_assess_test.ts:411-427's control lists have no two-item list holding exactly one builder collective plus another, so reviewer mutants U11 (check only ours[0]) and U12 (check only ours[1]) survive the full suite (977 pass, 1 env fail). Smallest fix: add ['@puddleworks','@acme-labs'] and ['@acme-labs','@mesgme'] to that list (S). Otherwise: full suite offline with CI's permissions (deno test -A --permit-no-files): 977 pass, 1 fail, draft_test.ts:1048 (chmod 0o555 under user-namespace root). That test fails identically at 90c5708 under unshare -r and passes at both 90c5708 and c93ccc8 as uid 1000 without a user namespace (deno -A --deny-net), so it is environment-caused. fmt --check clean, check clean, lint 103 vs 102 at 90c5708 (the new jsr:@std/yaml inline import, the codebase's existing pattern; CI does not lint). Reviewer mutants of the new step: 10 of 12 killed (order-insensitive, subset, drop always, prefix match without length, toVersion 2026.12.22.2, toVersion 2026.12.24.3, step a no-op, set [] instead of delete, draft version not bumped, web step removed). The tests' stand-in store accepts any data name, including latest; the real store was exercised and the change adds no data write."
+    },
+    {
+      "id": "idempotency-resilience",
+      "verdict": "pass",
+      "note": "Carried forward from rev-pf-2862b9c (fa59b5f..c93ccc8 changes only draft.ts's version and a new 2026.12.24.2 upgrade step, web.ts's version and a version-only step, manifest version, README.md:140-146, ADR 0009, tests, and the unpackaged .git-history-secrets-allow; full suite rerun offline: 977 pass, 1 environment-caused fail): Carried forward from rev-pf-0f2ea8c (unchanged by 7684139, which touches only draft.ts's method wrapper, NEEDS_TYPESCOPE, assess/render's scope lines, prefill's latest check and the upgrade text, plus SKILL.md, README, ADR 0009 and tests): refusals leave state alone; rechecked here: every refusal left checkouts and store unchanged, and prefill's latest refusal wrote no out file and no record."
+    },
+    {
+      "id": "api-contracts",
+      "verdict": "pass",
+      "note": "Carried forward from rev-pf-2862b9c (fa59b5f..c93ccc8 changes only draft.ts's version and a new 2026.12.24.2 upgrade step, web.ts's version and a version-only step, manifest version, README.md:140-146, ADR 0009, tests, and the unpackaged .git-history-secrets-allow; full suite rerun offline: 977 pass, 1 environment-caused fail): The typeScope contract is enforced by every method (real store). M2: SKILL.md step 1 reads `swamp model get puddleworks-factory --json | jq -r '.globalArguments.typeScope // \"\"'`; real swamp's output has .globalArguments as the instance's saved values ({} gives '', after edit gives @acme), so the comparison with $COLLECTIVE works."
+    },
+    {
+      "id": "resource-management",
+      "verdict": "na",
+      "note": "Carried forward from rev-pf-2862b9c (fa59b5f..c93ccc8 changes only draft.ts's version and a new 2026.12.24.2 upgrade step, web.ts's version and a version-only step, manifest version, README.md:140-146, ADR 0009, tests, and the unpackaged .git-history-secrets-allow; full suite rerun offline: 977 pass, 1 environment-caused fail): Carried forward from rev-pf-0f2ea8c (unchanged by 7684139, which touches only draft.ts's method wrapper, NEEDS_TYPESCOPE, assess/render's scope lines, prefill's latest check and the upgrade text, plus SKILL.md, README, ADR 0009 and tests): the delta adds no files, processes, handles or external resources."
+    },
+    {
+      "id": "published-surface-hygiene",
+      "verdict": "issue",
+      "note": "LOW N2: docs/adr/0005-our-collectives-per-instance.md:42-43 still says 'A team that installed Factory before this keeps @puddleworks and @mesgme as its own until it removes them from its instance's definition', and its Status (:10-12) names only the 2026.12.24.1 change; since 2026.12.24.2 the upgrade removes that pair. ADR 0005 is not packaged. Smallest fix: one sentence in ADR 0005's Status: 'From 2026.12.24.2 the upgrade also removes the exact pair the old upgrade gave (ADR 0009, decision 2).' (S). README.md:137-147 and ADR 0009 (Status, decision 2 second paragraph, decision 6, Consequences :108-116) are true against real swamp: exact-pair removal, any other list kept including reversed order, swamp's default none afterwards, once-only (re-added pair survives), Mark's typeScope still ours. Packaged diff vs fa59b5f is only the upgrade steps, versions, README and tests; .git-history-secrets-allow is not in the archive (manifest additionalFiles: README.md, LICENSE, docs/stagecraft/factory-build.yaml). Published @puddleworks/git-history-secrets 2026.12.17.2 on a fresh clone at c93ccc8, all 72 remote branches: run 0a77baff-59dc-446e-81f5-cf49be97a053, status clean, 405 commits (= git rev-list --all --count), 14 allowed (13 fingerprints), 0 findings; each allowed value, inspected masked, is a patterned fake in a redact/visibility/prefill/draft test. Carried forward: N1 closed (rev-pf-2862b9c)."
+    },
+    {
+      "id": "schema-strictness",
+      "verdict": "pass",
+      "note": "Carried forward from rev-pf-2862b9c (fa59b5f..c93ccc8 changes only draft.ts's version and a new 2026.12.24.2 upgrade step, web.ts's version and a version-only step, manifest version, README.md:140-146, ADR 0009, tests, and the unpackaged .git-history-secrets-allow; full suite rerun offline: 977 pass, 1 environment-caused fail): Carried forward from rev-pf-0f2ea8c (unchanged by 7684139, which touches only draft.ts's method wrapper, NEEDS_TYPESCOPE, assess/render's scope lines, prefill's latest check and the upgrade text, plus SKILL.md, README, ADR 0009 and tests): GlobalArgsSchema.typeScope has no default and keeps ^@[a-z0-9-]+$; scopeOf repeats it in the wrapper."
+    },
+    {
+      "id": "lifetime-gc",
+      "verdict": "na",
+      "note": "Carried forward from rev-pf-2862b9c (fa59b5f..c93ccc8 changes only draft.ts's version and a new 2026.12.24.2 upgrade step, web.ts's version and a version-only step, manifest version, README.md:140-146, ADR 0009, tests, and the unpackaged .git-history-secrets-allow; full suite rerun offline: 977 pass, 1 environment-caused fail): Carried forward from rev-pf-0f2ea8c (unchanged by 7684139, which touches only draft.ts's method wrapper, NEEDS_TYPESCOPE, assess/render's scope lines, prefill's latest check and the upgrade text, plus SKILL.md, README, ADR 0009 and tests): resource lifetimes and garbage collection are unchanged."
+    },
+    {
+      "id": "crud-completeness",
+      "verdict": "na",
+      "note": "Carried forward from rev-pf-2862b9c (fa59b5f..c93ccc8 changes only draft.ts's version and a new 2026.12.24.2 upgrade step, web.ts's version and a version-only step, manifest version, README.md:140-146, ADR 0009, tests, and the unpackaged .git-history-secrets-allow; full suite rerun offline: 977 pass, 1 environment-caused fail): Carried forward from rev-pf-0f2ea8c (unchanged by 7684139, which touches only draft.ts's method wrapper, NEEDS_TYPESCOPE, assess/render's scope lines, prefill's latest check and the upgrade text, plus SKILL.md, README, ADR 0009 and tests): no resource kind and no create/update/delete path added."
+    },
+    {
+      "id": "preflight-checks",
+      "verdict": "pass",
+      "note": "Carried forward from rev-pf-2862b9c (fa59b5f..c93ccc8 changes only draft.ts's version and a new 2026.12.24.2 upgrade step, web.ts's version and a version-only step, manifest version, README.md:140-146, ADR 0009, tests, and the unpackaged .git-history-secrets-allow; full suite rerun offline: 977 pass, 1 environment-caused fail): Wrapper preflight runs before any read, write or call (real store; M13/M14 mutants killed). M2 fixed for the skill: step 1 stops on typeScope != $COLLECTIVE (block run against real JSON shape). ADR 0009 states that outside the skill an old explicit @puddleworks instance keeps naming @puddleworks until edited."
+    },
+    {
+      "id": "instance-names",
+      "verdict": "pass",
+      "note": "Carried forward from rev-pf-2862b9c (fa59b5f..c93ccc8 changes only draft.ts's version and a new 2026.12.24.2 upgrade step, web.ts's version and a version-only step, manifest version, README.md:140-146, ADR 0009, tests, and the unpackaged .git-history-secrets-allow; full suite rerun offline: 977 pass, 1 environment-caused fail): L3 fixed: prefill refuses a title that slugs to latest ('Latest', 'LATEST!') before writing (real store: no out file, no prefill-latest). Carried forward from rev-pf-0f2ea8c (unchanged by 7684139, which touches only draft.ts's method wrapper, NEEDS_TYPESCOPE, assess/render's scope lines, prefill's latest check and the upgrade text, plus SKILL.md, README, ADR 0009 and tests): render and reuse refuse latest; every other data name is prefixed; swamp reserves only latest."
+    },
+    {
+      "id": "data-access",
+      "verdict": "pass",
+      "note": "Carried forward from rev-pf-2862b9c (fa59b5f..c93ccc8 changes only draft.ts's version and a new 2026.12.24.2 upgrade step, web.ts's version and a version-only step, manifest version, README.md:140-146, ADR 0009, tests, and the unpackaged .git-history-secrets-allow; full suite rerun offline: 977 pass, 1 environment-caused fail): Carried forward from rev-pf-0f2ea8c (unchanged by 7684139, which touches only draft.ts's method wrapper, NEEDS_TYPESCOPE, assess/render's scope lines, prefill's latest check and the upgrade text, plus SKILL.md, README, ADR 0009 and tests): no change to what is read."
+    },
+    {
+      "id": "version-upgrades",
+      "verdict": "pass",
+      "note": "L2 fixed. draft.ts:3533-3550 adds a 2026.12.24.2 step that drops ourCollectives only when it is exactly ['@puddleworks','@mesgme'] in that order; web.ts:128-134 adds a version-only step; manifest, both behaviors and the last toVersion agree (package_test). Real swamp 20261217.182908.0, offline, stale instance YAMLs run through assess (candidates @mesgme/stock and @puddleworks/stock2): the pair at typeVersion 2026.12.09.1, 2026.12.22.1, 2026.12.24.1 and (impossible in practice) 2026.12.04.2 was saved back at 2026.12.24.2 with ourCollectives absent, and both candidates were external (schema default []). Kept unchanged: reversed order, @puddleworks alone, @mesgme alone, pair+@acme-labs, @acme-labs, [], [@puddleworks,@acme-labs], [@acme-labs,@mesgme], [@puddleworks,@mesgme,@mesgme]; absent stays absent; pre-2026.12.09.1 with none gets []. Step-once: an instance already at 2026.12.24.2 holding the pair kept it; after the upgrade, swamp model edit adding the pair back was kept on the next run. Mark-shaped instance (typeScope @puddleworks + pair at 2026.12.24.1): @puddleworks stays ours via typeScope, @mesgme becomes external, as ADR 0009 says. The web step was not run under real swamp (serve is a server); it is the identity function."
+    }
+  ]
+}

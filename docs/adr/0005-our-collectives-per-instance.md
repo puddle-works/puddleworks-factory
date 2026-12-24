@@ -9,7 +9,8 @@ request.
 
 Decision 3 is replaced by [ADR 0009](0009-typescope-has-no-default.md): from
 2026.12.24.1 the upgrade gives an instance with no `ourCollectives` an empty
-list.
+list, and from 2026.12.24.2 an instance that the old upgrade gave exactly
+`@puddleworks` and `@mesgme` loses them when it upgrades (ADR 0009, decision 2).
 
 ## Context
 
@@ -39,8 +40,9 @@ works for it.
 ## Consequences
 
 - Another team's first verdict no longer sends it to a Puddleworks repository.
-- A team that installed Factory before this keeps `@puddleworks` and `@mesgme`
-  as its own until it removes them from its instance's definition.
+- A team that installed Factory before this kept `@puddleworks` and `@mesgme` as
+  its own until 2026.12.24.2, whose upgrade removes exactly that list (ADR 0009,
+  decision 2). An instance that set another list keeps it.
 - An instance that records no `typeVersion` isn't upgraded by swamp, so it gets
   the new default, its `typeScope` alone.
 - puddlerouter's default allowlist (`@swamp/*`, `@mesgme/*`, `@webframp/*`,
