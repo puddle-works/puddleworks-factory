@@ -1322,10 +1322,25 @@ Deno.test("package: the skill says what guards the request being built, and what
   assertEquals(flat.includes("had no review round yet"), false);
   // What assess records for the verdict, as lib/assess.ts sets it.
   const step2 = (await section("Step 2:")).replace(/\s+/g, " ");
-  assertStringIncludes(step2, "`chosen.method` is null");
+  // #168: a home candidate gives the closest method; extend alone gives none.
+  assertStringIncludes(step2, "`chosen.method` is the closest home method");
   assertStringIncludes(
     step2,
-    "`chosen.type` is that extension's type when one of the candidates",
+    "or null when the verdict came from `extend` alone",
+  );
+  assertStringIncludes(
+    step2,
+    "`chosen.type` is then that extension's type when one of the candidates",
+  );
+  assertStringIncludes(step2, "fewest failed checks, then the first listed");
+  // The stop for what the app rules out is in the extend path.
+  const extendPath = (await section("Changing an app for another request"))
+    .replace(/\s+/g, " ");
+  assertStringIncludes(extendPath, "needsOutOfScope");
+  assertStringIncludes(extendPath, "--input assessment=A");
+  assertStringIncludes(
+    extendPath,
+    "Readiness checks the phrases of every request",
   );
   // A key is safe on a disk that ignores case.
   const input = (await section("Input")).replace(/\s+/g, " ");

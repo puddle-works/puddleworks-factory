@@ -328,6 +328,12 @@ each method that might do the job, judge five fit checks, true or false:
 - `output`: it can be shown as text with `each`, `template` and `empty`; for a
   schedule, it is the outcome asked for, with nothing added.
 
+For a method of one of our own extensions, also judge `home`: the request falls
+within that extension's stated domain (its `spec/app-spec.json` purpose), needs
+nothing on its out-of-scope list and breaks none of what it promises. A method
+that fails a check can still be home: that is the change to make. Leave `home`
+out, or false, for anyone else's extension.
+
 Check for a recipe already written too. Recipes are read in `DESK` (its
 recipes model is usually named `recipes`), so every recipes command passes both
 `--repo-dir DESK` and `--input repoDir=DESK`: without the input, they read
@@ -360,7 +366,10 @@ Write the candidates to `SP/candidates.json` (`[]` if the search found nothing):
 ```json
 [{"extension": "@webframp/github", "type": "@webframp/github", "method": "get_repo_info",
   "checks": {"wholeJob": false, "readOnly": true, "inputs": true, "settings": true, "output": false},
-  "note": "covers only a named GitHub repo; no file path"}]
+  "note": "covers only a named GitHub repo; no file path"},
+ {"extension": "$COLLECTIVE/vault-scanner", "type": "$COLLECTIVE/vault-scanner", "method": "run",
+  "checks": {"wholeJob": false, "readOnly": true, "inputs": true, "settings": true, "output": false},
+  "note": "lists open tasks; the request wants notes by tag", "home": true}]
 ```
 
 Then record the verdict, with `A` a short lowercase name for the request (the
@@ -375,12 +384,16 @@ swamp data query 'behavior("puddleworks-factory") && name == "assessment-A"' \
 ```
 
 Leave out `--input matches=…` when the spec has no recipe examples; with
-examples, a phrase with no line in it stops the run. When the request is to
-change one of our own extensions that is already built, add
-`--input extend=$COLLECTIVE/NAME`, with `NAME` that app's name: if nothing
-existing fits exactly, the verdict is then `extend-our-extension` rather than
-`build-functionality`. An extension outside our collectives (`$COLLECTIVE`
-and any the model's `ourCollectives` lists) is refused. Show the user the verdict,
+examples, a phrase with no line in it stops the run. With no exact fit, a
+candidate of ours with `home: true` makes the verdict `extend-our-extension`:
+the home method with the fewest failed checks, then the first listed, is
+`chosen`, and `reason` names the checks it failed. An exact fit, ours or
+anyone else's, still wins, since it builds no code. When you know the request
+changes one of our own extensions that is already built but no method of it
+was a candidate, add `--input extend=$COLLECTIVE/NAME`, with `NAME` that app's
+name. With home candidates, `extend` must name one of them. An extension outside
+our collectives (`$COLLECTIVE` and any the model's `ourCollectives` lists) is
+refused. Show the user the verdict,
 its reason, the recipe each phrase matched and each candidate with the checks it
 failed, and ask with `AskUserQuestion` whether to act on it; choosing someone
 else's extension over a new build is their call.
@@ -390,10 +403,12 @@ else's extension over a new build is their call.
   `workflow-in-our-extension` or `workflow-app`: build no app. Follow
   **Reusing an existing extension** below instead of steps 3 to 12.
 - A yes to `extend-our-extension`: build no new app. `chosen.extension` is the
-  app to change, in its own repo. `chosen.method` is null, since the method
-  doesn't exist yet, and `chosen.type` is that extension's type when one of the
+  app to change, in its own repo. `chosen.method` is the closest home method,
+  or null when the verdict came from `extend` alone, since the method doesn't
+  exist yet; `chosen.type` is then that extension's type when one of the
   candidates was a method of it, and null when none was. Follow **Changing an
-  app for another request** below instead of steps 3 to 5.
+  app for another request** below instead of steps 3 to 5, passing `A` as its
+  `assessment`.
 
 ## Step 3: Prefill an app spec from an outcome spec
 
@@ -2008,9 +2023,17 @@ Make the branch from the app's `main`, as step 4 does, but name it
 hyphens), and use its worktree as `W`. Skip the template clean-up. Then, from
 the swamp repo of step 1:
 
+Before running it, compare what the request needs with the app's out-of-scope
+list in `W/spec/app-spec.json`. If it needs anything on it, pass each item, as
+written there, in `needsOutOfScope` (for example
+`--input 'needsOutOfScope=["Writing to the vault"]'`): the run then stops and
+writes nothing, and you agree with the user taking each item off, or narrowing
+the request, before running it again without them. Pass step 2's `A` as
+`assessment` when there was one:
+
 ```bash
 swamp workflow run @puddleworks/puddleworks-factory-extend --input name=NAME \
-  --input outcomeSpec=OUTCOME --input targetDir=W --json \
+  --input outcomeSpec=OUTCOME --input targetDir=W --input assessment=A --json \
   | jq -r '.status + " " + ([.jobs[].steps[] | select(.status=="failed") | .error] | join(" | "))'
 ```
 
@@ -2036,6 +2059,9 @@ manifest or docs. On `failed`:
 | `Rename it (git mv`                           | The first request's folder isn't named from its id     | Rename it as the message says, commit, run it again             |
 | `No draft`                                    | This swamp repo's model didn't build the app           | Run it from the one that did                                    |
 | `spec/app-spec.json` (missing, or not valid)  | The app's own spec can't be read or brought up to date | Fix it in `W`, then run it again                                |
+| `rules out today`                             | `needsOutOfScope` listed something                     | Agree it with the user, change the app spec, run it again       |
+| `No assessment can be read`                   | `assessment` names no record                           | Use step 2's `A`, or leave `assessment` blank                   |
+| `not to extend NAME`                          | The assessment is of another app, or another verdict   | Use this request's assessment for this app                      |
 
 Commit what it wrote untouched, so the diff shows it:
 
@@ -2044,7 +2070,15 @@ git -C W add spec/
 git -C W commit -q -m "Take NAME to request ID"
 ```
 
-Show the user the plan. If the request changes the app's purpose, inputs,
+Show the user the plan. With an assessment, its **Where the change goes** names
+the closest method, the fit checks it failed and what that makes the change: a
+new method, a new input or a broader output; without one, write those in.
+**Compatibility** lists today's inputs and settings, which keep their names and
+behaviour: a new required setting, or a new required input on an existing
+method, is breaking, so agree it with the user. **Invariants** lists what the
+app must never do, from its out-of-scope list; step 6's plan names a test for
+each. Readiness checks the phrases of every request the app serves, not only
+this one's, so the change can't break an earlier request. If the request changes the app's purpose, inputs,
 settings, output, out-of-scope list or delivery, agree each change with the
 user and write it into `W/spec/app-spec.json`, as step 3 does; something the
 request puts in scope may be on the app's out-of-scope list today. The request's

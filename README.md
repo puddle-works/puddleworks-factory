@@ -619,8 +619,32 @@ its own, and lists the request in `spec/app-spec.json`'s `requests`:
 swamp workflow run @puddleworks/puddleworks-factory-extend \
   --input name=obsidian-puddle-scanner \
   --input outcomeSpec=$HOME/exports/send-orders.outcome-spec.v1.json \
-  --input targetDir=$HOME/dev/obsidian-puddle-scanner-send-orders
+  --input targetDir=$HOME/dev/obsidian-puddle-scanner-send-orders \
+  --input assessment=send-orders
 ```
+
+`assess` points here on its own
+([ADR 0010](https://github.com/puddle-works/puddleworks-factory/blob/main/docs/adr/0010-extend-keeps-app-spec-v1-and-request-folders.md)).
+When the builder marks a candidate method of one of our own extensions as the
+request's `home` (the request belongs in that extension, even though the method
+fails some fit checks), and nothing fits exactly, the verdict is
+`extend-our-extension`. It chooses the home method with the fewest failed
+checks, then the one listed first, and says which checks it failed: those are
+what the change must fix. An exact fit anywhere still wins, because it needs no
+new code.
+
+`assessment` names that assessment. The change plan then says which method is
+closest, which checks it failed, and whether the change is a new method, a new
+input or a broader output. Without it, the plan asks the builder to write that
+in. Every change plan also lists today's inputs and settings, which must keep
+their names and behaviour (a new required one is a breaking change, for the user
+to agree), and what the app must never do, from its out-of-scope list, each
+needing a test.
+
+If the request needs something the app rules out today, list it in
+`needsOutOfScope` (for example
+`--input 'needsOutOfScope=["Writing to the vault"]'`). `extend` then stops,
+names each item and writes nothing, so the change is agreed with the user first.
 
 Neither drafts a skeleton or touches the code, tests, manifest or docs: work
 from the change plan, on a branch of the app's repo, then run the visibility
@@ -649,11 +673,13 @@ text that looks like a secret. An app with no later request is revised whatever
 its request's id; when the id is too long to name a folder, that request's files
 stay in `spec/`. Both refuse a first request's folder that is not named this
 way. It has its own eight review rounds, readiness checks its acceptance
-criteria, its map and its phrases, and its build result names it as the `source`
-and carries the recipes that answer its phrases. The records of the request the
-app was built for keep the app's own names (`readiness-NAME`) and are not
-changed. Which request is being built is in `requests-NAME`; `revise` for
-another of the app's requests makes that one the request being built again.
+criteria, its map and its phrases, and the phrases of every other request the
+app serves, so the change can't break an earlier one (a failure names that
+request's folder), and its build result names it as the `source` and carries the
+recipes that answer its phrases. The records of the request the app was built
+for keep the app's own names (`readiness-NAME`) and are not changed. Which
+request is being built is in `requests-NAME`; `revise` for another of the app's
+requests makes that one the request being built again.
 
 One request is built at a time, and `round`, `readiness` and `result` file what
 they find under it, so each request needs a branch and checkout of its own.
