@@ -145,6 +145,25 @@ const CASES: Array<{
     must: [["issue 9 of x/y", ["9", "x/y"]]],
     mustNot: ["issue 9 of 1", "issue of x/y"],
   },
+  {
+    // #229: the closing mark is not part of the repo, but a dot inside it is.
+    what: "a repo at the end, with or without closing punctuation",
+    phrases: ["inspect puddleworks/recipes"],
+    pieces: [{ name: "repo", shape: "repo" }],
+    must: [
+      ["inspect owner/repo.", ["owner/repo"]],
+      ["inspect owner/repo...", ["owner/repo"]],
+      ["inspect owner/repo?", ["owner/repo"]],
+      ["inspect owner/repo!", ["owner/repo"]],
+      ["inspect owner/repo .", ["owner/repo"]],
+      ["inspect owner/repo.js", ["owner/repo.js"]],
+      ["inspect owner/my.repo", ["owner/my.repo"]],
+      ["inspect owner/repo-1", ["owner/repo-1"]],
+      ["inspect o/r", ["o/r"]],
+      ["inspect o.x/r.", ["o.x/r"]],
+    ],
+    mustNot: ["inspect owner/", "inspect owner/."],
+  },
 ];
 
 for (const c of CASES) {
