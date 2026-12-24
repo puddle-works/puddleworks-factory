@@ -3206,7 +3206,7 @@ async function carriedReview(
  */
 export const model = {
   type: "@puddleworks/puddleworks-factory/draft",
-  version: "2026.12.24.4",
+  version: "2026.12.24.5",
   upgrades: [
     {
       toVersion: "2026.10.16.2",
@@ -3697,6 +3697,19 @@ export const model = {
         "no dot, 100.64/10), and the skill's Initial-commit check hides " +
         "only GitHub's no-reply addresses. No data migration required: " +
         "records written before are read as before.",
+      upgradeAttributes: (old: Record<string, unknown>) => old,
+    },
+    {
+      toVersion: "2026.12.24.5",
+      description:
+        "assess extends the home candidate of ours with the fewest failed " +
+        "checks when nothing fits exactly, with no extend input needed; an " +
+        "extend input must name a home extension when there is one (#168). " +
+        "readiness checks the phrases of every request an app serves. extend " +
+        "takes needsOutOfScope, which stops it, and assessment, whose closest " +
+        "method and failed checks go in the change plan, which also lists " +
+        "what stays compatible and the app's invariants. No data migration " +
+        "required: a recorded assessment's candidates read home as false.",
       upgradeAttributes: (old: Record<string, unknown>) => old,
     },
   ],
