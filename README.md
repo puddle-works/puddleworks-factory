@@ -439,11 +439,13 @@ any process the tests started too. The app's own model files must have nothing
 left from the skeleton: the sentence calling `run` a stub, `TODO(draft)`, or
 result `items` still typed `z.unknown()`. The README the skeleton writes, which
 ships in the package, names `CLAUDE.md` without linking to it, and leaves out a
-spec address only this machine or network can open (localhost, a private block,
-a `.local` name), keeping the version and hash; `CLAUDE.md`, which doesn't ship,
-keeps the link. Once round 2 is recorded, anything that ships is frozen: a later
-change blocks until it is undone or the user grants another round. The summary
-fits on one screen: confirm publishing against it.
+spec address only this machine or network can open (localhost, a private or
+shared block such as 10.x or 100.64.x, a link-local address, a `.local` name or
+a name with no dot, also when written as IPv6 or with a trailing dot), keeping
+the version and hash; `CLAUDE.md`, which doesn't ship, keeps the link. Once
+round 2 is recorded, anything that ships is frozen: a later change blocks until
+it is undone or the user grants another round. The summary fits on one screen:
+confirm publishing against it.
 
 Write the build result once the draft is pushed. Add `pullRequest` once the pull
 request is open, and `publishedVersion` with `publishedVisibility` once it is

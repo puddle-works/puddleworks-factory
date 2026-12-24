@@ -414,26 +414,38 @@ function wrongFor(i: SpecInput): string {
 
 /**
  * Whether a URL's host can only be reached from this machine or its network:
- * loopback, link-local, a private block or a .local name. One that isn't a
- * URL counts too, so nothing unreadable is published.
+ * loopback, the unspecified address, link-local, a private or shared block
+ * (100.64/10), a .local name or a name with no dot. An IPv4 address written
+ * as IPv6 (`[::ffff:127.0.0.1]`) counts as that IPv4 address, and a name's
+ * trailing dot is ignored. One that isn't a URL counts too, so nothing
+ * unreadable is published.
  */
 export function localAddress(url: string): boolean {
   let host: string;
   try {
-    host = new URL(url).hostname.toLowerCase().replace(/^\[|\]$/g, "");
+    host = new URL(url).hostname.toLowerCase().replace(/^\[|\]$/g, "")
+      .replace(/\.$/, "");
   } catch {
     return true;
+  }
+  // URL parsing writes ::ffff:127.0.0.1 as ::ffff:7f00:1.
+  const mapped = host.match(/^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
+  if (mapped) {
+    const [hi, lo] = [parseInt(mapped[1], 16), parseInt(mapped[2], 16)];
+    host = [hi >> 8, hi & 255, lo >> 8, lo & 255].join(".");
   }
   if (
     host === "localhost" || host.endsWith(".localhost") ||
     host.endsWith(".local") || host === "0.0.0.0" || host === "::1" ||
+    host === "::" || !/[.:]/.test(host) ||
     /^f[cd][0-9a-f]{2}:/.test(host) || /^fe80:/.test(host)
   ) return true;
   const v4 = host.match(/^(\d+)\.(\d+)\.\d+\.\d+$/);
   if (!v4) return false;
   const [a, b] = [Number(v4[1]), Number(v4[2])];
   return a === 127 || a === 10 || (a === 192 && b === 168) ||
-    (a === 172 && b >= 16 && b <= 31) || (a === 169 && b === 254);
+    (a === 172 && b >= 16 && b <= 31) || (a === 169 && b === 254) ||
+    (a === 100 && b >= 64 && b <= 127);
 }
 
 /**

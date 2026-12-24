@@ -1660,6 +1660,19 @@ Deno.test("render: the shipped README leaves out a loopback or private spec addr
       "http://192.168.0.5:3002/requests/1",
       "http://172.20.0.1/requests/1",
       "http://desk.local/requests/1",
+      "http://169.254.1.1/requests/1",
+      "http://[fd12::1]/requests/1",
+      "http://[fe80::1]/requests/1",
+      // MC-PF3 L2: a v4-mapped loopback, the unspecified v6 address, a
+      // trailing-dot name, a name with no dot and the shared 100.64/10 block.
+      "http://[::ffff:127.0.0.1]:3002/requests/1",
+      "http://[::ffff:10.0.0.1]/requests/1",
+      "http://[::]:3002/requests/1",
+      "http://localhost.:3002/requests/1",
+      "http://desk.local./requests/1",
+      "http://desk:3002/requests/1",
+      "http://100.64.0.1/requests/1",
+      "http://100.127.255.254/requests/1",
     ]
   ) {
     const files = fileMap({ ...OBSIDIAN, source: { ...SOURCE, url } });
@@ -1674,10 +1687,17 @@ Deno.test("render: the shipped README leaves out a loopback or private spec addr
       url,
     );
   }
-  // 172.32 is outside the private block, and a public name that merely
-  // starts with "local" is public.
+  // 172.32 and 100.128 are outside the private blocks, a public name that
+  // merely starts with "local" is public, and so are a public name with a
+  // trailing dot and a v4-mapped public address.
   for (
-    const url of ["http://172.32.0.1/r/1", "https://localhost.example.com/r/1"]
+    const url of [
+      "http://172.32.0.1/r/1",
+      "https://localhost.example.com/r/1",
+      "http://100.128.0.1/r/1",
+      "https://example.com./r/1",
+      "http://[::ffff:8.8.8.8]/r/1",
+    ]
   ) {
     assertStringIncludes(
       fileMap({ ...OBSIDIAN, source: { ...SOURCE, url } }).get("README.md")!,
