@@ -1645,14 +1645,17 @@ const SHELLS = [["bash"], ...(await hasShell("zsh") ? [["zsh", "-f"]] : [])];
  * Step 4's block that finds or makes the draft branch's worktree, run in an
  * app checkout ("my app", app name widget) cloned from an origin that main
  * and, if asked, draft/widget are on. `before` runs first, given the clone,
- * the folder it is in and the origin. Returns the block's exit code and last
- * line, and the clone.
+ * the folder it is in and the origin, and may return more environment for the
+ * block. Returns the block's exit code and last line, and the clone.
  */
 async function draftWorktree(
   shell: string[],
   remoteDraft: boolean,
-  before: (app: string, base: string, origin: string) => Promise<void> =
-    async () => {},
+  before: (
+    app: string,
+    base: string,
+    origin: string,
+  ) => Promise<void | Record<string, string>> = async () => {},
 ) {
   const skill = await Deno.readTextFile(SKILL);
   const at = skill.indexOf("```bash\ngit -C APP fetch origin --quiet");
@@ -1673,13 +1676,13 @@ async function draftWorktree(
     await git(origin, "checkout", "-q", "main");
   }
   await git(base, "clone", "-q", origin, "my app");
-  await before(app, base, origin);
+  const env = await before(app, base, origin);
   const out = await new Deno.Command(shell[0], {
     args: [...shell.slice(1), "-c", block],
     cwd: "/",
     stdout: "piped",
     stderr: "piped",
-    env: GIT_ENV,
+    env: { ...GIT_ENV, ...(env ?? {}) },
   }).output();
   const lines = new TextDecoder().decode(out.stdout).trim().split("\n");
   return {
@@ -1854,6 +1857,37 @@ for (const shell of SHELLS) {
       assertStringIncludes(got.stderr, "tell the user");
       assertStringIncludes(got.stderr, "could not fast-forward draft/widget");
       assertEquals(/^(new|re-draft) /.test(got.last), false, got.last);
+    },
+  );
+
+  // #182: git worktree add can succeed without a worktree on draft/NAME; the
+  // guard after it stops, rather than going on with no checkout.
+  run(
+    "stops when worktree add succeeds but no worktree is on the draft branch",
+    false,
+    async (_app, base) => {
+      const real = (await new Deno.Command("sh", {
+        args: ["-c", "command -v git"],
+        stdout: "piped",
+      }).output()).stdout;
+      const gitPath = new TextDecoder().decode(real).trim();
+      await Deno.mkdir(`${base}/bin`);
+      await Deno.writeTextFile(
+        `${base}/bin/git`,
+        `#!/bin/sh
+for a in "$@"; do [ "$a" = add ] && seen_add=1; [ "$a" = worktree ] && seen_wt=1; done
+if [ -n "$seen_wt" ] && [ -n "$seen_add" ]; then exit 0; fi
+exec "${gitPath}" "$@"
+`,
+      );
+      await Deno.chmod(`${base}/bin/git`, 0o755);
+      return { PATH: `${base}/bin:${Deno.env.get("PATH") ?? ""}` };
+    },
+    (got) => {
+      assertEquals(got.code === 0, false, got.last);
+      assertStringIncludes(got.stderr, "no worktree is on draft/widget");
+      assertStringIncludes(got.stderr, "tell the user");
+      assertEquals(/^(new|re-draft) /.test(got.last ?? ""), false, got.last);
     },
   );
 
