@@ -1834,9 +1834,16 @@ workflow, `repository` and `path` that package's repo and the recipe file,
 `buildRef` its published commit, `published` its version and visibility, and
 `examples` from running `match` and `execute` on each phrase in `DESK`, with
 both flags as in step 2, and `recipe` the matched recipe's `id` and `empty` from
-its tag with the phrases it answered. If that recipe's `empty` isn't the agreed
-`whenEmpty`, exactly, Capture won't release on it: say so, rather than editing
-either. Save it
+its tag with the phrases it answered. Capture releases only when
+`recipe.phrases` holds each agreed phrase, compared as plain strings. So fill
+`recipe.phrases` from the outcome spec, not from the tag, including a recipe
+whose tag has only a `pattern` and no phrase list: each agreed
+`recipe.examples[].phrase`, copied exactly as the outcome spec writes it, for
+which `match` in `DESK` returned `matched: true` with that recipe's `id`. Never
+add a phrase that wasn't checked; leave out one that didn't match. If you leave
+out any agreed phrase, tell the user Capture won't release on this result. If
+that recipe's `empty` isn't the agreed `whenEmpty`, exactly, Capture won't
+release on it: say so, rather than editing either. Save it
 as `SP/NAME.build-result.json` and record it, as step 13 says, as the outcome
 owner or a builder on the request. Then tell the user the recipe, the
 extension, and links to it on `https://swamp-club.com/extensions/EXTENSION`

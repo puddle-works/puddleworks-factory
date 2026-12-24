@@ -2288,3 +2288,25 @@ Deno.test("package: step 4's Initial-commit check hides only GitHub no-reply add
     await Deno.remove(dir, { recursive: true });
   }
 });
+
+// #144 (comment): on the `done` path the builder fills recipe.phrases by
+// hand, so the skill says where they come from for a recipe matched by a
+// pattern, and never to add one that wasn't checked.
+Deno.test("the done path says which phrases go in recipe.phrases", async () => {
+  const reuse = await section("Reusing an existing extension");
+  const at = reuse.indexOf("### `done`");
+  assertEquals(at >= 0, true);
+  const done = reuse.slice(at, reuse.indexOf("\n### ", at + 1))
+    .replace(/\s+/g, " ");
+  for (
+    const want of [
+      "`recipe.phrases`",
+      "`recipe.examples[].phrase`",
+      "copied exactly as the outcome spec writes it",
+      "`matched: true` with that recipe's `id`",
+      "including a recipe whose tag has only a `pattern`",
+      "Never add a phrase that wasn't checked",
+      "Capture won't release on this result",
+    ]
+  ) assertStringIncludes(done, want);
+});

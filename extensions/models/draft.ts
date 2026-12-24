@@ -4530,6 +4530,22 @@ export const model = {
         const turning = same && !finishing && recorded !== null &&
           recorded.building !== (later ? id : null) &&
           (!later || entry !== null);
+        // A stopped run whose plan was deleted since: the outcome spec is at
+        // this version but nothing records it, so it isn't met (#144).
+        // A v1 file with no version on record is the build's own, which has
+        // no plan.
+        if (
+          same && metVersion < to && (metVersion > 0 || to > 1) &&
+          !finishing && !turning
+        ) {
+          throw new Error(
+            `${old.path} is at version ${to}, but ${args.name} is recorded at ${
+              metVersion ? `version ${metVersion}` : "no version"
+            } ` +
+              `and ${planPath} is missing, so the run that wrote it stopped before its record ` +
+              `and can't be finished. Delete ${old.path} and run revise again; nothing was written.`,
+          );
+        }
         if (to <= from && !finishing && !turning) {
           throw new Error(
             `${args.name} already meets version ${from} of the spec; this is version ${to}.`,
@@ -4611,6 +4627,11 @@ export const model = {
           );
         }
         const recordedAt = new Date().toISOString();
+        // The spec on record, given again in a checkout that had fallen
+        // behind: the same build, so what was published of it still is, as
+        // extend keeps it (#179). asRecorded above has refused another spec
+        // at that version.
+        const onRecord = held?.version === to;
         const draftRecord = later || turning ? null : checkedResource("draft", {
           ...draft.data,
           source,
@@ -4625,8 +4646,9 @@ export const model = {
               },
             }
             : {}),
-          // A readiness check from before now was of the old phrases.
-          renderedAt: recordedAt,
+          // A readiness check from before now was of the old phrases. At the
+          // version on record nothing was drafted or revised since.
+          renderedAt: onRecord ? draft.data.renderedAt : recordedAt,
         });
         // The requests record says which request is being built. An app no
         // later request has changed has none, and needs none.
@@ -4645,6 +4667,9 @@ export const model = {
                 ),
                 targetDir: root,
                 recordedAt,
+                ...(onRecord && entry?.published !== undefined
+                  ? { published: entry.published }
+                  : {}),
               })
               : recorded?.requests ?? [],
             ...(left ? { left } : {}),
@@ -5314,6 +5339,18 @@ export const model = {
         const committed = counts(version, contentHash)
           ? await textAt(run, root, "HEAD", file)
           : null;
+        // Say so when a committed report is passed over, so the caller can
+        // tell why a review is asked for instead (#161).
+        if (
+          !committed && building &&
+          (await textAt(run, root, "HEAD", file)) !== null
+        ) {
+          context.logger.info(
+            "The report committed at {file} isn't counted: this build has " +
+              "had a round, and no recorded round is of this content",
+            { file },
+          );
+        }
         if (decision.kind === "same") {
           round = decision.round;
           fresh = false;
