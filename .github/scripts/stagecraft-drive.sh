@@ -120,7 +120,9 @@ mkdir "$work/swamp" && cd "$work/swamp"
 git init -q && swamp repo init --json > /dev/null
 swamp extension source add "$factory" --json > /dev/null
 swamp extension trust add puddleworks --json > /dev/null
-swamp behavior create @puddleworks/puddleworks-factory/draft puddleworks-factory --json > /dev/null
+# typeScope has no default (ADR 0009); this CI's own drafts are Puddleworks'.
+swamp behavior create @puddleworks/puddleworks-factory/draft puddleworks-factory \
+  --global-arg 'typeScope=\@puddleworks' --json > /dev/null
 swamp extension pull @swamp/stagecraft@2026.11.11.1 --json > /dev/null
 swamp behavior create @swamp/stagecraft/tracker board --global-arg prefix=fb --json > /dev/null
 swamp behavior create @swamp/stagecraft/factory fb --global-arg tracker=board --json > /dev/null

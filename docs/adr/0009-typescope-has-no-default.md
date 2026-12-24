@@ -121,6 +121,13 @@ with nothing recorded.
   `"template":
   "puddle-works/puddle-template"` and
   `"collective": "@puddleworks"` if it lacks them.
+- Factory's own CI scripts (`.github/scripts/sandbox-dry-run.sh` and
+  `stagecraft-drive.sh`) create the draft behavior with
+  `--global-arg 'typeScope=\@puddleworks'`, since their drafts are Puddleworks'
+  own. Until 2026.12.24.8 they passed none, so from 2026.12.24.1 every CI run
+  stopped at the sandbox dry run on render's typeScope refusal, and the
+  Stagecraft drive's render refused for typeScope before it checked the branch.
+  A package test checks that both scripts pass one.
 - No app repo is made in Puddleworks' organisation, from its template, or with
   its organisation's secrets unless the user names them.
 - An app can't be named `latest`. No app could be recorded under that name

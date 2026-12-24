@@ -16,8 +16,9 @@ mkdir "$work/swamp" && cd "$work/swamp"
 git init -q && swamp repo init --json > /dev/null
 swamp extension source add "$factory" --json > /dev/null
 swamp extension trust add puddleworks --json > /dev/null
+# typeScope has no default (ADR 0009); this CI's own drafts are Puddleworks'.
 swamp behavior create @puddleworks/puddleworks-factory/draft puddleworks-factory \
-  --json > /dev/null
+  --global-arg 'typeScope=\@puddleworks' --json > /dev/null
 
 echo "==> a throwaway checkout of the app repo, on its draft branch"
 app="$work/obsidian-puddle-scanner"

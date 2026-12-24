@@ -1066,6 +1066,35 @@ Deno.test("package: every model create sets typeScope, since it names the app's 
   }
 });
 
+// CI's own scripts create the draft behavior too, with `behavior create`;
+// without typeScope every method refuses, so the sandbox dry run and the
+// Stagecraft drive failed on render (Y248).
+Deno.test("package: CI's scripts create the draft behavior with a typeScope", async () => {
+  const scripts: string[] = [];
+  for await (const e of Deno.readDir(new URL(".github/scripts/", ROOT))) {
+    if (e.name.endsWith(".sh")) scripts.push(e.name);
+  }
+  let seen = 0;
+  for (const name of scripts) {
+    const text = (await Deno.readTextFile(
+      new URL(`.github/scripts/${name}`, ROOT),
+    )).replace(/\\\n\s*/g, " ");
+    for (const line of text.split("\n")) {
+      if (
+        !/swamp (behavior|model) create @puddleworks\/puddleworks-factory\/draft\b/
+          .test(line)
+      ) continue;
+      seen++;
+      assertEquals(
+        /--global-arg '?typeScope=\\@[a-z0-9-]+'?/.test(line),
+        true,
+        `${name}: ${line}`,
+      );
+    }
+  }
+  assertEquals(seen >= 2, true, "both CI scripts create the draft behavior");
+});
+
 Deno.test("package: the README links ADR-001, and no ADR reference points at a missing file", async () => {
   const readme = await Deno.readTextFile(new URL("README.md", ROOT));
   assertEquals(
