@@ -1251,6 +1251,16 @@ Deno.test("method: render adds /models/ to the checkout's .gitignore once, keepi
       makeContext(),
     );
     assertEquals(await Deno.readTextFile(`${dir}/.gitignore`), once);
+    // A .gitignore with no final newline gets one before the added line,
+    // rather than joining it to its last line.
+    await Deno.writeTextFile(`${dir}/.gitignore`, ".swamp/\nnode_modules");
+    await model.methods.render.execute(
+      await approved({ ...renderArgs(dir), overwrite: true }),
+      makeContext(),
+    );
+    const joined = await Deno.readTextFile(`${dir}/.gitignore`);
+    assertStringIncludes(joined, ".swamp/\nnode_modules\n");
+    assertEquals(joined.split("\n").filter((l) => l === "/models/").length, 1);
   } finally {
     await Deno.remove(dir, { recursive: true });
   }

@@ -283,6 +283,29 @@ Deno.test("round: every other dry-run warning, and a published version, is fixed
   });
 });
 
+// MC-PF3 T2: asking for the round in progress again leaves that round's own
+// uncommitted report in place; only an earlier round's is removed (#221).
+Deno.test("round: asking for the same round again keeps that round's report", async () => {
+  await withDraft(async (w, ctx) => {
+    await round(ctx);
+    await review(w.dir, ctx);
+    await fix(w.dir, 1);
+    await w.commit("fix 1");
+    await round(ctx);
+    const two = record(ctx).latest;
+    assertEquals(two.round, 2);
+    await review(w.dir, ctx);
+    const report = await Deno.readTextFile(`${w.dir}/${two.file}`);
+    await round(ctx);
+    assertEquals(record(ctx).latest.round, 2);
+    assertEquals(
+      await Deno.readTextFile(`${w.dir}/${two.file}`).catch(() => null),
+      report,
+      "round 2's own report is kept",
+    );
+  });
+});
+
 // puddleworks-factory#221: round 1's report is never committed, since the
 // fixes change its content hash. round 2 reads it as previous before anything
 // removes it, then removes it itself, and an acceptance map committed with the

@@ -159,6 +159,7 @@ const CASES: Array<{
       ["inspect owner/repo.js", ["owner/repo.js"]],
       ["inspect owner/my.repo", ["owner/my.repo"]],
       ["inspect owner/repo-1", ["owner/repo-1"]],
+      ["inspect owner/repo-", ["owner/repo-"]],
       ["inspect o/r", ["o/r"]],
       ["inspect o.x/r.", ["o.x/r"]],
     ],
