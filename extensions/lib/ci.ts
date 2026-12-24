@@ -51,3 +51,29 @@ export const withCiVisibility = (
     /^([ \t]+visibility:[ \t]*)(["']?)(?:public|private)\2(?=[ \t]*(?:#|\r?$))/gm,
     `$1$2${visibility}$2`,
   );
+
+/**
+ * The command that tests the package: the `tests` input above or, in a repo
+ * whose ci.yml gives none, the first `run:` step that runs `deno test` on
+ * `extensions/models` from the repo's root.
+ */
+export function testsCommand(ciYml: string | null): string {
+  const input = ciInput(ciYml, "tests").trim();
+  if (input) return input;
+  let jobs: Record<string, unknown> | null;
+  try {
+    jobs = record(record(parseYaml(ciYml ?? ""))?.jobs);
+  } catch {
+    return "";
+  }
+  for (const job of Object.values(jobs ?? {}).map(record)) {
+    const steps = Array.isArray(job?.steps) ? job.steps.map(record) : [];
+    for (const step of steps) {
+      if (
+        typeof step?.run === "string" && !("working-directory" in step) &&
+        /\bdeno test\b.*\bextensions\/models\b/.test(step.run)
+      ) return step.run.trim();
+    }
+  }
+  return "";
+}

@@ -112,6 +112,7 @@ import {
   acceptancePath,
   afterPublishPending,
   assessReadiness,
+  latestOutcome,
   REVIEW_DIMENSIONS,
 } from "../lib/readiness.ts";
 import {
@@ -1726,6 +1727,12 @@ const REUSE_VERDICTS = [
   "workflow-app",
 ] as const;
 
+/**
+ * What readiness doesn't check in a repo Factory didn't build, since Factory's
+ * own apps have it from their draft and template (ADR 0007, RU5 c).
+ */
+const REUSE_NOT_APPLICABLE = ["app definition", "Makefile targets"];
+
 const ReuseArgsSchema = z.object({
   /**
    * The build's name, which its records and build result carry, as an app
@@ -2464,7 +2471,7 @@ async function reuseOf(
 }
 
 /**
- * The build visibility, round, publication and result work on: the app's draft, as
+ * The build visibility, round, readiness, publication and result work on: the app's draft, as
  * buildOf has it, or, on a reuse path with no draft, the reuse record
  * standing in for one. A reuse build has no later requests, and its records
  * carry its name as an app's do.
@@ -2507,6 +2514,31 @@ async function anchorOf(
       record: (prefix: string) => recordName(prefix, name, null),
     },
     reuse,
+  };
+}
+
+/**
+ * A reuse build's outcome spec, at the version recorded, and acceptance map,
+ * from its scratch folder. They are named as in a folder called `specDir`,
+ * the reuse record's name for it: its real path is on the builder's machine,
+ * and readiness's summary goes into the pull request. Without a readable
+ * outcome spec there is nothing to check the build against, so it blocks.
+ */
+async function scratchSpec(
+  reuse: ReuseRecord,
+): Promise<{ dir: string; files: RepoFile[] } | { problem: string }> {
+  const dir = "specDir";
+  const spec = `outcome-spec.v${reuse.source.version}.json`;
+  const files: RepoFile[] = [];
+  for (const name of [spec, "acceptance.json"]) {
+    const text = await Deno.readTextFile(`${reuse.specDir}/${name}`)
+      .catch(() => null);
+    if (text !== null) files.push({ path: `${dir}/${name}`, text });
+  }
+  return latestOutcome(files, dir) ? { dir, files } : {
+    problem: `${dir}/${spec}, the agreed outcome spec the reuse workflow ` +
+      "wrote to the scratch folder, is missing or can't be read, so there " +
+      "are no acceptance criteria to check: put it back.",
   };
 }
 
@@ -4982,8 +5014,7 @@ export const model = {
         "the repository and checkout, the request and the scratch folder outside the " +
         "checkout that holds its outcome spec and acceptance map. Writes the agreed " +
         "outcome spec, with email addresses removed, to that folder, and nothing into " +
-        "the repo. visibility, round, publication and result then work from it; readiness is checked " +
-        "by hand on this path. Written once: the same again changes nothing, anything " +
+        "the repo. visibility, round, readiness, publication and result then work from it. Written once: the same again changes nothing, anything " +
         "else is refused, as is a name this instance drafted an app under.",
       arguments: ReuseArgsSchema,
       execute: method(async (args: ReuseArgs, context: MethodContext) => {
@@ -5420,6 +5451,8 @@ export const model = {
         "engine in a throwaway swamp repo, which needs swamp and network access, and " +
         "an app whose manifest says effects-read is run there to time it. " +
         "A checkout that is not the request's being built blocks, as round refuses it. " +
+        "For a reuse build, the spec and acceptance.json are in the reuse record's specDir, " +
+        "and the app definition and Makefile targets are listed as not applicable. " +
         "Records the readiness resource with a one-screen summary.",
       arguments: ReadinessArgsSchema,
       execute: method(async (args: ReadinessArgs, context: MethodContext) => {
@@ -5430,33 +5463,13 @@ export const model = {
         if (args.pullRequest) {
           checkLink("pullRequest", args.pullRequest, PR_EXAMPLE);
         }
-        const raw = context.readResource
-          ? await context.readResource(args.name)
-          : null;
-        const draft = raw ? DraftSchema.safeParse(raw) : null;
-        if (!draft?.success) {
-          // A reuse build has no draft to check against: readiness is
-          // checked by hand on that path for now (#183, #197).
-          if (await reuseOf(context, args.name)) {
-            throw new Error(
-              `"${args.name}" is a recipe or workflow written into a repo ` +
-                "Factory didn't build, with no draft, so readiness is checked " +
-                "by hand on this path, as the factory-build skill's " +
-                "Reusing an existing extension section says. Nothing was " +
-                "recorded.",
-            );
-          }
-          throw new Error(
-            `No draft of "${args.name}" has been rendered by this model instance. ` +
-              "Run @puddleworks/puddleworks-factory-build for the spec first.",
-          );
-        }
-        const build = await buildOf(context, draft.data);
+        // On a reuse path the reuse record stands in for the draft (#197).
+        const { build, reuse } = await anchorOf(context, args.name);
         const root = (args.targetDir ?? build.draft.targetDir).replace(
           /\/+$/,
           "",
         );
-        await checkDraftTarget(root, draft.data);
+        await checkDraftTarget(root, build.draft);
         const reviewFile = args.review.startsWith("/")
           ? args.review
           : `${root}/${args.review}`;
@@ -5521,24 +5534,28 @@ export const model = {
           flags: tests.flags?.length ? tests.flags.join(" ") : "no permissions",
         });
         // The criteria, map and phrases are the request's being built, from
-        // its own folder.
-        const where = specDirOf(
-          files,
-          build.later?.id ?? null,
-          build.recorded ? build.recorded.first : undefined,
-        );
+        // its own folder: on a reuse path, the scratch folder outside the
+        // checkout.
+        const where: { dir: string; files?: RepoFile[] } | { problem: string } =
+          reuse ? await scratchSpec(reuse) : specDirOf(
+            files,
+            build.later?.id ?? null,
+            build.recorded ? build.recorded.first : undefined,
+          );
         const specDir = "dir" in where ? where.dir : undefined;
+        const withSpec = "files" in where && where.files
+          ? files.concat(where.files)
+          : files;
         // And the checkout must be that request's, or nothing found here
         // says anything about it.
         const specProblem = checkoutProblem(args.name, files, build) ??
           ("problem" in where ? where.problem : undefined);
         const recipe = await recipeReadiness(
-          files,
+          withSpec,
           { ...build.draft, specDir },
           swamp,
           { dir: root },
         );
-        const appDefinition = await appDefinitionBlockers(root, files, swamp);
         const earlier = ReadinessSchema.safeParse(
           await context.readResource?.(
             build.record(RESOURCE_PREFIX.readiness),
@@ -5554,7 +5571,7 @@ export const model = {
           recorded?.endedAfter,
         );
         const readiness = assessReadiness({
-          files,
+          files: withSpec,
           specDir,
           ...(specProblem ? { specProblem } : {}),
           rounds,
@@ -5562,7 +5579,9 @@ export const model = {
           review: reviewText === null
             ? null
             : { path: reviewFile, text: reviewText },
-          appDefinition,
+          ...(reuse ? { notApplicable: REUSE_NOT_APPLICABLE } : {
+            appDefinition: await appDefinitionBlockers(root, files, swamp),
+          }),
           visibility,
           quality,
           tests,

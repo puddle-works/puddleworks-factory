@@ -5,7 +5,9 @@
 Proposed (2026-12-09), for
 [puddleworks-factory#183](https://github.com/puddle-works/puddleworks-factory/issues/183).
 Mark chose these options on 9 Dec 2026 at 15:29 UTC (RU1 a, RU2 a, RU3 a, RU4
-b). Accepted when Mark merges its pull request.
+b). Accepted when Mark merges its pull request. The owner settled RU5, on
+readiness, as option (c) on 24 Dec 2026, for
+[puddleworks-factory#197](https://github.com/puddle-works/puddleworks-factory/issues/197).
 
 ## Context
 
@@ -37,19 +39,30 @@ definition took the review round as `kind: unrecorded`.
    build.
 4. **Visibility checks the whole repo** (RU4 b), not only the branch's changes,
    as it does for Factory's own apps.
-5. **Readiness is checked by hand on this path for now.** The readiness workflow
-   says so and records nothing, and the skill lists the checks.
-   [#197](https://github.com/puddle-works/puddleworks-factory/issues/197) tracks
-   making it run here.
+5. **Readiness runs from it too, with every check that applies to any repo**
+   (RU5 c): quality, the repo's tests, the review report and its round, the
+   acceptance criteria, the visibility checks and the agreed phrases. Two things
+   come with an app Factory builds and not with other repos: the app definition
+   and the Makefile's targets. Readiness lists both as **not applicable**, in
+   its record and its summary, so nobody takes them as checked. The outcome spec
+   and acceptance map are read from the scratch folder.
+6. **The tests run as the repo's own CI runs them.** Factory's template gives a
+   `tests:` input in `ci.yml`; another repo may not. Then readiness takes the
+   permissions from the first step that runs `deno test` on `extensions/models`.
 
 ## Consequences
 
-- A reuse build no longer needs workarounds at visibility, round, publication
-  and result.
+- A reuse build no longer needs workarounds at visibility, round, readiness,
+  publication and result.
 - The visibility check can fail on problems that were in the repo before the
   build. Its findings name each file, and the skill shows the builder how to
   tell whether the branch touched it; fixing older problems is the user's call.
-- Readiness stays a by-hand step on this path until #197 is settled, which waits
-  on what Mark meant by "the same as usual" for RU5.
+- A reuse build is ready only when readiness says so, as for an app Factory
+  built. There are no by-hand readiness checks left on this path.
+- Readiness runs only the tests under `extensions/models/`. A criterion checked
+  by a test elsewhere in the repo needs a manual check in the acceptance map.
+- A repo with no tests under `extensions/models/` can't be ready.
+- The scratch folder must last until the build is published. Without its outcome
+  spec, readiness blocks rather than pass with no criteria.
 - The `reuse-` prefix is reserved for Factory's records, so an app can't be
   named with it.

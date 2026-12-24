@@ -1,8 +1,8 @@
 /**
  * Tests for a build that reuses an extension Factory didn't build (#183): a
  * recipe written into an existing repo, with no Factory draft. The `reuse`
- * method records what stands in for the draft, and visibility, round and
- * result run from it; readiness is checked by hand on this path for now.
+ * method records what stands in for the draft, and visibility, round,
+ * readiness and result run from it.
  *
  * swamp is faked: the publish dry run reports a content hash of the manifest
  * and a review skeleton, as the real CLI does.
@@ -17,6 +17,7 @@ import {
   assertRejects,
   assertStringIncludes,
 } from "jsr:@std/assert@1.0.19";
+import { parse as parseYaml } from "jsr:@std/yaml@1.0.12";
 import { stub } from "jsr:@std/testing@1.0.21/mock";
 import { io, model } from "./draft.ts";
 import {
@@ -25,6 +26,9 @@ import {
   gitIn,
   NAMES_FILE,
 } from "../lib/target_testing.ts";
+import { passingTests } from "../lib/evidence_testing.ts";
+import type { TestRunner } from "../lib/evidence.ts";
+import { REVIEW_DIMENSIONS } from "../lib/readiness.ts";
 import type { SwampRun } from "../lib/recipe_check.ts";
 
 const OUTCOME_TEXT = await Deno.readTextFile(
@@ -398,16 +402,309 @@ Deno.test("result: on the reuse path, an after-publish check is read from the sc
   });
 });
 
-Deno.test("readiness: on the reuse path, says it is checked by hand", async () => {
+/**
+ * swamp for readiness: the publish dry run as above, a quality score with the
+ * same content hash, and the recipe engine, which matches the checkout's
+ * recipes as the real one does. The type describe that reads an app
+ * definition is not faked, so asking for it fails.
+ */
+const readinessSwamp = (missing: string[] = []): SwampRun => {
+  const recipes = async (dir: string) =>
+    (parseYaml(await Deno.readTextFile(`${dir}/puddlerouter.yaml`)) as {
+      recipes: Array<{ id: string; pattern: string }>;
+    }).recipes;
+  const ok = (stdout: string) => ({ code: 0, stdout, stderr: "" });
+  const gives = (attributes: unknown) =>
+    ok(JSON.stringify({ dataArtifacts: [{ attributes }] }));
+  return async (args, dir) => {
+    const at = args.slice(0, 2).join(" ");
+    if (at === "extension push") return await swamp(args, dir);
+    if (at === "extension quality") {
+      const push = await swamp(["extension", "push"], dir);
+      return ok(JSON.stringify({
+        cacheHash: JSON.parse(push.stdout).contentHash,
+        grade: "B",
+        rubricVersion: 6,
+        earnedPoints: 14 - missing.length,
+        maxClientEarnablePoints: 14,
+        gateFailures: [],
+        factors: missing.map((id) => ({ id, status: "missing" })),
+      }));
+    }
+    if (["repo init", "extension pull", "behavior create"].includes(at)) {
+      return ok("{}");
+    }
+    if (args[3] === "match") {
+      const text = args.find((a) => a.startsWith("text="))!.slice(5);
+      const hit = (await recipes(dir)).find((r) =>
+        new RegExp(`^(?:${r.pattern})$`, "i").test(text)
+      );
+      return gives(
+        hit
+          ? { matched: true, recipeId: hit.id, captures: [] }
+          : { matched: false },
+      );
+    }
+    if (args[3] === "execute") return gives({ ok: true });
+    return { code: 1, stdout: "", stderr: `not faked: ${args}` };
+  };
+};
+
+/** The criteria of the agreed outcome spec, each mapped to the repo's test. */
+const MAPPED = {
+  criteria: OUTCOME.specification.acceptanceCriteria.map((
+    c: { id: string },
+  ) => ({ id: c.id, tests: ["lists stock"] })),
+};
+
+/**
+ * A reuse build as @puddleworks/capture's would be: tests of its own, no app
+ * definition and no Makefile, and everything a build does up to readiness.
+ * `before` changes the repo or scratch folder first, and what it leaves in
+ * the repo is committed.
+ */
+async function withReviewedReuse(
+  fn: (
+    w: { dir: string; sp: string },
+    check: (
+      over?: { runTests?: TestRunner; missing?: string[] },
+    ) => Promise<Record<string, unknown>>,
+    ctx: Ctx,
+  ) => Promise<void>,
+  before: (w: { dir: string; sp: string }) => Promise<void> = async () => {},
+) {
   await withExisting(async (w, ctx) => {
     await reuse(ctx, w);
-    await assertRejects(
-      () =>
-        call(ctx, "readiness", {
-          review: "swamp-extension-review/report.json",
-        }),
-      Error,
-      "by hand",
+    await Deno.remove(`${w.dir}/docs`, { recursive: true });
+    await Deno.mkdir(`${w.dir}/extensions/models`, { recursive: true });
+    await Deno.writeTextFile(
+      `${w.dir}/extensions/models/stock_test.ts`,
+      'Deno.test("lists stock", () => {});\n',
+    );
+    await Deno.writeTextFile(
+      `${w.sp}/acceptance.json`,
+      JSON.stringify(MAPPED),
+    );
+    await before(w);
+    await gitIn(w.dir, "add", "-A");
+    await gitIn(w.dir, "commit", "-qm", "ready for review");
+    await call(ctx, "visibility", {
+      quality: 100,
+      repoVisibility: "private",
+      namesFile: NAMES_FILE,
+    });
+    await call(ctx, "round", {});
+    const { file } = (ctx.store.get(`review-rounds-${NAME}`) as {
+      latest: { file: string };
+    }).latest;
+    await Deno.mkdir(`${w.dir}/swamp-extension-review`, { recursive: true });
+    await Deno.writeTextFile(
+      `${w.dir}/${file}`,
+      JSON.stringify({
+        extension: PKG,
+        version: VERSION,
+        reviewedAt: "2026-12-09T16:00:00Z",
+        dimensions: REVIEW_DIMENSIONS.map((id) => ({ id, verdict: "pass" })),
+      }),
+    );
+    const check = async (
+      { runTests = passingTests, missing }: {
+        runTests?: TestRunner;
+        missing?: string[];
+      } = {},
+    ) => {
+      await call(
+        { ...ctx, runSwamp: readinessSwamp(missing), runTests } as Ctx,
+        "readiness",
+        { review: file, pullRequest: `${REPO}/pull/7` },
+      );
+      return ctx.store.get(`readiness-${NAME}`)!;
+    };
+    await fn(w, check, ctx);
+  });
+}
+
+// RU5 (c): every check that applies to any repo runs, and the two that need
+// what Factory gives its own apps are named, not left out quietly (#197).
+Deno.test("readiness: a reuse build in a repo with no app definition and no Makefile is ready, and names both as not applicable", async () => {
+  await withReviewedReuse(async (w, check) => {
+    const data = await check();
+    assertEquals(data.blockers, []);
+    assertEquals(data.ready, true);
+    assertEquals(data.package, PKG);
+    assertEquals(data.targetDir, w.dir);
+    assertEquals(data.notApplicable, ["app definition", "Makefile targets"]);
+    const summary = String(data.summary);
+    assertStringIncludes(
+      summary,
+      "Not applicable, since Factory didn't build this repo: app definition, Makefile targets",
+    );
+    // The criteria and phrases are the agreed ones, from the scratch folder.
+    assertEquals(
+      (data.criteria as Array<{ id: string; ok: boolean }>)
+        .map((c) => [c.id, c.ok]),
+      MAPPED.criteria.map((c: { id: string }) => [c.id, true]),
+    );
+    assertEquals(
+      (data.examples as Array<{ phrase: string; passed: boolean }>)
+        .map((e) => [e.phrase, e.passed]),
+      PHRASES.map((p) => [p, true]),
+    );
+    // The summary goes into the pull request, so it doesn't name the folder.
+    assertEquals(JSON.stringify(data).includes(w.sp), false);
+    assertStringIncludes(summary, "specDir/outcome-spec.v1.json");
+  });
+});
+
+Deno.test("readiness: on the reuse path, each check that applies to any repo still blocks", async () => {
+  const blocks = async (
+    want: string,
+    { before, after, over }: {
+      before?: (w: { dir: string; sp: string }) => Promise<void>;
+      after?: (w: { dir: string; sp: string }, ctx: Ctx) => Promise<void>;
+      over?: { runTests?: TestRunner; missing?: string[] };
+    },
+  ) =>
+    await withReviewedReuse(async (w, check, ctx) => {
+      await after?.(w, ctx);
+      const data = await check(over);
+      const blockers = data.blockers as string[];
+      assertEquals(data.ready, false, want);
+      assertEquals(
+        blockers.some((b) => b.includes(want)),
+        true,
+        `${want}: ${JSON.stringify(blockers)}`,
+      );
+      assertEquals(
+        JSON.stringify(blockers).includes("app-definition"),
+        false,
+      );
+    }, before);
+
+  await blocks("client points; earn has-readme", {
+    over: { missing: ["has-readme"] },
+  });
+  await blocks('1 test failed: "lists stock"', {
+    over: {
+      runTests: () =>
+        Promise.resolve({ tests: [{ name: "lists stock", passed: false }] }),
+    },
+  });
+  await blocks("The app's tests could not be run", {
+    over: { runTests: () => Promise.resolve({ tests: null }) },
+  });
+  await blocks("required checks failed (internal-details)", {
+    before: (w) =>
+      Deno.writeTextFile(`${w.dir}/NOTES.md`, "Kept in /Users/alice/stock.\n"),
+  });
+  await blocks("The visibility check has not run", {
+    after: (_w, ctx) => {
+      ctx.store.delete(`visibility-${NAME}`);
+      return Promise.resolve();
+    },
+  });
+  await blocks("is checked out now: run it again", {
+    after: (_w, ctx) => {
+      ctx.readHistory = async () => ({
+        ...await cleanHistory(),
+        head: "b".repeat(40),
+      });
+      return Promise.resolve();
+    },
+  });
+  await blocks("Review issue, logging-quality", {
+    after: async (w, ctx) => {
+      const { file } = (ctx.store.get(`review-rounds-${NAME}`) as {
+        latest: { file: string };
+      }).latest;
+      const report = JSON.parse(await Deno.readTextFile(`${w.dir}/${file}`));
+      report.dimensions.find((d: { id: string }) => d.id === "logging-quality")
+        .verdict = "issue";
+      await Deno.writeTextFile(`${w.dir}/${file}`, JSON.stringify(report));
+    },
+  });
+  await blocks("No review round is recorded", {
+    after: (_w, ctx) => {
+      ctx.store.delete(`review-rounds-${NAME}`);
+      return Promise.resolve();
+    },
+  });
+  await blocks("There is no specDir/acceptance.json", {
+    after: (w) => Deno.remove(`${w.sp}/acceptance.json`),
+  });
+  // With no spec there would be no criteria and no phrases to fail.
+  await blocks("specDir/outcome-spec.v1.json", {
+    after: (w) => Deno.remove(`${w.sp}/outcome-spec.v1.json`),
+  });
+  await blocks("The recipe does not answer", {
+    before: async (w) => {
+      const path = `${w.dir}/workflows/workflow-reorder.yaml`;
+      await Deno.writeTextFile(
+        path,
+        (await Deno.readTextFile(path)).replace("|should I reorder", ""),
+      );
+    },
+  });
+  await blocks("still has TODO(draft)", {
+    before: (w) =>
+      Deno.writeTextFile(
+        `${w.dir}/extensions/models/stock.ts`,
+        "// TODO(draft): implement.\n",
+      ),
+  });
+});
+
+// The recipe can be written into a repo that keeps its own requests' specs:
+// their phrases must go on working (#168).
+Deno.test("readiness: on the reuse path, a phrase another request in the repo agreed is checked too", async () => {
+  await withReviewedReuse(async (_w, check) => {
+    const data = await check();
+    assertEquals(data.ready, false);
+    assertStringIncludes(
+      (data.blockers as string[]).join("\n"),
+      '"how much stock", agreed for the request in spec/requests/req-old',
+    );
+  }, async (w) => {
+    await Deno.mkdir(`${w.dir}/spec/requests/req-old`, { recursive: true });
+    await Deno.writeTextFile(
+      `${w.dir}/spec/requests/req-old/outcome-spec.v1.json`,
+      JSON.stringify({
+        specification: {
+          version: 1,
+          acceptanceCriteria: [{ id: "OLD1", text: "Another request's" }],
+          recipe: { examples: [{ phrase: "how much stock" }] },
+        },
+      }),
+    );
+  });
+});
+
+// Step 12 saves the request's newest export in the scratch folder, addresses
+// and all, to see whether it changed. The build is of the version recorded.
+Deno.test("readiness: on the reuse path, only the outcome spec version recorded is read", async () => {
+  await withReviewedReuse(async (w, check) => {
+    const newer = structuredClone(OUTCOME);
+    newer.specification.version = 2;
+    newer.specification.acceptanceCriteria = [{ id: "NEW1", text: "Newer" }];
+    await Deno.writeTextFile(
+      `${w.sp}/outcome-spec.latest.json`,
+      JSON.stringify(newer),
+    );
+    const data = await check();
+    assertEquals(data.ready, true, String(data.summary));
+    assertEquals(JSON.stringify(data).includes("NEW1"), false);
+  });
+});
+
+Deno.test("result: on the reuse path, the examples are what readiness found", async () => {
+  await withReviewedReuse(async (_w, check, ctx) => {
+    await check();
+    await call(ctx, "result", { buildRef: "reuse/stock-reorder" });
+    assertEquals(
+      (ctx.store.get(`build-result-${NAME}`)!.examples as Array<
+        { phrase: string; passed: boolean }
+      >).map((e) => [e.phrase, e.passed]),
+      PHRASES.map((p) => [p, true]),
     );
   });
 });
@@ -448,7 +745,7 @@ Deno.test("publication: runs from the reuse record, on the package the recipe we
   });
 });
 
-Deno.test("visibility, round, result and publication: with neither a draft nor a reuse record, say what to run", async () => {
+Deno.test("visibility, round, readiness, result and publication: with neither a draft nor a reuse record, say what to run", async () => {
   await withExisting(async (_w, ctx) => {
     for (
       const [method, args] of [
@@ -458,6 +755,7 @@ Deno.test("visibility, round, result and publication: with neither a draft nor a
           namesFile: NAMES_FILE,
         }],
         ["round", {}],
+        ["readiness", { review: "report.json" }],
         ["result", { buildRef: "main" }],
         ["publication", { decision: "private" }],
       ] as const

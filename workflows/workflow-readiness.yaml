@@ -12,6 +12,9 @@ description: >-
   through the recipe engine in a throwaway swamp repo. The answer, with a
   one-screen summary to confirm publishing against, is recorded as a readiness
   resource on the puddleworks-factory model. It changes nothing in the app's repo.
+  A build recorded with @puddleworks/puddleworks-factory-reuse is checked the same
+  way, from its record, with what only an app Factory built has listed as not
+  applicable.
 version: 1
 
 inputs:
@@ -21,7 +24,8 @@ inputs:
       type: string
       description: >-
         The app spec's name, as drafted by @puddleworks/puddleworks-factory-build
-        on this swamp repo's puddleworks-factory model.
+        on this swamp repo's puddleworks-factory model, or a reuse build's
+        name.
     review:
       type: string
       description: >-

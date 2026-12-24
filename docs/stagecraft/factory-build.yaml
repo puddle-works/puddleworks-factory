@@ -268,8 +268,8 @@ definition:
           checkout exists, here or in create-repo, run Factory's reuse
           workflow (@puddleworks/puddleworks-factory-reuse) once, with the
           outcome spec recorded as spec and the run's scratch folder, outside
-          the checkout, as specDir. Factory's visibility, round, publication
-          and result workflows then work from that record; readiness is checked by hand.
+          the checkout, as specDir. Factory's visibility, round, readiness,
+          publication and result workflows then work from that record.
       evidence:
         - name: target
           schema:
@@ -1413,9 +1413,7 @@ definition:
           {{branch}} and open the PR, or use the one already open. Record
           pull-request with its URL, the reviewed commit {{commit}} and the
           head you pushed. Run Factory's readiness workflow with the PR and the
-          head, and record readiness. For a recipe or workflow in an existing
-          repo (route reuse) it says readiness is checked by hand: do the
-          skill's by-hand checks and record readiness from them. Only if it is ready, record
+          head, and record readiness. Only if it is ready, record
           publish-request and show the person it, readiness's summary exactly,
           and everything the checks say to look at. Ask one question. For a
           public decision it says, together, that the package version is
@@ -1610,8 +1608,7 @@ definition:
       work:
         mode: interactive
         systemPrompt: |
-          Run Factory's readiness workflow again with the PR and head {{head}}
-          (by hand for route reuse, as in pr),
+          Run Factory's readiness workflow again with the PR and head {{head}},
           check the PR's head is still {{head}} and the request is still at
           the agreed spec version, and record publish-check, with passed true
           only if all three hold. Publish nothing here.

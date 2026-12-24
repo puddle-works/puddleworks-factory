@@ -1641,6 +1641,9 @@ Deno.test("package: Driving Stagecraft, reuse, revise and the docs follow the on
   for (const want of ["`history` and `names`", "visibility workflow again"]) {
     assertStringIncludes(reuse, want);
   }
+  // Readiness runs there too, and says what doesn't apply (#197).
+  assertStringIncludes(reuse, "`Not applicable`");
+  assertEquals(reuse.includes("checked by hand"), false);
   assertStringIncludes(
     await flat("Revising an app that is already built"),
     "Step 9 reads it",

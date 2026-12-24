@@ -1830,8 +1830,7 @@ in step 2. For `done` nothing is built, so write the build-result/v2 by hand
 (`docs/contracts/build-result-v2.md`), with `source` copied from the outcome
 spec: `url` from `request.url`, `version` from `specification.version`,
 `specHash` from `agreement.specHash`. For a recipe or a scheduled workflow, a
-reuse record stands in for Factory's draft, as below, and only readiness is
-done by hand.
+reuse record stands in for Factory's draft, as below.
 
 ### `done`: a recipe already answers every phrase
 
@@ -1906,8 +1905,8 @@ too, so wherever steps 10 to 13 say `W/RQ`, use `SP`. `already has a reuse
 record` means the name was used for another build: pick another.
 
 Then do steps 9 to 13 against that repo, asking before creating a repo, opening
-the PR and publishing. The visibility, round, publication and result workflows
-take `NAME` and work from the record:
+the PR and publishing. The visibility, round, readiness, publication and result
+workflows take `NAME` and work from the record:
 
 - **Step 9's visibility check reads the whole repo**, not only this branch's
   changes, so it can fail on something that was there before. Each finding
@@ -1917,19 +1916,18 @@ take `NAME` and work from the record:
   history is checked only for what this branch adds.
 - **Step 10's round records a real round**, from the publish dry run's review
   skeleton, with `SP` as the request's folder.
-- **Readiness is checked by hand on this path** (issue #197 tracks making it
-  run here). The readiness workflow refuses with `checked by hand` and records
-  nothing. Instead, on the PR's head, check each of these and show the user the
-  result as step 11's summary: the review report matches the manifest's name and
-  version, with every dimension passed and nothing pending; every acceptance
-  criterion in `SP/acceptance.json` names tests that exist in `W`, or a manual
-  check; the publish dry run is clean but for warnings the repo already
-  accepts; step 9's visibility workflow again, on that head, with every required
-  check passed, `history` and `names` among them for a public decision, no
-  `problems`, and `commit` that head; for a private one, the three parts of its
-  reason; and, for a
-  recipe, `match` and `execute` answer each agreed phrase, as above. Any that
-  fails blocks publishing, as readiness would.
+- **Readiness runs as in steps 10 and 12**, with every check that applies to any
+  repo. Before it, run step 9's visibility workflow again on the PR's head: for
+  a public decision readiness needs `history` and `names` to have passed on the
+  commit checked out. The summary says
+  `Not applicable` for the app definition and the Makefile's targets, which only
+  an app Factory built has: show the user that line with the rest, and don't add
+  either to the repo. `specDir/` in a blocker is `SP`. Readiness runs only the
+  tests under `extensions/models/`: for a criterion checked by a test elsewhere,
+  such as `W/tests/`, run it, and have the reviewer write a manual check that
+  names it in `SP/acceptance.json` instead of listing it under `tests`.
+- **With no `W/Makefile`, `make publish` isn't there.** Use the repo's own
+  publish and dry-run commands, as its docs say, in its place.
 - **Step 12's result workflow writes the build-result/v2** from the record:
   `extension`, `entryPointRef`, `repository` and `source` come from it, and
   `recipe` from the recipe that answers the agreed phrases.
