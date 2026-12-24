@@ -12,7 +12,14 @@ import {
   assertRejects,
   assertStringIncludes,
 } from "jsr:@std/assert@1.0.19";
-import { model } from "./draft.ts";
+import { io, model } from "./draft.ts";
+import { stub } from "jsr:@std/testing@1.0.21/mock";
+import {
+  type FakeRegistry,
+  fakeRegistry,
+  registrySwamp,
+  stubRegistry,
+} from "../lib/registry_testing.ts";
 import { parseBuildResultV2 as parseBuildResult } from "../contracts/build_result_v2.ts";
 import { appCheckout, approved } from "../lib/target_testing.ts";
 
@@ -289,6 +296,9 @@ Deno.test("result: a spec with no source gives a build result with none", async 
 
 Deno.test("result: records the published version and visibility", async () => {
   await withDraft(async (_dir, ctx) => {
+    using _registry = stubRegistry(
+      fakeRegistry({ public: { [PKG]: ["2026.10.26.1"] } }),
+    );
     await model.methods.result.execute(
       resultArgs({
         publishedVersion: "2026.10.26.1",
@@ -510,6 +520,9 @@ function readinessListing(
 
 Deno.test("result: a check readiness listed for after publishing can't be dropped or failed", async () => {
   await withDraft(async (dir, ctx) => {
+    using _registry = stubRegistry(
+      fakeRegistry({ public: { [PKG]: ["2026.10.26.1"] } }),
+    );
     readinessListing(ctx, dir, ["AC9"]);
     const published = resultArgs({
       publishedVersion: "2026.10.26.1",
@@ -555,6 +568,9 @@ Deno.test("result: a check readiness listed for after publishing can't be droppe
 
 Deno.test("result: what readiness listed for the published version holds, from before a render too", async () => {
   await withDraft(async (dir, ctx) => {
+    using _registry = stubRegistry(
+      fakeRegistry({ public: { [PKG]: ["2026.10.26.1"] } }),
+    );
     const published = resultArgs({
       publishedVersion: "2026.10.26.1",
       publishedVisibility: "public",
@@ -577,6 +593,9 @@ Deno.test("result: what readiness listed for the published version holds, from b
 
 Deno.test("result: a published version waits for the checks to run after publishing", async () => {
   await withDraft(async (dir, ctx) => {
+    using _registry = stubRegistry(
+      fakeRegistry({ public: { [PKG]: ["2026.10.26.1"] } }),
+    );
     const map = (passed?: boolean) =>
       Deno.writeTextFile(
         `${dir}/spec/acceptance.json`,
@@ -619,6 +638,175 @@ Deno.test("result: a published version waits for the checks to run after publish
     assertEquals(
       (data.published as { version: string }).version,
       "2026.10.26.1",
+    );
+  });
+});
+
+// #161, ADR 0022: a published version is recorded only when the registry
+// stands behind it. Every case here uses the fake registry; none asks the
+// real one.
+const PKG = "@puddleworks/obsidian-puddle-scanner";
+const RESULT = "build-result-obsidian-puddle-scanner";
+
+async function publishAs(
+  ctx: ReturnType<typeof makeContext>,
+  reg: FakeRegistry,
+  version: string,
+  visibility: "public" | "private",
+) {
+  using _fetch = stubRegistry(reg);
+  return await model.methods.result.execute(
+    resultArgs({ publishedVersion: version, publishedVisibility: visibility }),
+    { ...ctx, runSwamp: registrySwamp(reg) },
+  );
+}
+
+/** The call is refused with `text`, and nothing is written. */
+async function refused(
+  ctx: ReturnType<typeof makeContext>,
+  call: () => Promise<unknown>,
+  text: string,
+) {
+  const before = ctx.writes.length;
+  const e = await assertRejects(call, Error, text);
+  assertStringIncludes(e.message, "Nothing was recorded");
+  assertEquals(ctx.writes.length, before);
+  assertEquals(ctx.store.has(RESULT), false);
+  return e;
+}
+
+Deno.test("result: a public version the registry lists is recorded, on any page of the list", async () => {
+  await withDraft(async (_dir, ctx) => {
+    const older = Array.from({ length: 4 }, (_, i) => `2026.10.2${i}.1`);
+    const reg = fakeRegistry({
+      public: { [PKG]: ["2026.10.26.2", ...older, "2026.10.26.1"] },
+      perPage: 2,
+    });
+    await publishAs(ctx, reg, "2026.10.26.1", "public");
+    assertEquals(
+      (ctx.store.get(RESULT) as { published: unknown }).published,
+      { version: "2026.10.26.1", visibility: "public" },
+    );
+    // Asked with no login, page by page, and not of swamp.
+    assertEquals(reg.asked.length, 3);
+    assertStringIncludes(reg.asked[2], `${PKG}/versions?page=3`);
+  });
+});
+
+Deno.test("result: a public version the registry doesn't list is refused", async () => {
+  await withDraft(async (_dir, ctx) => {
+    // Newer and older versions are there, but not this one: exactly.
+    const reg = fakeRegistry({
+      public: { [PKG]: ["2026.10.26.2", "2026.10.25.1", "2026.10.26.10"] },
+    });
+    const e = await refused(
+      ctx,
+      () => publishAs(ctx, reg, "2026.10.26.1", "public"),
+      "doesn't list version 2026.10.26.1",
+    );
+    assertStringIncludes(e.message, PKG);
+    // A package the registry doesn't show to anyone not signed in.
+    const hidden = fakeRegistry();
+    await refused(
+      ctx,
+      () => publishAs(ctx, hidden, "2026.10.26.1", "public"),
+      "doesn't show",
+    );
+  });
+});
+
+Deno.test("result: a private version at or below the latest swamp reports is recorded", async () => {
+  for (const latest of ["2026.10.26.1", "2026.10.26.2", "2026.11.1.1"]) {
+    await withDraft(async (_dir, ctx) => {
+      const reg = fakeRegistry({ private: { [PKG]: latest } });
+      await publishAs(ctx, reg, "2026.10.26.1", "private");
+      assertEquals(
+        (ctx.store.get(RESULT) as { published: unknown }).published,
+        { version: "2026.10.26.1", visibility: "private" },
+        latest,
+      );
+      assertEquals(reg.asked, [`swamp extension version ${PKG} --json`]);
+    });
+  }
+});
+
+Deno.test("result: a private version newer than the latest swamp reports, or with none, is refused", async () => {
+  // Compared as numbers, part by part: 2026.10.9.1 is below 2026.10.26.1.
+  for (
+    const [latest, text] of [
+      ["2026.10.25.9", "the latest published version of"],
+      ["2026.10.9.1", "the latest published version of"],
+      ["2026.10.26.0", "the latest published version of"],
+      [null, "no published version"],
+    ] as const
+  ) {
+    await withDraft(async (_dir, ctx) => {
+      const reg = fakeRegistry({ private: { [PKG]: latest } });
+      await refused(
+        ctx,
+        () => publishAs(ctx, reg, "2026.10.26.1", "private"),
+        text,
+      );
+    });
+  }
+});
+
+Deno.test("result: when the registry can't be asked or answers unclearly, nothing is recorded and it says to run again", async () => {
+  for (const visibility of ["public", "private"] as const) {
+    await withDraft(async (_dir, ctx) => {
+      const reg = fakeRegistry({ down: true });
+      const e = await refused(
+        ctx,
+        () => publishAs(ctx, reg, "2026.10.26.1", visibility),
+        "run result again",
+      );
+      // It says what failed: the fetch, or swamp and what it said.
+      assertStringIncludes(
+        e.message,
+        visibility === "public"
+          ? "network is down"
+          : "swamp extension version exited 1: Error: could not reach",
+      );
+    });
+  }
+  // A list or a version swamp gives that can't be read.
+  await withDraft(async (_dir, ctx) => {
+    using _fetch = stub(
+      io,
+      "fetch",
+      () => Promise.resolve(new Response("<html>busy</html>", { status: 200 })),
+    );
+    await refused(
+      ctx,
+      () =>
+        model.methods.result.execute(
+          resultArgs({
+            publishedVersion: "2026.10.26.1",
+            publishedVisibility: "public",
+          }),
+          ctx,
+        ),
+      "run result again",
+    );
+    await refused(
+      ctx,
+      () =>
+        model.methods.result.execute(
+          resultArgs({
+            publishedVersion: "2026.10.26.1",
+            publishedVisibility: "private",
+          }),
+          {
+            ...ctx,
+            runSwamp: () =>
+              Promise.resolve({
+                code: 0,
+                stdout: '{"currentPublished":"latest"}',
+                stderr: "",
+              }),
+          },
+        ),
+      "run result again",
     );
   });
 });

@@ -1682,6 +1682,127 @@ type PublicationArgs = z.infer<typeof PublicationArgsSchema>;
 const REGISTRY_API = "https://swamp-club.com/api/v1/extensions/";
 /** How long the registry API has to answer. */
 const REGISTRY_SECONDS = 30;
+/** Pages of a package's version list read before giving up. */
+const REGISTRY_PAGES = 50;
+
+/** A YYYY.MM.DD.N version as its four numbers, or null. */
+function calver(version: string): number[] | null {
+  const m = /^(\d+)\.(\d+)\.(\d+)\.(\d+)$/.exec(version);
+  return m ? m.slice(1).map(Number) : null;
+}
+
+/** Whether CalVer `a` is below `b`, compared as numbers part by part. */
+function calverBelow(a: number[], b: number[]): boolean {
+  for (let i = 0; i < 4; i++) {
+    if (a[i] !== b[i]) return a[i] < b[i];
+  }
+  return false;
+}
+
+/**
+ * Why the registry doesn't stand behind `version` of `pkg` as published, or
+ * null when it does (#161, ADR 0022). A public package must list the version
+ * exactly to someone not signed in. A private one is seen only by its own
+ * collective, through swamp, which gives its latest version alone: that must
+ * be at least `version`, so a version skipped below the latest isn't caught.
+ * An answer that can't be had or read is a reason too: nothing is recorded,
+ * and the caller runs result again.
+ */
+async function unpublishedReason(
+  pkg: string,
+  version: string,
+  visibility: "public" | "private",
+  swamp: SwampRun,
+  cwd: string,
+): Promise<string | null> {
+  const unclear = (why: string) =>
+    `The registry couldn't say whether ${pkg} ${version} was published (${why}). ` +
+    "Nothing was recorded: run result again.";
+  if (visibility === "public") {
+    for (let page = 1; page <= REGISTRY_PAGES; page++) {
+      let res: Response;
+      try {
+        // No login: the public list, as anyone sees it.
+        res = await io.fetch(`${REGISTRY_API}${pkg}/versions?page=${page}`, {
+          redirect: "manual",
+          signal: AbortSignal.timeout(REGISTRY_SECONDS * 1000),
+        });
+      } catch (e) {
+        return unclear(
+          (e as Error).name === "TimeoutError"
+            ? `no answer within ${REGISTRY_SECONDS} seconds`
+            : safeText((e as Error).message),
+        );
+      }
+      if (res.status === 404) {
+        await res.body?.cancel();
+        return `The registry doesn't show ${pkg} to someone not signed in, so ` +
+          `version ${version} isn't published publicly. Pass the visibility it ` +
+          "was published with, or publish it first. Nothing was recorded.";
+      }
+      if (res.status !== 200) {
+        await res.body?.cancel();
+        return unclear(`the registry API answered ${res.status}`);
+      }
+      // deno-lint-ignore no-explicit-any
+      const body: any = await res.json().catch(() => null);
+      const listed = body?.versions;
+      const { total, perPage } = body?.meta ?? {};
+      if (
+        !Array.isArray(listed) ||
+        !listed.every((v) => typeof v?.version === "string") ||
+        !Number.isInteger(total) || !Number.isInteger(perPage) || perPage < 1
+      ) {
+        return unclear("its list of versions couldn't be read");
+      }
+      if (listed.some((v: { version: string }) => v.version === version)) {
+        return null;
+      }
+      if (listed.length === 0 || page * perPage >= total) {
+        return `The registry doesn't list version ${version} of ${pkg} to ` +
+          "someone not signed in. Only a version that was pushed is recorded " +
+          "as published: check publishedVersion and publishedVisibility. " +
+          "Nothing was recorded.";
+      }
+    }
+    return unclear(`its list runs past ${REGISTRY_PAGES} pages`);
+  }
+  const wanted = calver(version);
+  if (!wanted) {
+    return `publishedVersion ${version} isn't a YYYY.MM.DD.N version, so it ` +
+      "can't be compared with what swamp reports. Nothing was recorded.";
+  }
+  const out = await swamp(["extension", "version", pkg, "--json"], cwd)
+    .catch((e: unknown) => ({
+      code: -1,
+      stdout: "",
+      stderr: safeText((e as Error).message),
+    }));
+  if (out.code !== 0) {
+    return unclear(
+      `swamp extension version exited ${out.code}: ${
+        safeText((out.stderr || out.stdout).trim()).slice(0, 300)
+      }`,
+    );
+  }
+  let latest: unknown;
+  try {
+    latest = JSON.parse(out.stdout)?.currentPublished;
+  } catch {
+    return unclear("swamp extension version gave no JSON");
+  }
+  if (latest === null) {
+    return `swamp says ${pkg} has no published version, as you are signed in: ` +
+      "a private package is seen only by its own collective. Nothing was recorded.";
+  }
+  const have = typeof latest === "string" ? calver(latest) : null;
+  if (!have) return unclear("swamp's latest version couldn't be read");
+  if (calverBelow(have, wanted)) {
+    return `swamp says the latest published version of ${pkg} is ${latest}, ` +
+      `older than ${version}, so ${version} wasn't pushed. Nothing was recorded.`;
+  }
+  return null;
+}
 
 const PublicationSchema = z.object({
   name: z.string(),
@@ -4186,7 +4307,13 @@ export const model = {
         "publishedVersion is kept on the requests record. publishedVisibility is who " +
         "can see the package once the build is done, not how it was pushed: one that " +
         "differs from what the build's publication record holds as after is refused. " +
-        "Refuses a checkout that is not the request's being built, as round does.",
+        "Refuses a checkout that is not the request's being built, as round does. " +
+        "Records a publishedVersion only when the registry stands behind it: a " +
+        "public package's version list, read with no login, must have it exactly, " +
+        "and for a private one swamp extension version must report a latest version " +
+        "at least as new, so a version skipped below the latest isn't caught. When " +
+        "the registry can't be asked or its answer can't be read, records nothing " +
+        "and says to run it again.",
       arguments: ResultArgsSchema,
       execute: method(async (args: ResultArgs, context: MethodContext) => {
         context.logger.info("Recording the build result for {name}", {
@@ -4304,6 +4431,18 @@ export const model = {
         // tool the spec came from compares with the agreed spec, read from
         // the checkout readiness last checked, or the one the draft or its
         // latest revision was made in.
+        // The registry must stand behind the version before it ends the
+        // build's rounds (#161, ADR 0022).
+        if (args.publishedVersion && args.publishedVisibility) {
+          const reason = await unpublishedReason(
+            built.modelType,
+            args.publishedVersion,
+            args.publishedVisibility,
+            context.runSwamp ?? realSwamp,
+            checkout,
+          );
+          if (reason) throw new Error(reason);
+        }
         const published = args.publishedVersion
           ? await publishedRecipe(
             built,

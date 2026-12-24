@@ -455,22 +455,32 @@ against it.
 
 Write the build result once the draft is pushed. Add `pullRequest` once the pull
 request is open, and `publishedVersion` with `publishedVisibility` once it is
-published. `publishedVisibility` is not how it was pushed: it is who can see the
-package once the publication step below has run, `public` after a public
-decision is carried out or for a package that was already public. Write the
-published result after that step. Then `buildRef` is the commit it was published
-from, not the branch, which can move or go once the pull request is merged. When
-the spec has a recipe, readiness has already sent each phrase through the recipe
-engine, in a throwaway swamp repo so your checkout stays as it is, and the
-result reports how each went. To do that it starts `swamp` as a subprocess,
-without a shell, and needs network access. It shows a phrase reaches the app,
-and that the method the recipe calls exists. It runs the app only if the
-manifest says `effects-read`, to block a recipe slower than 10 s; any other app
-isn't run, and the summary says its speed wasn't timed. Before timing, it sets
-up the instance the recipe uses, copying its settings from the app's own
-instance under `models/`. If the app has a required setting and no instance
-there gives it a value, the summary names that setting and says speed wasn't
-timed. If you have checked the answers too, pass your own, for example
+published. `result` asks the registry first, and records nothing when it doesn't
+stand behind the version
+([ADR 0022](https://github.com/puddle-works/puddleworks-factory/blob/main/docs/adr/0022-result-checks-the-registry.md)).
+For a public package the version must be in the registry's public list of
+versions, exactly. For a private one, which only its own collective can see,
+`swamp extension version`, signed in as you, must report a latest version at
+least as new. **For a private package, a version that was skipped below the
+latest isn't caught:** swamp reports only the latest, so the check can't see a
+gap under it. When the registry can't be reached or gives an answer that can't
+be read, `result` records nothing and says to run it again.
+`publishedVisibility` is not how it was pushed: it is who can see the package
+once the publication step below has run, `public` after a public decision is
+carried out or for a package that was already public. Write the published result
+after that step. Then `buildRef` is the commit it was published from, not the
+branch, which can move or go once the pull request is merged. When the spec has
+a recipe, readiness has already sent each phrase through the recipe engine, in a
+throwaway swamp repo so your checkout stays as it is, and the result reports how
+each went. To do that it starts `swamp` as a subprocess, without a shell, and
+needs network access. It shows a phrase reaches the app, and that the method the
+recipe calls exists. It runs the app only if the manifest says `effects-read`,
+to block a recipe slower than 10 s; any other app isn't run, and the summary
+says its speed wasn't timed. Before timing, it sets up the instance the recipe
+uses, copying its settings from the app's own instance under `models/`. If the
+app has a required setting and no instance there gives it a value, the summary
+names that setting and says speed wasn't timed. If you have checked the answers
+too, pass your own, for example
 `--input 'examples:json=[{"phrase":"which notes need a request","passed":true}]'`:
 
 ```bash

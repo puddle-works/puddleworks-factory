@@ -1514,7 +1514,13 @@ So it is `public` after a public publication, and for a package that was
 already public (a revision, or another request, of a public app): never record
 `private` for a package that is public. If `V` is `null`, swamp gave no answer
 about the package, and the result refuses it: run the publication workflow
-again first. The result's `buildRef` is the commit that was reviewed and
+again first. The result asks the registry before it records the version: a
+public package must list it, and for a private one `swamp extension version`
+must report a latest version at least as new (a version skipped below the
+latest isn't caught). If it says the registry doesn't list the version, or that
+the latest is older, the push didn't publish it: check the `make publish`
+output, and record nothing by hand. If it says the registry couldn't say, run
+the result's two commands again. The result's `buildRef` is the commit that was reviewed and
 published, not `draft/NAME`, which can move or go once the PR is merged. It
 names the app definition (`appDefinition`), and `SP/NAME.app-definition.json`
 is written beside it.

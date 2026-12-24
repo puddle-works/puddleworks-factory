@@ -26,6 +26,18 @@ import {
   reviewPathFor,
   roundRecord,
 } from "../lib/evidence_testing.ts";
+import {
+  fakeRegistry,
+  registrySwamp,
+  stubRegistry,
+} from "../lib/registry_testing.ts";
+
+/** Every package published up to a far version: these tests are about something else (#161). */
+const ANY_REGISTRY = fakeRegistry({ latest: "9999.12.31.1" });
+// The one public publish here is listed; the stub lasts for this file.
+stubRegistry(
+  fakeRegistry({ public: { "@puddleworks/my-app": ["2026.12.03.1"] } }),
+);
 
 const EXAMPLE = JSON.parse(
   await Deno.readTextFile(
@@ -262,7 +274,7 @@ function makeContext(swampCalls: string[][] = []) {
     readResource: (name: string) => Promise.resolve(store.get(name) ?? null),
     store,
     runTests: passingTests,
-    runSwamp: (args: string[]) => {
+    runSwamp: registrySwamp(ANY_REGISTRY, (args: string[]) => {
       const quality = fakeQuality(args);
       if (quality) return quality;
       swampCalls.push(args);
@@ -286,7 +298,7 @@ function makeContext(swampCalls: string[][] = []) {
         stdout: JSON.stringify({ dataArtifacts: [{ attributes }] }),
         stderr: "",
       });
-    },
+    }),
   };
 }
 

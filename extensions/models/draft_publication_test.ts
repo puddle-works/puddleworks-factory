@@ -16,6 +16,10 @@ import {
 import { stub } from "jsr:@std/testing@1.0.21/mock";
 import { io, model } from "./draft.ts";
 import { appCheckout, approved, cleanHistory } from "../lib/target_testing.ts";
+import { fakeRegistry, registrySwamp } from "../lib/registry_testing.ts";
+
+/** The version result is told was published, as swamp reports it (#161). */
+const PUBLISHED = fakeRegistry({ latest: "2026.12.04.1" });
 
 const EXAMPLE_TEXT = await Deno.readTextFile(
   new URL("../../docs/contracts/app-spec.v1.example.json", import.meta.url),
@@ -87,6 +91,13 @@ async function withDraft(
   using _fetch = stub(io, "fetch", (url, init) => {
     const { signal: _signal, ...rest } = init ?? {};
     fetched.push(`${url} ${JSON.stringify(rest)}`);
+    // result's check reads the public list of versions (#161).
+    if (String(url).includes("/versions?page=")) {
+      return Promise.resolve(Response.json({
+        versions: [{ version: "2026.12.04.1" }],
+        meta: { total: 1, page: 1, perPage: 20 },
+      }));
+    }
     return registryApi?.(url, init) ??
       Promise.resolve(new Response("{}", { status: status() }));
   });
@@ -409,7 +420,7 @@ const result = (ctx: ReturnType<typeof context>, visibility: string) =>
       publishedVersion: "2026.12.04.1",
       publishedVisibility: visibility,
     }),
-    ctx,
+    { ...ctx, runSwamp: registrySwamp(PUBLISHED, ctx.runSwamp) },
   );
 const published = (ctx: ReturnType<typeof context>) =>
   (ctx.store.get(`build-result-${NAME}`) as {
