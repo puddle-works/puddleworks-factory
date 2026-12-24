@@ -756,6 +756,107 @@ Deno.test("result: a public version the registry doesn't list is refused", async
   });
 });
 
+Deno.test("result: a public version is matched whole, not as a prefix of another", async () => {
+  for (
+    const [listed, version] of [
+      ["2026.10.26.10", "2026.10.26.1"],
+      ["2026.10.26.1", "2026.10.26.10"],
+    ]
+  ) {
+    await withDraft(async (dir, ctx) => {
+      await builtAs(dir, version);
+      await refused(
+        ctx,
+        () =>
+          publishAs(
+            ctx,
+            fakeRegistry({ public: { [PKG]: [listed] } }),
+            version,
+            "public",
+          ),
+        `doesn't list version ${version}`,
+      );
+    });
+  }
+});
+
+Deno.test("result: a registry that answers 500 or redirects is unclear, and is never followed", async () => {
+  for (const status of [500, 302]) {
+    await withDraft(async (_dir, ctx) => {
+      const asked: Array<RequestInit | undefined> = [];
+      using _fetch = stub(io, "fetch", (_url: string, init?: RequestInit) => {
+        asked.push(init);
+        return Promise.resolve(
+          new Response(null, {
+            status,
+            headers: status === 302
+              ? { location: "https://example.com/login" }
+              : {},
+          }),
+        );
+      });
+      const e = await refused(
+        ctx,
+        () =>
+          model.methods.result.execute(
+            resultArgs({
+              publishedVersion: "2026.10.26.1",
+              publishedVisibility: "public",
+            }),
+            ctx,
+          ),
+        `the registry API answered ${status}`,
+      );
+      assertStringIncludes(e.message, "run result again");
+      // One page asked, and a redirect is an answer, not somewhere to go.
+      assertEquals(asked.length, 1);
+      assertEquals(asked[0]?.redirect, "manual");
+    });
+  }
+});
+
+Deno.test("result: a private version is compared part by part as numbers, and must be YYYY.MM.DD.N", async () => {
+  // 2026.10.26.10 is newer than 2026.10.26.9, though it sorts first as text.
+  await withDraft(async (dir, ctx) => {
+    await builtAs(dir, "2026.10.26.10");
+    await refused(
+      ctx,
+      () =>
+        publishAs(
+          ctx,
+          fakeRegistry({ private: { [PKG]: "2026.10.26.9" } }),
+          "2026.10.26.10",
+          "private",
+        ),
+      "the latest published version of",
+    );
+  });
+  await withDraft(async (dir, ctx) => {
+    await builtAs(dir, "2026.10.26.9");
+    await publishAs(
+      ctx,
+      fakeRegistry({ private: { [PKG]: "2026.10.26.10" } }),
+      "2026.10.26.9",
+      "private",
+    );
+    assertEquals(
+      (ctx.store.get(RESULT) as { published: unknown }).published,
+      { version: "2026.10.26.9", visibility: "private" },
+    );
+  });
+  // A version swamp can't be compared with is refused before swamp is asked.
+  await withDraft(async (dir, ctx) => {
+    await builtAs(dir, "1.2.3");
+    const reg = fakeRegistry({ private: { [PKG]: "9999.12.31.1" } });
+    await refused(
+      ctx,
+      () => publishAs(ctx, reg, "1.2.3", "private"),
+      "publishedVersion 1.2.3 isn't a YYYY.MM.DD.N version",
+    );
+    assertEquals(reg.asked, []);
+  });
+});
+
 Deno.test("result: a private version at or below the latest swamp reports is recorded", async () => {
   for (const latest of ["2026.10.26.1", "2026.10.26.2", "2026.11.1.1"]) {
     await withDraft(async (_dir, ctx) => {
