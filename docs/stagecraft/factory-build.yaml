@@ -946,9 +946,11 @@ definition:
           them in visibility-choice and ask for private-approval; on no,
           record public. Private is not on offer when package-visibility says
           public. Then record manifest-visibility: the visibility
-          manifest.yaml and ci.yml say at {{commit}}, and matchesChoice: true
-          only when they say the choice and every required check passes. A
-          mismatch or a failed check goes back to implement to be fixed.
+          manifest.yaml and ci.yml say at {{commit}}, and readyToProceed:
+          true only when they say the choice and every required check passes.
+          Record it false when either fails, even when the manifest says the
+          choice: a mismatch or a failed check goes back to implement to be
+          fixed.
         let:
           commit: artifacts["change-summary"].payload.commit
       artifacts:
@@ -997,12 +999,17 @@ definition:
         - name: manifest-visibility
           schema:
             type: object
-            required: [commit, visibility, matchesChoice]
+            required: [commit, visibility, readyToProceed]
             additionalProperties: false
             properties:
               commit: { type: string, pattern: "^[0-9a-f]{40}$" }
               visibility: { enum: [public, private] }
-              matchesChoice: { type: boolean }
+              readyToProceed:
+                description: >-
+                  True only when the manifest and ci.yml say the choice and
+                  every required check passes. False when either fails, even
+                  when the manifest says the choice.
+                type: boolean
       transitions:
         - name: decided
           to: round
@@ -1013,7 +1020,7 @@ definition:
               config:
                 {
                   name: manifest-visibility,
-                  requireField: { matchesChoice: true },
+                  requireField: { readyToProceed: true },
                 }
             - type: cel
               config:
@@ -1044,7 +1051,7 @@ definition:
               config:
                 {
                   name: manifest-visibility,
-                  requireField: { matchesChoice: true },
+                  requireField: { readyToProceed: true },
                 }
             - type: cel
               config:
@@ -1087,7 +1094,7 @@ definition:
               config:
                 {
                   name: manifest-visibility,
-                  requireField: { matchesChoice: false },
+                  requireField: { readyToProceed: false },
                 }
             - type: cel
               config:
@@ -2132,7 +2139,7 @@ scenarios:
           "payload": {
             "commit": "1111111111111111111111111111111111111111",
             "visibility": "public",
-            "matchesChoice": true,
+            "readyToProceed": true,
           },
         }
       - { "move": "decided" }
@@ -2396,7 +2403,7 @@ scenarios:
           "payload": {
             "commit": "1111111111111111111111111111111111111111",
             "visibility": "private",
-            "matchesChoice": true,
+            "readyToProceed": true,
           },
         }
       - {
@@ -2646,7 +2653,7 @@ scenarios:
           "payload": {
             "commit": "1111111111111111111111111111111111111111",
             "visibility": "public",
-            "matchesChoice": true,
+            "readyToProceed": true,
           },
         }
       - { "move": "decided" }
@@ -2960,7 +2967,7 @@ scenarios:
           "payload": {
             "commit": "1111111111111111111111111111111111111111",
             "visibility": "public",
-            "matchesChoice": true,
+            "readyToProceed": true,
           },
         }
       - { "move": "decided" }
@@ -3032,7 +3039,7 @@ scenarios:
           "payload": {
             "commit": "2222222222222222222222222222222222222222",
             "visibility": "public",
-            "matchesChoice": true,
+            "readyToProceed": true,
           },
         }
       - { "move": "decided" }
@@ -3103,7 +3110,7 @@ scenarios:
           "payload": {
             "commit": "3333333333333333333333333333333333333333",
             "visibility": "public",
-            "matchesChoice": true,
+            "readyToProceed": true,
           },
         }
       - { "move": "decided" }
@@ -3229,7 +3236,7 @@ scenarios:
           "payload": {
             "commit": "1111111111111111111111111111111111111111",
             "visibility": "public",
-            "matchesChoice": true,
+            "readyToProceed": true,
           },
         }
       - { "move": "decided" }
@@ -3356,7 +3363,7 @@ scenarios:
           "payload": {
             "commit": "1111111111111111111111111111111111111111",
             "visibility": "public",
-            "matchesChoice": true,
+            "readyToProceed": true,
           },
         }
       - { "move": "decided" }
@@ -3474,7 +3481,7 @@ scenarios:
           "payload": {
             "commit": "1111111111111111111111111111111111111111",
             "visibility": "private",
-            "matchesChoice": true,
+            "readyToProceed": true,
           },
         }
       - { "move": "decided", "expect": { "refused": "both say public" } }
@@ -3483,7 +3490,7 @@ scenarios:
           "payload": {
             "commit": "1111111111111111111111111111111111111111",
             "visibility": "private",
-            "matchesChoice": false,
+            "readyToProceed": false,
           },
         }
       - { "move": "change" }
@@ -3528,7 +3535,7 @@ scenarios:
           "payload": {
             "commit": "2222222222222222222222222222222222222222",
             "visibility": "public",
-            "matchesChoice": false,
+            "readyToProceed": false,
           },
         }
       - {
@@ -3540,7 +3547,7 @@ scenarios:
           "payload": {
             "commit": "2222222222222222222222222222222222222222",
             "visibility": "public",
-            "matchesChoice": true,
+            "readyToProceed": true,
           },
         }
       - { "move": "decided" }
@@ -3654,7 +3661,7 @@ scenarios:
           "payload": {
             "commit": "1111111111111111111111111111111111111111",
             "visibility": "private",
-            "matchesChoice": true,
+            "readyToProceed": true,
           },
         }
       - {
@@ -3666,7 +3673,7 @@ scenarios:
           "payload": {
             "commit": "1111111111111111111111111111111111111111",
             "visibility": "private",
-            "matchesChoice": false,
+            "readyToProceed": false,
           },
         }
       - { "move": "change" }
@@ -3711,7 +3718,7 @@ scenarios:
           "payload": {
             "commit": "2222222222222222222222222222222222222222",
             "visibility": "private",
-            "matchesChoice": false,
+            "readyToProceed": false,
           },
         }
       - {
@@ -3723,7 +3730,7 @@ scenarios:
           "payload": {
             "commit": "2222222222222222222222222222222222222222",
             "visibility": "private",
-            "matchesChoice": true,
+            "readyToProceed": true,
           },
         }
       - {
@@ -3837,7 +3844,7 @@ scenarios:
           "payload": {
             "commit": "1111111111111111111111111111111111111111",
             "visibility": "public",
-            "matchesChoice": true,
+            "readyToProceed": true,
           },
         }
       - { "move": "decided" }
@@ -3995,7 +4002,7 @@ scenarios:
           "payload": {
             "commit": "1111111111111111111111111111111111111111",
             "visibility": "public",
-            "matchesChoice": true,
+            "readyToProceed": true,
           },
         }
       - { "move": "decided" }
@@ -4500,7 +4507,7 @@ scenarios:
           "payload": {
             "commit": "3333333333333333333333333333333333333333",
             "visibility": "public",
-            "matchesChoice": true,
+            "readyToProceed": true,
           },
         }
       - { "move": "decided" }
@@ -4699,7 +4706,7 @@ scenarios:
           "payload": {
             "commit": "3333333333333333333333333333333333333333",
             "visibility": "private",
-            "matchesChoice": true,
+            "readyToProceed": true,
           },
         }
       - { "approve": "private-approval" }
@@ -4712,13 +4719,13 @@ scenarios:
           "payload": { "visibility": "public" },
         }
       - { "move": "decided", "expect": { "refused": "both say public" } }
-      - { "move": "change", "expect": { "refused": "matchesChoice" } }
+      - { "move": "change", "expect": { "refused": "readyToProceed" } }
       - {
           "record": { "evidence": "manifest-visibility" },
           "payload": {
             "commit": "3333333333333333333333333333333333333333",
             "visibility": "private",
-            "matchesChoice": false,
+            "readyToProceed": false,
           },
         }
       - { "move": "change" }
@@ -4764,10 +4771,10 @@ scenarios:
           "payload": {
             "commit": "4444444444444444444444444444444444444444",
             "visibility": "public",
-            "matchesChoice": true,
+            "readyToProceed": true,
           },
         }
-      - { "move": "change", "expect": { "refused": "matchesChoice" } }
+      - { "move": "change", "expect": { "refused": "readyToProceed" } }
       - { "move": "decided" }
       - { "expect": { "stage": "round" } }
       - {
@@ -5045,7 +5052,7 @@ scenarios:
           "payload": {
             "commit": "3333333333333333333333333333333333333333",
             "visibility": "public",
-            "matchesChoice": true,
+            "readyToProceed": true,
           },
         }
       - { "move": "decided" }

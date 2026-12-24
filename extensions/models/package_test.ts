@@ -829,6 +829,50 @@ Deno.test("package: the Stagecraft definition's review limit is the round workfl
   assertStringIncludes(gates, `payload.round <= ${ROUND_LIMIT}`);
 });
 
+interface Stage {
+  id: string;
+  description: string;
+  work: { systemPrompt: string };
+  evidence: Array<
+    {
+      name: string;
+      schema: { properties: Record<string, { description?: string }> };
+    }
+  >;
+}
+
+/** The definition's text, and its stages by id. */
+async function stagecraft() {
+  const text = await Deno.readTextFile(
+    new URL("docs/stagecraft/factory-build.yaml", ROOT),
+  );
+  const { definition } = parse(text) as { definition: { stages: Stage[] } };
+  const stage = (id: string) => definition.stages.find((s) => s.id === id)!;
+  const prompt = (id: string) =>
+    stage(id).work.systemPrompt.replace(/\s+/g, " ");
+  return { text, stage, prompt };
+}
+
+// puddleworks-factory#174: a field named matchesChoice was read as "does the
+// manifest say the choice", though a failed required check also makes it false.
+Deno.test("package: the visibility stage's yes/no is named and explained for both things it says", async () => {
+  const { text, stage, prompt } = await stagecraft();
+  const flat = (await section("Driving Stagecraft")).replace(/\s+/g, " ");
+  assertEquals(text.includes("matchesChoice"), false);
+  assertEquals(flat.includes("matchesChoice"), false);
+  const field = stage("visibility").evidence
+    .find((e) => e.name === "manifest-visibility")!
+    .schema.properties.readyToProceed;
+  assertStringIncludes(field.description!, "every required check passes");
+  assertStringIncludes(prompt("visibility"), "readyToProceed: true only when");
+  for (
+    const want of [
+      "`readyToProceed`",
+      "`false` when either fails, even when the manifest says the choice",
+    ]
+  ) assertStringIncludes(flat, want);
+});
+
 Deno.test("package: as an hc lead, the skill may hand separate work to a claude-worker", async () => {
   const flat = (await Deno.readTextFile(SKILL)).replace(/\s+/g, " ");
   assertStringIncludes(flat, "hc run --bg");
