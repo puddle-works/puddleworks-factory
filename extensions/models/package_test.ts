@@ -2207,3 +2207,69 @@ Deno.test("package: step 5's search finds a listed name however its words are jo
     await Deno.remove(dir, { recursive: true });
   }
 });
+
+// MC-PF3 L3: step 4's check of GitHub's Initial commit hides only GitHub's
+// own no-reply addresses, prints every other address by domain alone, and
+// never prints an address that has no domain.
+Deno.test("package: step 4's Initial-commit check hides only GitHub no-reply addresses", async () => {
+  const four = await section("Step 4:");
+  const script = four.match(
+    /```bash\n(git -C APP log --format='%ae%n%ce'[\s\S]*?)```/,
+  )?.[1];
+  if (!script) throw new Error("step 4 has no Initial-commit check");
+  const dir = await Deno.makeTempDir();
+  try {
+    const git = async (args: string[], email = "") => {
+      const out = await new Deno.Command("git", {
+        args,
+        cwd: `${dir}/APP`,
+        env: {
+          HOME: dir,
+          GIT_AUTHOR_NAME: "A",
+          GIT_COMMITTER_NAME: "A",
+          GIT_AUTHOR_EMAIL: email,
+          GIT_COMMITTER_EMAIL: email,
+        },
+      }).output();
+      assertEquals(out.code, 0, new TextDecoder().decode(out.stderr));
+    };
+    const check = async (emails: string[]) => {
+      await Deno.remove(`${dir}/APP`, { recursive: true }).catch(() => {});
+      await Deno.mkdir(`${dir}/APP`);
+      await git(["init", "-q", "-b", "main"]);
+      for (const email of emails) {
+        await git(["commit", "-q", "--allow-empty", "-m", "c"], email);
+      }
+      await git(["update-ref", "refs/remotes/origin/main", "HEAD"]);
+      const out = await new Deno.Command("sh", {
+        args: ["-c", script],
+        cwd: dir,
+        env: { HOME: dir },
+      }).output();
+      assertEquals(new TextDecoder().decode(out.stderr), "");
+      return new TextDecoder().decode(out.stdout).trim();
+    };
+    assertEquals(
+      await check(["123+jo@users.noreply.github.com", "noreply@github.com"]),
+      "",
+    );
+    const shown = await check([
+      "jo@noreply.example.com",
+      "noreply@acme.test",
+      "123+jo@users.noreply.github.com.evil.test",
+      "jobloggs",
+    ]);
+    for (
+      const want of [
+        "…@noreply.example.com",
+        "…@acme.test",
+        "…@users.noreply.github.com.evil.test",
+        "an address with no domain",
+      ]
+    ) assertStringIncludes(shown, want);
+    assertEquals(shown.includes("jobloggs"), false, shown);
+    assertEquals(shown.includes("jo@"), false, shown);
+  } finally {
+    await Deno.remove(dir, { recursive: true });
+  }
+});

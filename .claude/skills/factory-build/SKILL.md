@@ -583,10 +583,11 @@ naming the account that ran `gh repo create` with the address in its settings.
 Check it now, while replacing it is cheap (Factory issue #230):
 
 ```bash
-git -C APP log --format='%ae%n%ce' origin/main | sort -u | grep -v -e 'noreply' -e '^$' | sed 's/.*@/…@/'
+git -C APP log --format='%ae%n%ce' origin/main | sort -u | grep -v -E '@users\.noreply\.github\.com$|^noreply@github\.com$|^$' | awk -F@ 'NF > 1 { print "…@" $NF; next } { print "an address with no domain" }'
 ```
 
-Nothing printed means only no-reply addresses. If a domain prints, the commit
+Nothing printed means only GitHub's no-reply addresses. An address that only
+contains "noreply" still prints. If a domain prints, the commit
 names a real address, and making the repo public in step 12 publishes it; the
 visibility check shows it only as a `history-to-see` signal, since the commit is
 already on `main`. Tell the user, by domain only and never in a record, and
