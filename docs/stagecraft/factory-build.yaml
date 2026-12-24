@@ -1120,7 +1120,9 @@ definition:
         rounds per build until a publish; code-review's maxCycles mirrors it.
         A real review round goes on to code-review. A review carried over
         (only the version changed) or already committed for this content
-        skips it. A refusal (uncommitted files, a publish dry run warning, a
+        skips it, but only when a recorded round is of that version and
+        content, or the build (every round since the last publish) has no
+        round yet; otherwise the round workflow starts a real round. A refusal (uncommitted files, a publish dry run warning, a
         version already published, a ninth round the person did not grant)
         goes back to implement.
       work:
@@ -1237,7 +1239,8 @@ definition:
           description: >-
             Factory carried the last review over (only the version changed)
             or a review of this content is already committed, so there is
-            nothing to review.
+            nothing to review. It counts only when a recorded round is of
+            that version and content, or the build has no round yet.
           gates:
             - type: evidence-recorded
               config: { name: round, requireField: { outcome: skip } }
