@@ -461,15 +461,31 @@ Deno.test("recipe in the repo: a later outcome spec's phrases count too", () => 
   assertEquals(found.phrases, ["show issue 42", "show issue 7?"]);
 });
 
-Deno.test("recipe in the repo: a later request's phrases are its own, from its own folder", () => {
-  const outcome = (phrase: string) =>
+// puddleworks-factory#168 (Y214): a change for one request must not break
+// another's, so every request's newest phrases are checked: the one being
+// built first, then each other request's, which say whose they are.
+Deno.test("recipe in the repo: a later request's phrases come first, then every other request's", () => {
+  const outcome = (version: number, ...phrases: string[]) =>
     JSON.stringify({
-      specification: { version: 1, recipe: { examples: [{ phrase }] } },
+      specification: {
+        version,
+        recipe: { examples: phrases.map((phrase) => ({ phrase })) },
+      },
     });
   const found = assessRecipe(
     repo({
-      "spec/outcome-spec.v1.json": outcome("an old phrase"),
-      "spec/requests/req-b/outcome-spec.v1.json": outcome("start a lead"),
+      "spec/outcome-spec.v1.json": outcome(1, "an old phrase"),
+      "spec/outcome-spec.v2.json": outcome(2, "the first's phrase"),
+      "spec/requests/req-b/outcome-spec.v1.json": outcome(1, "start a lead"),
+      "spec/requests/req-c/outcome-spec.v1.json": outcome(
+        1,
+        "start a lead",
+        "close lead 4",
+        "send it to (email hidden)",
+      ),
+      // Not an outcome spec, and not in a request's own folder.
+      "spec/requests/req-c/notes/outcome-spec.v9.json": outcome(9, "deep"),
+      "spec/requests/req-d/change-plan.v1.md": "show issue 1",
     }),
     {
       entryPointRef: DRAFT.entryPointRef,
@@ -477,7 +493,38 @@ Deno.test("recipe in the repo: a later request's phrases are its own, from its o
       specDir: "spec/requests/req-b",
     },
   );
-  assertEquals(found.phrases, ["start a lead"]);
+  assertEquals(found.phrases, [
+    "start a lead",
+    "the first's phrase",
+    "close lead 4",
+  ]);
+  // A phrase that is also the request's own is its own; a hidden one was
+  // checked when its request was built, through that build's app spec.
+  assertEquals(found.from, {
+    "the first's phrase": "spec",
+    "close lead 4": "spec/requests/req-c",
+  });
+  assertEquals(found.blockers, []);
+});
+
+Deno.test("recipe in the repo: building the first request again still checks a later request's phrases", () => {
+  const outcome = (phrase: string) =>
+    JSON.stringify({
+      specification: { version: 1, recipe: { examples: [{ phrase }] } },
+    });
+  const found = assessRecipe(
+    repo({
+      "spec/requests/req-a/outcome-spec.v1.json": outcome("show issue 7?"),
+      "spec/requests/req-b/outcome-spec.v1.json": outcome("start a lead"),
+    }),
+    { ...DRAFT, specDir: "spec/requests/req-a" },
+  );
+  assertEquals(found.phrases, [
+    "show issue 42",
+    "show issue 7?",
+    "start a lead",
+  ]);
+  assertEquals(found.from, { "start a lead": "spec/requests/req-b" });
 });
 
 // The copy in spec/ hides emails, so a phrase holding one is only there in

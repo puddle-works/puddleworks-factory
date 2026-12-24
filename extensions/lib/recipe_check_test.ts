@@ -168,6 +168,30 @@ Deno.test("recipe check: a phrase the recipe no longer answers fails and blocks"
   assertStringIncludes(got.blockers.join(" "), '"show issue 42"');
 });
 
+Deno.test("recipe check: another request's phrase the recipe no longer answers names that request", async () => {
+  const got = await recipeReadiness(
+    [
+      ...files(),
+      {
+        path: "spec/requests/req-b/outcome-spec.v1.json",
+        text: JSON.stringify({
+          specification: {
+            version: 1,
+            recipe: { examples: [{ phrase: "list every issue" }] },
+          },
+        }),
+      },
+    ],
+    { ...draft(), specDir: "spec" },
+    fakeSwamp(),
+  );
+  assertEquals(got.examples?.map((e) => e.passed), [true, true, false]);
+  const blocker = got.blockers.find((b) => b.includes('"list every issue"'));
+  assertStringIncludes(blocker ?? "", "spec/requests/req-b");
+  // The request's own phrases say nothing of a folder.
+  assertEquals(got.line, "2 of 3 example phrases passed");
+});
+
 Deno.test("recipe check: a recipe the engine drops says why, not that nothing matched", async () => {
   const got = await recipeReadiness(
     files(recipeFile(undefined, "git-status")),

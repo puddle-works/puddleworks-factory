@@ -583,7 +583,11 @@ export async function recipeReadiness(
     blockers: [
       ...found.blockers,
       ...examples.filter((e) => !e.passed).map((e) =>
-        `The recipe does not answer "${e.phrase}": ${e.detail}`
+        `The recipe does not answer "${e.phrase}"${
+          found.from?.[e.phrase]
+            ? `, agreed for the request in ${found.from[e.phrase]}`
+            : ""
+        }: ${e.detail}`
       ),
       ...checked.app.blockers,
     ],

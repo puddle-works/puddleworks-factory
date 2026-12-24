@@ -16,6 +16,7 @@ import { parse as parseYaml } from "jsr:@std/yaml@1.0.12";
 import type { Specification } from "../contracts/app_spec_v1.ts";
 import { hideEmailsIn } from "../contracts/outcome_spec_v1.ts";
 import { latestOutcome } from "./readiness.ts";
+import { FLAT_DIR } from "./requests.ts";
 
 /** The manifest label that says an extension ships recipes. */
 export const RECIPE_LABEL = "puddlerouter-recipe";
@@ -350,8 +351,16 @@ export interface RecipeDraft {
 
 /** What readiness needs to know about the recipe in the app's repo. */
 export interface RecipeFindings {
-  /** The agreed phrases, from the draft and the newest outcome spec. */
+  /**
+   * The agreed phrases: the draft's and the newest outcome spec's of the
+   * request being built, then each other request's newest (#168).
+   */
   phrases: string[];
+  /**
+   * For a phrase only another request agreed, that request's folder. Left
+   * out when there is none.
+   */
+  from?: Record<string, string>;
   /** The recipes in the repo, as `puddlerouter.yaml` takes them. */
   recipes: Array<Record<string, unknown>>;
   blockers: string[];
@@ -598,12 +607,20 @@ export function assessRecipe(
   draft: RecipeDraft,
 ): RecipeFindings {
   const outcome = latestOutcome(files, draft.specDir);
-  const agreed = [
-    ...new Set([
-      ...(draft.recipe?.examples ?? []),
-      ...(outcome?.phrases ?? []),
-    ]),
-  ];
+  const own = new Set([
+    ...(draft.recipe?.examples ?? []),
+    ...(outcome?.phrases ?? []),
+  ]);
+  // A change for one request must not break another's (#168): each other
+  // request's newest visible phrases are checked too. A hidden one was
+  // checked through its own build's app spec.
+  const from: Record<string, string> = {};
+  for (const dir of otherRequestDirs(files, draft.specDir ?? FLAT_DIR)) {
+    for (const p of latestOutcome(files, dir)?.phrases ?? []) {
+      if (!own.has(p) && !(p in from)) from[p] = dir;
+    }
+  }
+  const agreed = [...own, ...Object.keys(from)];
   // A phrase whose email the copy hides is checked through the app spec's
   // example of it, so it blocks when the app spec has none.
   const carried = new Set((draft.recipe?.examples ?? []).map(hideEmailsIn));
@@ -620,8 +637,12 @@ export function assessRecipe(
   const fits = agreed.filter((p) => p.length <= MAX_PHRASE);
   const phrases = fits.slice(0, MAX_EXAMPLES);
   const skipped = fits.length - phrases.length;
+  const theirs = Object.fromEntries(
+    Object.entries(from).filter(([p]) => phrases.includes(p)),
+  );
   const empty: RecipeFindings = {
     phrases,
+    ...(Object.keys(theirs).length ? { from: theirs } : {}),
     recipes: [],
     blockers: [...long, ...uncarried],
     skipped,
@@ -697,5 +718,28 @@ export function assessRecipe(
   if (!labels.includes(RECIPE_LABEL)) {
     blockers.push(`The manifest's labels: doesn't have ${RECIPE_LABEL}.`);
   }
-  return { phrases, recipes, blockers, skipped };
+  return { ...empty, recipes, blockers };
+}
+
+/**
+ * The folders of the requests other than `own` that hold an outcome spec:
+ * `spec/` itself first, for an app built before requests had folders, then
+ * each request's folder in name order.
+ */
+function otherRequestDirs(
+  files: Array<{ path: string }>,
+  own: string,
+): string[] {
+  const dirs = new Set<string>();
+  for (const f of files) {
+    if (/^spec\/outcome-spec\.[^/]*\.json$/.test(f.path)) dirs.add(FLAT_DIR);
+    const m = f.path.match(
+      /^(spec\/requests\/[^/]+)\/outcome-spec\.[^/]*\.json$/,
+    );
+    if (m) dirs.add(m[1]);
+  }
+  dirs.delete(own);
+  return [...dirs].sort((a, b) =>
+    a === FLAT_DIR ? -1 : b === FLAT_DIR ? 1 : a < b ? -1 : a > b ? 1 : 0
+  );
 }
