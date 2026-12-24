@@ -3379,7 +3379,7 @@ async function carriedReview(
  */
 export const model = {
   type: "@puddleworks/puddleworks-factory/draft",
-  version: "2026.12.24.6",
+  version: "2026.12.24.7",
   upgrades: [
     {
       toVersion: "2026.10.16.2",
@@ -3900,6 +3900,21 @@ export const model = {
         "(#161); extend names the assessment's whole package; readiness " +
         "keeps no address (#157). No data migration required: records " +
         "written before are read as before.",
+      upgradeAttributes: (old: Record<string, unknown>) => old,
+    },
+    {
+      toVersion: "2026.12.24.7",
+      description:
+        "readiness passes the tests command's --no-config and --config " +
+        "(also -c and --config=) through to deno, so it reads the config CI " +
+        "does, and refuses an ambiguous form rather than guess: -qc, " +
+        "-cci.json, -c with no file or before --, and a config path the shell " +
+        "would expand (#147, ADR 0023). It reads a no-break space or " +
+        "byte-order mark in that command as sh does, as part of its word. " +
+        "render's shipped README also leaves out more local spec addresses: " +
+        "0.0.0.0/8, IPv4 written as [::a.b.c.d] or behind the NAT64 prefix " +
+        "64:ff9b::, and the local-use NAT64 block 64:ff9b:1::/48. No data " +
+        "migration required.",
       upgradeAttributes: (old: Record<string, unknown>) => old,
     },
   ],

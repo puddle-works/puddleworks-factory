@@ -468,15 +468,18 @@ linking to it, and leaves out a spec address only this machine or network can
 open (localhost, 0.x, a private or shared block such as 10.x or 100.64.x, a
 link-local address, the local-use NAT64 block 64:ff9b:1::/48, a `.local` name or
 a name with no dot, also when written as IPv6, including behind the NAT64 prefix
-64:ff9b::, or with a trailing dot), keeping the version and hash. Other IPv6
-forms that carry an IPv4 address, such as SIIT (`::ffff:0:a.b.c.d`) and 6to4
-(`2002::`), and `fe81::` to `febf::` count as public; `CLAUDE.md`, which doesn't
-ship, keeps the link. Once round 2 is recorded, anything that ships is frozen: a
-later change blocks until it is undone or the user grants another round. The
-summary fits on one screen: confirm publishing against it. The record hides
-email addresses in the criteria, the checks done by hand, the review's notes and
-the blockers. Only the agreed example phrases keep theirs, since the build
-result reports each phrase exactly.
+64:ff9b::, or with a trailing dot), keeping the version and hash; `CLAUDE.md`,
+which doesn't ship, keeps the link.
+
+Other IPv6 forms that carry an IPv4 address, such as SIIT (`::ffff:0:a.b.c.d`)
+and 6to4 (`2002::`), and `fe81::` to `febf::` count as public.
+
+Once round 2 is recorded, anything that ships is frozen: a later change blocks
+until it is undone or the user grants another round. The summary fits on one
+screen: confirm publishing against it. The record hides email addresses in the
+criteria, the checks done by hand, the review's notes and the blockers. Only the
+agreed example phrases keep theirs, since the build result reports each phrase
+exactly.
 
 Write the build result once the draft is pushed. Add `pullRequest` once the pull
 request is open, and `publishedVersion` with `publishedVisibility` once it is
