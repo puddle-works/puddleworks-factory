@@ -403,6 +403,76 @@ Deno.test("realTests runs the app's tests with the permissions its ci.yml gives 
   }
 });
 
+const swampWithThisDeno: SwampRun = () =>
+  Promise.resolve({
+    code: 0,
+    stdout: JSON.stringify({ denoPath: Deno.execPath() }),
+    stderr: "",
+  });
+
+// #147: readiness says which flags it ran the tests with.
+Deno.test("realTests reports the permission flags it ran the tests with", async () => {
+  const dir = await Deno.makeTempDir();
+  try {
+    await Deno.mkdir(`${dir}/extensions/models`, { recursive: true });
+    await Deno.mkdir(`${dir}/.github/workflows`, { recursive: true });
+    await Deno.writeTextFile(
+      `${dir}/extensions/models/app_test.ts`,
+      'Deno.test("passes", () => {});\n',
+    );
+    await Deno.writeTextFile(
+      `${dir}/.github/workflows/ci.yml`,
+      "jobs:\n  publish:\n    with:\n      tests: deno test -R --allow-run=git extensions/models/\n",
+    );
+    const run = await realTests(swampWithThisDeno)(dir);
+    assertEquals(run.tests, [{ name: "passes", passed: true }]);
+    assertEquals(run.flags, ["-R", "--allow-run=git"]);
+  } finally {
+    await Deno.remove(dir, { recursive: true });
+  }
+});
+
+// #147: --allow-run lets the tests start processes. A timeout stops them
+// too, not only deno, and says it timed out.
+Deno.test("realTests stops a test's child processes when it times out", async () => {
+  const dir = await Deno.makeTempDir();
+  try {
+    await Deno.mkdir(`${dir}/extensions/models`, { recursive: true });
+    await Deno.mkdir(`${dir}/.github/workflows`, { recursive: true });
+    await Deno.writeTextFile(
+      `${dir}/extensions/models/app_test.ts`,
+      `Deno.test("hangs", async () => {
+  const child = new Deno.Command("sleep", { args: ["60"] }).spawn();
+  await Deno.writeTextFile("child.pid", String(child.pid));
+  await child.status;
+});
+`,
+    );
+    await Deno.writeTextFile(
+      `${dir}/.github/workflows/ci.yml`,
+      "jobs:\n  publish:\n    with:\n      tests: deno test -A extensions/models/\n",
+    );
+    const started = Date.now();
+    const run = await realTests(swampWithThisDeno, { timeoutMs: 3_000 })(dir);
+    assertEquals(run.tests, null);
+    assertStringIncludes(run.error ?? "", "3 s");
+    assertEquals(Date.now() - started < 20_000, true, "it gave up");
+    const pid = Number(await Deno.readTextFile(`${dir}/child.pid`));
+    let alive = true;
+    for (let i = 0; i < 20 && alive; i++) {
+      try {
+        Deno.kill(pid, "SIGCONT");
+        await new Promise((r) => setTimeout(r, 100));
+      } catch {
+        alive = false;
+      }
+    }
+    assertEquals(alive, false, "the test's child was stopped");
+  } finally {
+    await Deno.remove(dir, { recursive: true });
+  }
+});
+
 // Prints the permissions deno gave it, for comparing two runs.
 const PROBE = `Deno.test("probe -A x", () => {
   const q = (d: Deno.PermissionDescriptor) => Deno.permissions.querySync(d).state;
