@@ -1034,13 +1034,73 @@ Deno.test("package: the skill says the check reads shipped skills, and a Makefil
   );
 });
 
-Deno.test("package: every model create sets typeScope, since it names the app's collective", async () => {
+/** A line that creates Factory's draft behavior, in either spelling. */
+const DRAFT_CREATE =
+  /swamp (?:behavior|model) create @puddleworks\/puddleworks-factory\/draft(?![\w-])/;
+
+/** The lines of text that create the draft behavior, with `\`-continued lines joined. */
+const draftCreates = (text: string): string[] =>
+  text.replace(/[ \t]*\\\n\s*/g, " ").split("\n").filter((l) =>
+    DRAFT_CREATE.test(l)
+  );
+
+/**
+ * A literal collective passed quoted, so the shell keeps the backslash that
+ * stops swamp reading `@name` as a file.
+ */
+const QUOTED_SCOPE =
+  /--global-arg (?:'typeScope=\\@[a-z0-9-]+'|"typeScope=\\@[a-z0-9-]+")/;
+
+// The matchers both typeScope guards share (Y248 G1, F1).
+Deno.test("package: the draft-create and typeScope matchers read lines as the shell does", () => {
+  const D = "@puddleworks/puddleworks-factory/draft";
+  // Both spellings create the draft behavior; another type, or a mention, doesn't.
+  assertEquals(
+    draftCreates(
+      [
+        `swamp model create ${D} a --json`,
+        `swamp behavior create ${D} b \\`,
+        `  --global-arg 'typeScope=\\@puddleworks' --json`,
+        "swamp behavior create @puddleworks/puddleworks-factory/web v",
+        "swamp behavior create @puddleworks/puddleworks-factory/drafts x",
+        "swamp behavior create @puddleworks/puddleworks-factory/draft-old y",
+        "the draft behavior",
+      ].join("\n"),
+    ),
+    [
+      `swamp model create ${D} a --json`,
+      `swamp behavior create ${D} b --global-arg 'typeScope=\\@puddleworks' --json`,
+    ],
+  );
+  // The backslash survives the shell only inside quotes: unquoted, swamp
+  // gets @x and reads it as a file.
+  for (
+    const [arg, ok] of [
+      ["--global-arg 'typeScope=\\@acme'", true],
+      ['--global-arg "typeScope=\\@acme"', true],
+      ["--global-arg typeScope=\\@acme", false],
+      ["--global-arg 'typeScope=@acme'", false],
+      ["--global-arg typeScope=@acme", false],
+      ["--global-arg 'typeScope=\\@acme\"", false],
+      ["--global-arg 'typeScope=\\@Acme'", false],
+      ["--input 'typeScope=\\@acme'", false],
+    ] as const
+  ) {
+    assertEquals(
+      QUOTED_SCOPE.test(`swamp behavior create ${D} x ${arg}`),
+      ok,
+      arg,
+    );
+  }
+});
+
+Deno.test("package: every draft create sets typeScope, since it names the app's collective", async () => {
   const readme = await Deno.readTextFile(new URL("README.md", ROOT));
   const skill = await Deno.readTextFile(
     new URL(".claude/skills/factory-build/SKILL.md", ROOT),
   );
-  const creates = (text: string) =>
-    text.split("\n").filter((l) => l.includes("swamp model create"));
+  // Either spelling: model create or behavior create.
+  const creates = draftCreates;
   const readmeCreates = creates(readme);
   assertEquals(readmeCreates.length > 0, true);
   for (const line of readmeCreates) {
@@ -1076,20 +1136,12 @@ Deno.test("package: CI's scripts create the draft behavior with a typeScope", as
   }
   let seen = 0;
   for (const name of scripts) {
-    const text = (await Deno.readTextFile(
+    const text = await Deno.readTextFile(
       new URL(`.github/scripts/${name}`, ROOT),
-    )).replace(/\\\n\s*/g, " ");
-    for (const line of text.split("\n")) {
-      if (
-        !/swamp (behavior|model) create @puddleworks\/puddleworks-factory\/draft\b/
-          .test(line)
-      ) continue;
+    );
+    for (const line of draftCreates(text)) {
       seen++;
-      assertEquals(
-        /--global-arg '?typeScope=\\@[a-z0-9-]+'?/.test(line),
-        true,
-        `${name}: ${line}`,
-      );
+      assertEquals(QUOTED_SCOPE.test(line), true, `${name}: ${line}`);
     }
   }
   assertEquals(seen >= 2, true, "both CI scripts create the draft behavior");

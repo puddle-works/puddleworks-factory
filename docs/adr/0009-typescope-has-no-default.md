@@ -127,7 +127,10 @@ with nothing recorded.
   own. Until 2026.12.24.8 they passed none, so from 2026.12.24.1 every CI run
   stopped at the sandbox dry run on render's typeScope refusal, and the
   Stagecraft drive's render refused for typeScope before it checked the branch.
-  A package test checks that both scripts pass one.
+  A package test checks that both scripts pass one, quoted so the shell keeps
+  the backslash; unquoted, swamp would read `@puddleworks` as a file. Every
+  draft create in the README and the skill, written as `model create` or
+  `behavior create`, is checked for its typeScope too.
 - No app repo is made in Puddleworks' organisation, from its template, or with
   its organisation's secrets unless the user names them.
 - An app can't be named `latest`. No app could be recorded under that name
