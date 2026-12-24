@@ -1,0 +1,82 @@
+{
+  "extension": "@puddleworks/puddleworks-factory",
+  "version": "2026.12.24.4",
+  "reviewedAt": "2026-12-24T12:14:09Z",
+  "dimensions": [
+    {
+      "id": "credentials-secrets",
+      "verdict": "pass",
+      "note": "Published git-history-secrets 2026.12.17.2 on a fresh clone at dec4af9 (RUN-CHECKS a): run ea0e44f9-72a2-4313-8fe2-bf00069cee9d, status clean, 430 commits read (= git rev-list --all over 75 remote branches), 0 findings, 14 allowed / 13 fingerprints, all on commits already in 95b35d9; .git-history-secrets-allow unchanged; no email, home path or token shape in the delta's added lines. Match-only scan of every throwaway: 0 copies of the sign-in values. Carried forward unchanged from rev-pf-95b35d9 (95b35d9..dec4af9 changes only evidence.ts:447-450, a final group SIGKILL after a timeout, plus README.md:436-440 and two tests; version still 2026.12.24.4; this dimension's code paths are untouched). Earlier note: Carried forward from rev-pf-4dbad6e (pass); the b7da1e1..95b35d9 delta (evidence.ts realTests process group, timeout and flags; readiness.ts stub regex; draft.ts localAddress, readiness flags log line and 2026.12.24.4 identity upgrade; web.ts identity upgrade; SKILL.md step 4 line; README; tests) does not touch this dimension's code paths. Published git-history-secrets 2026.12.17.2 on a fresh clone at 95b35d9 (RUN-CHECKS a): run 52726833-86c9-487e-a410-68de4e4a22db, status clean, 428 commits read (= git rev-list --all over 75 remote branches), 0 findings, 14 allowed / 13 fingerprints, all on commits already in b7da1e1; .git-history-secrets-allow unchanged. Grep of the delta's added lines: no real email, home path, host or token shape. readiness's new log line prints permission flag names only. Match-only scan of every throwaway: 0 copies of the sign-in values."
+    },
+    {
+      "id": "logging-quality",
+      "verdict": "pass",
+      "note": "Carried forward unchanged from rev-pf-95b35d9 (95b35d9..dec4af9 changes only evidence.ts:447-450, a final group SIGKILL after a timeout, plus README.md:436-440 and two tests; version still 2026.12.24.4; this dimension's code paths are untouched). Earlier note: Carried forward from rev-pf-4dbad6e (pass); the b7da1e1..95b35d9 delta (evidence.ts realTests process group, timeout and flags; readiness.ts stub regex; draft.ts localAddress, readiness flags log line and 2026.12.24.4 identity upgrade; web.ts identity upgrade; SKILL.md step 4 line; README; tests) does not touch this dimension's code paths. New: readiness logs 'Ran the app's tests with {flags}' (draft.ts:5448-5450). Follow-up only: on the paths where no test ran (swamp named no deno, ci.yml's tests command unreadable) it still says 'Ran the app's tests with no permissions'."
+    },
+    {
+      "id": "error-handling",
+      "verdict": "pass",
+      "note": "Carried forward unchanged from rev-pf-95b35d9 (95b35d9..dec4af9 changes only evidence.ts:447-450, a final group SIGKILL after a timeout, plus README.md:436-440 and two tests; version still 2026.12.24.4; this dimension's code paths are untouched). Earlier note: Carried forward from rev-pf-4dbad6e (pass); the b7da1e1..95b35d9 delta (evidence.ts realTests process group, timeout and flags; readiness.ts stub regex; draft.ts localAddress, readiness flags log line and 2026.12.24.4 identity upgrade; web.ts identity upgrade; SKILL.md step 4 line; README; tests) does not touch this dimension's code paths. realTests' timeout now returns tests:null with error 'the tests gave no answer in N s' and the flags (killed by mutant W5); an escaped process holding the pipe can't block it past timeout+2 s (probe). Follow-up: the pending child.output() op keeps the calling process alive until such an escapee closes the pipe (probe with a stand-in deno: process exit 15 s vs 5 s return); real deno test captures test stdio, so a test's own children did not hold the pipe in the probe."
+    },
+    {
+      "id": "testing-completeness",
+      "verdict": "pass",
+      "note": "T3 (rev-pf-95b35d9) fixed: evidence_test 'realTests kills a test's child that ignores SIGTERM when it times out' (b4ede02) and draft_readiness_test 'readiness: logs the flags it ran the app's tests with' (dec4af9). Reviewer mutants on dec4af9: W3 (drop both SIGKILLs) killed, W3a (drop only the new final kill, i.e. 95b35d9's evidence.ts) killed, W14 (drop the log line) killed, W18 (log 'none' for no flags) killed. Suite offline (unshare -rn, deno 2.9.7, deno test -A --permit-no-files as CI, committed deno.lock): 993 pass, 1 fail = draft_test.ts:1050 chmod case (environmental, passes as uid 1000 without a user namespace, rev-pf-95b35d9). fmt --check and check clean; lint 103 (unchanged)."
+    },
+    {
+      "id": "idempotency-resilience",
+      "verdict": "pass",
+      "note": "Carried forward unchanged from rev-pf-95b35d9 (95b35d9..dec4af9 changes only evidence.ts:447-450, a final group SIGKILL after a timeout, plus README.md:436-440 and two tests; version still 2026.12.24.4; this dimension's code paths are untouched). Earlier note: Carried forward from rev-pf-4dbad6e (pass); the b7da1e1..95b35d9 delta (evidence.ts realTests process group, timeout and flags; readiness.ts stub regex; draft.ts localAddress, readiness flags log line and 2026.12.24.4 identity upgrade; web.ts identity upgrade; SKILL.md step 4 line; README; tests) does not touch this dimension's code paths. realTests' timers are cleared in finally on every path; a second readiness run starts a fresh process group."
+    },
+    {
+      "id": "api-contracts",
+      "verdict": "pass",
+      "note": "Carried forward unchanged from rev-pf-95b35d9 (95b35d9..dec4af9 changes only evidence.ts:447-450, a final group SIGKILL after a timeout, plus README.md:436-440 and two tests; version still 2026.12.24.4; this dimension's code paths are untouched). Earlier note: Carried forward from rev-pf-4dbad6e (pass); the b7da1e1..95b35d9 delta (evidence.ts realTests process group, timeout and flags; readiness.ts stub regex; draft.ts localAddress, readiness flags log line and 2026.12.24.4 identity upgrade; web.ts identity upgrade; SKILL.md step 4 line; README; tests) does not touch this dimension's code paths. TestRun gains optional flags (evidence.ts:44-45); realTests gains an optional { timeoutMs } defaulting to 300 000 ms, so callers are unchanged. testPermissions unchanged in this delta; #147's table cases (job named tests, short flags, folded, quoted, -RW, -P, compound, other job first) read correctly (reviewer probe). Pre-existing remnants of #147, not introduced here and not claimed: a trailing NBSP or leading U+FEFF is trimmed (readiness grants -E=HOME / -P where sh would not), and --no-config/--config without -P is not passed on."
+    },
+    {
+      "id": "resource-management",
+      "verdict": "pass",
+      "note": "F1 (rev-pf-95b35d9) fixed at b4ede02: evidence.ts:447-450 sends SIGKILL to -child.pid when the run timed out, after the wait ends and before return, so a child that ignores SIGTERM is killed. Reviewer reproduction rerun on dec4af9 (realTests, real deno 2.9.7, offline): sh with trap '' TERM and its sleep 60 children are dead when realTests returns (checked at 0 ms and 300 ms after return); grandchildren through sh are dead; a setsid child survives, as the README now says; a passing test returns normally. The kill still targets only the new session leader's group; an empty group makes Deno.kill throw ESRCH, which stopAll swallows. Follow-up carried (not a finding): pgid reuse in theory if the group emptied before the timeout; the pending output read can hold the process while an escaped process keeps the pipe."
+    },
+    {
+      "id": "published-surface-hygiene",
+      "verdict": "pass",
+      "note": "README.md:436-440 now says readiness stops every process still in the tests' process group, a TERM-ignoring one included, and not a process that left the group (setsid): true against evidence.ts:419-450 and the reviewer reproduction. Rest carried from rev-pf-95b35d9: L1 fixed (2f54664): readiness.ts:690 matches the stub sentence across wraps; reviewer probe over every name length 3-90 with the real renderDraft finds none missed and none flagged once the sentence is removed. L2 fixed (de3917c): localAddress (draft.ts:423-449) returns true for [::ffff:127.0.0.1], [::ffff:10.0.0.1], [::ffff:100.64.0.1], [::ffff:169.254.169.254], [::1], [::], 0.0.0.0, 127.1, 2130706433, 0177.0.0.1, 0x7f000001, LOCALHOST., Capture.LOCAL, MARK-MBP, a single-label IDN, 100.64.0.1-100.127.255.255, 169.254.169.254, FD00::1; false for 8.8.8.8, [::ffff:8.8.8.8], example.com., 100.128.0.1, 100.63.255.255, multi-label IDNs, github.com, 2001:db8::1. Not covered (follow-up): [::127.0.0.1] (deprecated IPv4-compatible), 64:ff9b:: NAT64, 0.0.0.0/8 other than 0.0.0.0. L3 fixed (c5be24f): SKILL.md:586 on fixture repos prints only '\u2026@domain' (real, real committer, 'jane.noreply@corp.example', '\"a@b\"@corp.example', a .evil.test suffix), nothing for 123+x@users.noreply.github.com, x@users.noreply.github.com and noreply@github.com, and 'an address with no domain' for no '@'; uppercase GitHub no-reply addresses print their domain (over-reports only). FB-009: README.md:432-448 true (the F1 clause is fixed at b4ede02); SKILL.md step 4 text true; both 2026.12.24.4 upgrade descriptions true. No ADR touched or needed."
+    },
+    {
+      "id": "schema-strictness",
+      "verdict": "pass",
+      "note": "Carried forward unchanged from rev-pf-95b35d9 (95b35d9..dec4af9 changes only evidence.ts:447-450, a final group SIGKILL after a timeout, plus README.md:436-440 and two tests; version still 2026.12.24.4; this dimension's code paths are untouched). Earlier note: Carried forward from rev-pf-4dbad6e (pass); the b7da1e1..95b35d9 delta (evidence.ts realTests process group, timeout and flags; readiness.ts stub regex; draft.ts localAddress, readiness flags log line and 2026.12.24.4 identity upgrade; web.ts identity upgrade; SKILL.md step 4 line; README; tests) does not touch this dimension's code paths. "
+    },
+    {
+      "id": "lifetime-gc",
+      "verdict": "na",
+      "note": "Carried forward unchanged from rev-pf-95b35d9 (95b35d9..dec4af9 changes only evidence.ts:447-450, a final group SIGKILL after a timeout, plus README.md:436-440 and two tests; version still 2026.12.24.4; this dimension's code paths are untouched). Earlier note: Carried forward from rev-pf-2862b9c (fa59b5f..c93ccc8 changes only draft.ts's version and a new 2026.12.24.2 upgrade step, web.ts's version and a version-only step, manifest version, README.md:140-146, ADR 0009, tests, and the unpackaged .git-history-secrets-allow; full suite rerun offline: 977 pass, 1 environment-caused fail): Carried forward from rev-pf-0f2ea8c (unchanged by 7684139, which touches only draft.ts's method wrapper, NEEDS_TYPESCOPE, assess/render's scope lines, prefill's latest check and the upgrade text, plus SKILL.md, README, ADR 0009 and tests): resource lifetimes and garbage collection are unchanged."
+    },
+    {
+      "id": "crud-completeness",
+      "verdict": "na",
+      "note": "Carried forward unchanged from rev-pf-95b35d9 (95b35d9..dec4af9 changes only evidence.ts:447-450, a final group SIGKILL after a timeout, plus README.md:436-440 and two tests; version still 2026.12.24.4; this dimension's code paths are untouched). Earlier note: Carried forward from rev-pf-2862b9c (fa59b5f..c93ccc8 changes only draft.ts's version and a new 2026.12.24.2 upgrade step, web.ts's version and a version-only step, manifest version, README.md:140-146, ADR 0009, tests, and the unpackaged .git-history-secrets-allow; full suite rerun offline: 977 pass, 1 environment-caused fail): Carried forward from rev-pf-0f2ea8c (unchanged by 7684139, which touches only draft.ts's method wrapper, NEEDS_TYPESCOPE, assess/render's scope lines, prefill's latest check and the upgrade text, plus SKILL.md, README, ADR 0009 and tests): no resource kind and no create/update/delete path added."
+    },
+    {
+      "id": "preflight-checks",
+      "verdict": "pass",
+      "note": "Carried forward unchanged from rev-pf-95b35d9 (95b35d9..dec4af9 changes only evidence.ts:447-450, a final group SIGKILL after a timeout, plus README.md:436-440 and two tests; version still 2026.12.24.4; this dimension's code paths are untouched). Earlier note: Carried forward from rev-pf-4dbad6e (pass); the b7da1e1..95b35d9 delta (evidence.ts realTests process group, timeout and flags; readiness.ts stub regex; draft.ts localAddress, readiness flags log line and 2026.12.24.4 identity upgrade; web.ts identity upgrade; SKILL.md step 4 line; README; tests) does not touch this dimension's code paths. #182: step 4's [ -n \"$P\" ] guard is now reached by a test (fake git whose worktree add exits 0), and the test fails without it (reviewer check)."
+    },
+    {
+      "id": "instance-names",
+      "verdict": "pass",
+      "note": "Carried forward unchanged from rev-pf-95b35d9 (95b35d9..dec4af9 changes only evidence.ts:447-450, a final group SIGKILL after a timeout, plus README.md:436-440 and two tests; version still 2026.12.24.4; this dimension's code paths are untouched). Earlier note: Carried forward from rev-pf-4dbad6e (pass); the b7da1e1..95b35d9 delta (evidence.ts realTests process group, timeout and flags; readiness.ts stub regex; draft.ts localAddress, readiness flags log line and 2026.12.24.4 identity upgrade; web.ts identity upgrade; SKILL.md step 4 line; README; tests) does not touch this dimension's code paths. No new writeResource or createFileWriter name. The tests' stand-in store does not refuse reserved names (it accepts 'latest'); the real store was used for the stale-instance runs."
+    },
+    {
+      "id": "data-access",
+      "verdict": "pass",
+      "note": "Carried forward unchanged from rev-pf-95b35d9 (95b35d9..dec4af9 changes only evidence.ts:447-450, a final group SIGKILL after a timeout, plus README.md:436-440 and two tests; version still 2026.12.24.4; this dimension's code paths are untouched). Earlier note: Carried forward from rev-pf-4dbad6e (pass); the b7da1e1..95b35d9 delta (evidence.ts realTests process group, timeout and flags; readiness.ts stub regex; draft.ts localAddress, readiness flags log line and 2026.12.24.4 identity upgrade; web.ts identity upgrade; SKILL.md step 4 line; README; tests) does not touch this dimension's code paths. HOOKFIX c: the delta adds no package git call. The new L3 test runs git commit with HOME set but without GIT_CONFIG_NOSYSTEM (test process only; follow-up); the #182 test uses GIT_ENV with GIT_CONFIG_GLOBAL=/dev/null and GIT_CONFIG_NOSYSTEM=1."
+    },
+    {
+      "id": "version-upgrades",
+      "verdict": "pass",
+      "note": "Carried forward unchanged from rev-pf-95b35d9 (95b35d9..dec4af9 changes only evidence.ts:447-450, a final group SIGKILL after a timeout, plus README.md:436-440 and two tests; version still 2026.12.24.4; this dimension's code paths are untouched). Earlier note: 2026.12.24.4: draft.ts and web.ts bumped with identity upgrade steps; manifest 2026.12.24.4. Real swamp 20261217.182908.0, offline (unshare -rn), extensions/manifest/deno.json byte-identical to 95b35d9: draft instances at 2026.12.24.3 (pair, [], key absent), 2026.12.24.2 (pair, ['@acme-labs']) and 2026.12.24.1 (pair) all ran assess and were saved at 2026.12.24.4; .24.3/.24.2 lists kept, the .24.1 builder pair dropped by the .24.2 step. Instances at .24.3 and .24.2 without typeScope refused with the fix message before any read. web instances at .24.3 and .24.2 ran serve (succeeded at timeout) and were saved at 2026.12.24.4. No setting became required. Fake gh/swamp on PATH logged 0 calls. Mutant W17 (remove the draft .24.4 step) killed by package_test and draft_assess_test."
+    }
+  ]
+}
