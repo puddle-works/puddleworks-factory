@@ -16,6 +16,7 @@ import { REVIEW_DIMENSIONS } from "../lib/readiness.ts";
 import {
   appCheckout,
   approved,
+  builtAs,
   cleanHistory,
   NAMES_FILE,
 } from "../lib/target_testing.ts";
@@ -320,6 +321,8 @@ async function drafted(
       ),
       ctx,
     );
+    // The build is the version the registry lists as published.
+    await builtAs(dir, "2026.12.03.1");
     await finishSkeleton(dir);
     await fn(dir, ctx);
   } finally {
@@ -465,7 +468,7 @@ Deno.test("recipe through the model: readiness checks it and the build result re
       model.methods.result.arguments.parse({
         name: "my-app",
         buildRef: "draft/my-app",
-        publishedVersion: "2026.11.10.1",
+        publishedVersion: "2026.12.03.1",
         publishedVisibility: "private",
       }),
       ctx,
@@ -488,7 +491,7 @@ const publishedResult = async (ctx: ReturnType<typeof makeContext>) => {
     model.methods.result.arguments.parse({
       name: "my-app",
       buildRef: "draft/my-app",
-      publishedVersion: "2026.11.10.1",
+      publishedVersion: "2026.12.03.1",
       publishedVisibility: "private",
     }),
     ctx,
@@ -819,7 +822,7 @@ Deno.test("recipe through the model: a blank whenEmpty blocks readiness, and no 
         model.methods.result.arguments.parse({
           name: "my-app",
           buildRef: "draft/my-app",
-          publishedVersion: "2026.11.10.1",
+          publishedVersion: "2026.12.03.1",
           publishedVisibility: "private",
         }),
         ctx,

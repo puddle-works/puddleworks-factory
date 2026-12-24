@@ -459,7 +459,9 @@ example phrases keep theirs, since the build result reports each phrase exactly.
 
 Write the build result once the draft is pushed. Add `pullRequest` once the pull
 request is open, and `publishedVersion` with `publishedVisibility` once it is
-published. `result` asks the registry first, and records nothing when it doesn't
+published. The version must be the one this build is: the version readiness
+checked since the latest render, or else the `version:` in the checkout's
+manifest. `result` then asks the registry, and records nothing when it doesn't
 stand behind the version
 ([ADR 0022](https://github.com/puddle-works/puddleworks-factory/blob/main/docs/adr/0022-result-checks-the-registry.md)).
 For a public package the version must be in the registry's public list of

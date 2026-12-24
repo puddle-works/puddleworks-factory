@@ -15,7 +15,12 @@ import {
 } from "jsr:@std/assert@1.0.19";
 import { stub } from "jsr:@std/testing@1.0.21/mock";
 import { io, model } from "./draft.ts";
-import { appCheckout, approved, cleanHistory } from "../lib/target_testing.ts";
+import {
+  appCheckout,
+  approved,
+  builtAs,
+  cleanHistory,
+} from "../lib/target_testing.ts";
 import { fakeRegistry, registrySwamp } from "../lib/registry_testing.ts";
 
 /** The version result is told was published, as swamp reports it (#161). */
@@ -114,6 +119,8 @@ async function withDraft(
       ctx,
     );
     ctx.store.set(`visibility-${NAME}`, { ...PASSED });
+    // The build published is the one the registry lists.
+    await builtAs(dir, "2026.12.04.1");
     await fn(ctx, fetched, dir);
   } finally {
     await Deno.remove(dir, { recursive: true }).catch(() => {});

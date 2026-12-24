@@ -15,7 +15,13 @@ import {
 } from "jsr:@std/assert@1.0.19";
 import { stub } from "jsr:@std/testing@1.0.21/mock";
 import { io, model } from "./draft.ts";
-import { appCheckout, approved, cleanHistory } from "../lib/target_testing.ts";
+import {
+  appCheckout,
+  approved,
+  builtAs,
+  checkoutInHand,
+  cleanHistory,
+} from "../lib/target_testing.ts";
 import { roundRecord } from "../lib/evidence_testing.ts";
 import { outcomeSpecHash } from "../lib/spec_source.ts";
 import { fakeRegistry, registrySwamp } from "../lib/registry_testing.ts";
@@ -101,8 +107,10 @@ async function snapshot(dir: string): Promise<Record<string, string>> {
 }
 
 /** Record that the build in hand was published, as step 12's result does. */
-const publish = (ctx: Ctx, version = "2026.11.10.1") =>
-  model.methods.result.execute(
+const publish = async (ctx: Ctx, version = "2026.11.10.1") => {
+  // The checkout in hand is the build published as `version`.
+  await builtAs(checkoutInHand(ctx.store, NAME), version);
+  return model.methods.result.execute(
     model.methods.result.arguments.parse({
       name: NAME,
       buildRef: "c5aaad329c9ceb4edc0504a98ff5d6e5528ac8fd",
@@ -111,6 +119,7 @@ const publish = (ctx: Ctx, version = "2026.11.10.1") =>
     }),
     ctx,
   );
+};
 
 /**
  * An app built for request A, and published unless `published` is false.
@@ -994,6 +1003,7 @@ Deno.test("extend: a later request's publication is its own record, run from its
     assertEquals(ctx.store.get(`publication-${NAME}`), first);
     // The later request's build result is checked against its own record,
     // not the first request's.
+    await builtAs(checkoutInHand(ctx.store, NAME), "2026.12.04.2");
     const result = (publishedVisibility: string) =>
       model.methods.result.execute(
         model.methods.result.arguments.parse({

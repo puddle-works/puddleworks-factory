@@ -311,12 +311,14 @@ Deno.test("end to end: an approved spec goes to a recorded publish, each step's 
     assertEquals(ready.reviewFile, `${dir}/${review}`);
     assertStringIncludes(String(ready.summary), "AC1");
 
+    // What was published is the build readiness checked.
+    const version = String(ready.version);
     const out = `${await Deno.makeTempDir()}/result.json`;
     await run("result", {
       name: NAME,
       buildRef: COMMIT,
       pullRequest: PR,
-      publishedVersion: "2026.11.10.1",
+      publishedVersion: version,
       publishedVisibility: "private",
       out,
     }, resumed);
@@ -324,7 +326,7 @@ Deno.test("end to end: an approved spec goes to a recorded publish, each step's 
     assertEquals(result.repository, REPO);
     assertEquals(result.buildRef, COMMIT);
     assertEquals(result.pullRequest, PR);
-    assertStringIncludes(JSON.stringify(result.published), "2026.11.10.1");
+    assertEquals(result.published.version, version);
     await Deno.remove(out.slice(0, out.lastIndexOf("/")), { recursive: true });
   });
 });

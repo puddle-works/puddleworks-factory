@@ -2,10 +2,10 @@
 
 ## Status
 
-Accepted (2026-12-24), for Factory 2026.12.24.6. The manager took
-Q161-REG (a) for the owner under AUTO-REC (decision Y226); the owner can still
-reverse it before that release is published. Numbered 0022 because other
-branches hold ADRs up to 0021.
+Accepted (2026-12-24), for Factory 2026.12.24.6. The manager took Q161-REG (a)
+for the owner under AUTO-REC (decision Y226); the owner can still reverse it
+before that release is published. Numbered 0022 because other branches hold ADRs
+up to 0021.
 
 ## Context
 
@@ -27,7 +27,12 @@ every package:
 
 ## Decision
 
-1. Before `result` records a `publishedVersion` V, it asks the registry.
+1. Before `result` records a `publishedVersion` V, V must be the version this
+   build is: the one readiness checked since the latest render, or, with no such
+   readiness record, the `version:` in the checkout's `manifest.yaml`. Any other
+   V, or no version that can be read, is refused. The registry only says that
+   some version exists, not that it was published from this build. Then it asks
+   the registry.
 2. **Public:** V must be in the package's version list exactly, read page by
    page with no login. A package the registry doesn't show to someone not signed
    in is refused too: it isn't published publicly.
@@ -44,7 +49,8 @@ every package:
 ## Consequences
 
 - A version that was never pushed can't end a build, so it can't reset the round
-  count.
+  count. Nor can another build's version that is pushed: a build is the version
+  readiness checked, or the one its manifest says.
 - **For a private package, a version skipped below the latest isn't caught.** If
   2026.12.24.3 is published and 2026.12.24.2 never was, `result` with
   2026.12.24.2 is still recorded, because swamp gives only the latest. Only the

@@ -1470,7 +1470,11 @@ const ResultArgsSchema = z.object({
   pullRequest: optional(z.string()),
   /** File to write the build result to as JSON, as well as the resource. */
   out: optional(z.string()),
-  /** The version pushed to the registry, once it is published. Give it with publishedVisibility. */
+  /**
+   * The version pushed to the registry, once it is published: the version this
+   * build is, which readiness checked or the manifest says. Give it with
+   * publishedVisibility.
+   */
   publishedVersion: optional(z.string().min(1)),
   /**
    * Who can see the package once the build is done, which is not how it was
@@ -1909,6 +1913,18 @@ const UNREAD = new Set([".git", ".swamp", "node_modules"]);
 
 /** Where skills live; only those the manifest ships are read. */
 const SKILLS_DIR = ".claude/skills";
+
+/** The `version:` of the manifest.yaml at root, or null when none can be read. */
+async function manifestVersionIn(root: string): Promise<string | null> {
+  try {
+    const manifest = parseYaml(
+      await Deno.readTextFile(`${root}/manifest.yaml`),
+    ) as { version?: unknown } | null;
+    return typeof manifest?.version === "string" ? manifest.version : null;
+  } catch {
+    return null;
+  }
+}
 
 /** The skills a manifest.yaml at root lists under `skills:`, if any. */
 async function shippedSkills(root: string): Promise<Set<string>> {
@@ -3862,7 +3878,7 @@ export const model = {
         "Two behaviour changes. result checks the registry before it " +
         "records a publishedVersion (Y226, ADR 0022), and refuses, saying to " +
         "run it again, when the registry can't be reached or its answer is " +
-        "unclear. readiness takes the tests' permissions from the first CI " +
+        "unclear; it also refuses a version that isn't the build's own. readiness takes the tests' permissions from the first CI " +
         "step that runs deno test on extensions/models when ci.yml gives no " +
         "tests input, in every repo. Also: readiness runs for a reuse build " +
         "from its reuse record (#197); revise keeps what was published on " +
@@ -4347,7 +4363,9 @@ export const model = {
         "can see the package once the build is done, not how it was pushed: one that " +
         "differs from what the build's publication record holds as after is refused. " +
         "Refuses a checkout that is not the request's being built, as round does. " +
-        "Records a publishedVersion only when the registry stands behind it: a " +
+        "Records a publishedVersion only when it is the version this build is " +
+        "(the one readiness checked since the latest render, or else the " +
+        "checkout's manifest version) and the registry stands behind it: a " +
         "public package's version list, read with no login, must have it exactly, " +
         "and for a private one swamp extension version must report a latest version " +
         "at least as new, so a version skipped below the latest isn't caught. When " +
@@ -4433,6 +4451,24 @@ export const model = {
         // only run on it has passed: each one readiness listed, and each one
         // the map still marks for after publishing.
         if (args.publishedVersion) {
+          // The version published must be the one this build is: the one
+          // readiness checked since the latest render, or else the
+          // checkout's manifest version (ADR 0022). The registry alone only
+          // says that some version exists.
+          const expected = checkedNow
+            ? readiness.data!.version
+            : await manifestVersionIn(checkout);
+          if (expected !== args.publishedVersion) {
+            throw new Error(
+              `publishedVersion ${args.publishedVersion} is not the version this build is (${
+                expected === null
+                  ? "none can be read"
+                  : checkedNow
+                  ? `${expected}, which readiness checked`
+                  : `${expected}, in ${checkout}/manifest.yaml`
+              }): record the version that was published from this build, or run readiness on the build that was, then run this again. Nothing was recorded.`,
+            );
+          }
           const mapPath = reuse
             ? `${reuse.specDir}/acceptance.json`
             : `${checkout}/${

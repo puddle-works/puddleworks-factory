@@ -21,7 +21,7 @@ import {
   stubRegistry,
 } from "../lib/registry_testing.ts";
 import { parseBuildResultV2 as parseBuildResult } from "../contracts/build_result_v2.ts";
-import { appCheckout, approved } from "../lib/target_testing.ts";
+import { appCheckout, approved, builtAs } from "../lib/target_testing.ts";
 
 const EXAMPLE_TEXT = await Deno.readTextFile(
   new URL("../../docs/contracts/app-spec.v1.example.json", import.meta.url),
@@ -71,6 +71,8 @@ async function withDraft(
       }),
       ctx,
     );
+    // The build each test records as published is 2026.10.26.1.
+    await builtAs(dir, "2026.10.26.1");
     await fn(dir, ctx);
   } finally {
     await Deno.remove(dir, { recursive: true });
@@ -584,8 +586,18 @@ Deno.test("result: what readiness listed for the published version holds, from b
     );
     assertStringIncludes(err.message, "AC9");
     assertEquals(ctx.writes.length, before);
-    // Another version's list is for that version.
+    // Readiness of another version since the render: this build is that
+    // version, so 2026.10.26.1 wasn't published from it (ADR 0022).
     readinessListing(ctx, dir, ["AC9"], { version: "2026.10.25.1" });
+    const other = await assertRejects(
+      () => model.methods.result.execute(published, ctx),
+      Error,
+      "publishedVersion 2026.10.26.1 is not the version this build is (2026.10.25.1, which readiness checked)",
+    );
+    assertStringIncludes(other.message, "run readiness on the build that was");
+    assertEquals(ctx.writes.length, before);
+    // Readiness of this version that listed nothing more holds.
+    readinessListing(ctx, dir, []);
     await model.methods.result.execute(published, ctx);
     assertEquals(ctx.writes.length, before + 1);
   });
@@ -674,6 +686,35 @@ async function refused(
   assertEquals(ctx.store.has(RESULT), false);
   return e;
 }
+
+Deno.test("result: with no readiness since the render, a version the manifest doesn't say is refused", async () => {
+  await withDraft(async (dir, ctx) => {
+    // The registry lists both: it only says that some version exists.
+    const reg = fakeRegistry({
+      public: { [PKG]: ["2026.10.26.1", "2026.10.26.2"] },
+    });
+    const e = await refused(
+      ctx,
+      () => publishAs(ctx, reg, "2026.10.26.2", "public"),
+      "publishedVersion 2026.10.26.2 is not the version this build is (2026.10.26.1, in ",
+    );
+    assertStringIncludes(e.message, `${dir}/manifest.yaml`);
+    // Readiness from before the latest render is of another build.
+    readinessListing(ctx, dir, [], { version: "2026.10.26.2", minutes: -60 });
+    await refused(
+      ctx,
+      () => publishAs(ctx, reg, "2026.10.26.2", "public"),
+      "(2026.10.26.1, in ",
+    );
+    // A manifest that can't be read says no version.
+    await Deno.remove(`${dir}/manifest.yaml`);
+    await refused(
+      ctx,
+      () => publishAs(ctx, reg, "2026.10.26.1", "public"),
+      "(none can be read)",
+    );
+  });
+});
 
 Deno.test("result: a public version the registry lists is recorded, on any page of the list", async () => {
   await withDraft(async (_dir, ctx) => {
