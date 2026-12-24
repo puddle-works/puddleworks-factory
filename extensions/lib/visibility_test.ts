@@ -401,7 +401,7 @@ Deno.test("visibility: documentation, no-reply and tool addresses, and documenta
 
 // The tool allowance is whole addresses, not domains.
 Deno.test("visibility: a person's address at a coding tool's domain is refused", () => {
-  for (const address of ["mark@ampcode.com", "jo@anthropic.com"]) {
+  for (const address of ["sam@ampcode.com", "jo@anthropic.com"]) {
     const a = assessVisibility(
       facts({
         files: [...facts().files, {
@@ -416,7 +416,7 @@ Deno.test("visibility: a person's address at a coding tool's domain is refused",
 
 const COMMIT = {
   sha: "abc1234",
-  author: "Mark <29951681+mesgme@users.noreply.github.com>",
+  author: "Jo <12345678+jobloggs@users.noreply.github.com>",
   committer: "GitHub <noreply@github.com>",
   trailers: ["Amp-Thread-ID: https://ampcode.com/threads/T-1"],
 };
@@ -427,15 +427,15 @@ Deno.test("visibility: a new commit's real author, committer or co-author blocks
   for (
     const [over, where] of [
       [
-        { author: "Mark <mark@isp.co.uk>" },
+        { author: "Jo <jo@isp.co.uk>" },
         "commit abc1234 (author)",
       ],
-      [{ committer: "Mark <mark@acme.io>" }, "commit abc1234 (committer)"],
+      [{ committer: "Jo <jo@acme.io>" }, "commit abc1234 (committer)"],
       [
         {
           trailers: [
             ...COMMIT.trailers,
-            "Co-authored-by: Mark Ellens <mark@acme.io>",
+            "Co-authored-by: Jo Bloggs <jo@acme.io>",
           ],
         },
         "commit abc1234 (Co-authored-by)",
@@ -450,7 +450,7 @@ Deno.test("visibility: a new commit's real author, committer or co-author blocks
     );
     assertStringIncludes(check(a, "emails").detail, where);
     assertStringIncludes(check(a, "emails").detail, "user.email");
-    assertEquals(JSON.stringify(a).includes("mark@"), false);
+    assertEquals(JSON.stringify(a).includes("jo@"), false);
   }
 });
 

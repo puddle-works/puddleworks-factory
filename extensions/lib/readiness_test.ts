@@ -113,7 +113,7 @@ const ACCEPTANCE = JSON.stringify({
       tests: [],
       manual: {
         check: "Ran the workflow on a real vault",
-        by: "Mark",
+        by: "Jo",
         passed: true,
       },
     },
@@ -440,8 +440,8 @@ Deno.test("readiness: the summary hides a person's email, and keeps an example o
   const files = replace(
     "spec/acceptance.json",
     ACCEPTANCE.replace(
-      '"by":"Mark"',
-      '"by":"mark.ellens@acme.io for qa@example.com"',
+      '"by":"Jo"',
+      '"by":"jo.bloggs@acme.io for qa@example.com"',
     ),
   );
   const r = assessReadiness(facts({ files }));
@@ -509,7 +509,7 @@ Deno.test("readiness: the summary fits one screen and says what is published", (
       "14 pass, 1 n/a, 0 issue, 0 pending",
       "3 of 3 acceptance criteria checked",
       "AC3",
-      "by hand (Mark): Ran the workflow on a real vault",
+      "by hand (Jo): Ran the workflow on a real vault",
       "tests: 5 passed, 0 failed",
     ]
   ) assertStringIncludes(r.summary, s);
@@ -694,7 +694,7 @@ Deno.test("evidence: a manual check must say who did it and that it passed", () 
     "needs both check and by",
   );
   blocks(
-    withManual({ check: "Ran it", by: "Mark", passed: false }),
+    withManual({ check: "Ran it", by: "Jo", passed: false }),
     "AC3's manual check did not pass",
   );
 });
@@ -951,7 +951,7 @@ Deno.test("readiness: a check after publishing is read from the request's own ma
   const later = JSON.stringify({
     criteria: [{
       id: "L1",
-      manual: { check: "Run it once published", by: "Mark", after: "publish" },
+      manual: { check: "Run it once published", by: "Jo", after: "publish" },
     }],
   });
   const r = assessReadiness(inFolder({

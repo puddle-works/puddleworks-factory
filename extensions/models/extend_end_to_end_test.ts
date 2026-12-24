@@ -586,7 +586,7 @@ Deno.test("extend end to end: request B's plan review and its check after publis
       writeJson(`${dir}/${B_DIR}/acceptance.json`, {
         criteria: [{
           id: "L1",
-          manual: { check: "Sent a real order", by: "Mark", ...over },
+          manual: { check: "Sent a real order", by: "Jo", ...over },
         }],
       });
     await byHand({ after: "publish" });
