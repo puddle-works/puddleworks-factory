@@ -137,9 +137,13 @@ model's file, `models/@puddleworks/puddleworks-factory/draft/<name>.yaml`.
 (`--global-arg` only works when a model is created.) A model the
 `/factory-build` skill made before may hold `typeScope: "@puddleworks"`, the old
 default; the skill now stops when it differs from your `collective`, and you fix
-it the same way. An instance that upgrades now gets no other collectives; one
-that was given `@puddleworks` and `@mesgme` before keeps them until you remove
-them from its definition
+it the same way. An instance that upgrades now gets no other collectives. One
+that was given `@puddleworks` and `@mesgme` by the old upgrade loses them when
+it upgrades to 2026.12.24.2: the upgrade removes `ourCollectives` when it is
+exactly `["@puddleworks", "@mesgme"]`, the list the old upgrade wrote, and keeps
+any other list, the same two in another order included, as your own choice. If
+you want those collectives as your own, add them back with `swamp model edit`
+after upgrading; the upgrade runs once and doesn't remove them again
 ([ADR 0009](https://github.com/puddle-works/puddleworks-factory/blob/main/docs/adr/0009-typescope-has-no-default.md)).
 
 ### Before your first build

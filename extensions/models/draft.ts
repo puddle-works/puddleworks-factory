@@ -3085,7 +3085,7 @@ async function carriedReview(
  */
 export const model = {
   type: "@puddleworks/puddleworks-factory/draft",
-  version: "2026.12.24.1",
+  version: "2026.12.24.2",
   upgrades: [
     {
       toVersion: "2026.10.16.2",
@@ -3529,6 +3529,24 @@ export const model = {
         "required: " +
         "records written before are read as before.",
       upgradeAttributes: (old: Record<string, unknown>) => old,
+    },
+    {
+      toVersion: "2026.12.24.2",
+      description:
+        "An instance whose ourCollectives is exactly @puddleworks and " +
+        "@mesgme, the list the 2026.12.09.1 upgrade gave it before " +
+        "2026.12.24.1, loses that setting, so only its own typeScope is " +
+        "ours (ADR 0009). Any other ourCollectives, the same two in another " +
+        "order included, is kept. Stored records are read as before.",
+      upgradeAttributes: (old: Record<string, unknown>) => {
+        const ours = old.ourCollectives;
+        if (
+          !Array.isArray(ours) || ours.length !== 2 ||
+          ours[0] !== "@puddleworks" || ours[1] !== "@mesgme"
+        ) return old;
+        const { ourCollectives: _given, ...kept } = old;
+        return kept;
+      },
     },
   ],
   globalArguments: GlobalArgsSchema,

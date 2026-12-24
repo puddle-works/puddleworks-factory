@@ -2,10 +2,11 @@
 
 ## Status
 
-Proposed (2026-12-24), for Factory 2026.12.24.1, under Mark's instruction of 24
-December: "Published extensions should use the users key rather than mine
-(except where I am the user) - rewrite them so that's how they work". Accepted
-when Mark approves the release. It replaces decision 3 of
+Proposed (2026-12-24), for Factory 2026.12.24.1, amended for 2026.12.24.2
+(decision 2's second paragraph, decision 6 and the upgrade consequence), under
+Mark's instruction of 24 December: "Published extensions should use the users
+key rather than mine (except where I am the user) - rewrite them so that's how
+they work". Accepted when Mark approves the release. It replaces decision 3 of
 [ADR 0005](0005-our-collectives-per-instance.md).
 
 ## Context
@@ -59,6 +60,14 @@ with nothing recorded.
 2. **The 2026.12.09.1 upgrade gives an instance with no `ourCollectives` an
    empty list**, not `@puddleworks` and `@mesgme`. Its own `typeScope` is always
    ours, so it counts only that. The `PUDDLEWORKS_COLLECTIVES` constant is gone.
+
+   2026.12.24.1 changed only that step, and swamp runs an upgrade step once, so
+   an instance that had already gone through the old step kept
+   `["@puddleworks", "@mesgme"]`. **The 2026.12.24.2 upgrade removes
+   `ourCollectives` when it is exactly that list**, in that order, and keeps any
+   other value, the same two in another order included. The exact list is what
+   the old step wrote; a different one was chosen by the instance's owner. With
+   the setting gone, swamp fills in its default, none.
 3. **The skill's `org`, `template` and `collective` have no default.** A
    `factory-build.json` without one stops, naming it, for example:
    "factory-build.json has no collective: ask the user which collective they
@@ -77,7 +86,8 @@ with nothing recorded.
    when the request's title makes that name (in any case, as swamp compares it;
    upper-case names already fail the slug rule).
 6. **Version 2026.12.24.1**, with an upgrade entry for each behavior that
-   changes no stored data.
+   changes no stored data. **Version 2026.12.24.2** adds the draft behavior's
+   upgrade in decision 2 and a version-only entry for the web behavior.
 
 ## Consequences
 
@@ -98,9 +108,12 @@ with nothing recorded.
 - An instance made before 2026.12.09.1 that upgrades now counts only its own
   `typeScope` as ours, so `assess` gives a pack or workflow verdict for
   Puddleworks' extensions instead of sending it to a Puddleworks repository. One
-  that already went through the old upgrade keeps the `@puddleworks` and
-  `@mesgme` it was given, and can remove them from its definition. Mark's
-  instance lists them in `ourCollectives` if it wants them.
+  that already went through the old upgrade loses the `@puddleworks` and
+  `@mesgme` it was given when it upgrades to 2026.12.24.2, and does the same. An
+  owner who set exactly that list on purpose loses it too, because Factory can't
+  tell it from the old upgrade's; they add it back with `swamp model edit`, and
+  no later upgrade removes it. Mark's instance does this if it wants `@mesgme`
+  as its own; `@puddleworks`, its `typeScope`, is ours either way.
 - The factory-build skill passes `typeScope=$COLLECTIVE` to every
   `swamp model create`. A `factory-build.json` that names its org, template and
   collective works as before; one that leaves any out stops until it is added.
