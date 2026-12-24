@@ -444,6 +444,10 @@ export function realTests(
       clearTimeout(timer);
       clearTimeout(killer);
       clearTimeout(gaveUpTimer);
+      // deno exits on SIGTERM, which ends the wait before the SIGKILL above
+      // fires, and a child that ignores SIGTERM would outlive it: kill what
+      // is left of the group now.
+      if (timedOut) stopAll("SIGKILL");
     }
     if (timedOut || run === null) {
       return {

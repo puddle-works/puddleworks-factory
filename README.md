@@ -435,17 +435,19 @@ every criterion has a test that exists or a manual check, and every required
 visibility check passes, whatever the manifest's visibility. It runs the app's
 tests itself, with swamp's deno and the permission flags of `ci.yml`'s
 `deno test` command, logs those flags, and gives up after five minutes, stopping
-any process the tests started too. The app's own model files must have nothing
-left from the skeleton: the sentence calling `run` a stub, `TODO(draft)`, or
-result `items` still typed `z.unknown()`. The README the skeleton writes, which
-ships in the package, names `CLAUDE.md` without linking to it, and leaves out a
-spec address only this machine or network can open (localhost, a private or
-shared block such as 10.x or 100.64.x, a link-local address, a `.local` name or
-a name with no dot, also when written as IPv6 or with a trailing dot), keeping
-the version and hash; `CLAUDE.md`, which doesn't ship, keeps the link. Once
-round 2 is recorded, anything that ships is frozen: a later change blocks until
-it is undone or the user grants another round. The summary fits on one screen:
-confirm publishing against it.
+every process still in the tests' process group, one that ignores the request to
+stop included. A process that left the group, such as one started with `setsid`,
+is not stopped. The app's own model files must have nothing left from the
+skeleton: the sentence calling `run` a stub, `TODO(draft)`, or result `items`
+still typed `z.unknown()`. The README the skeleton writes, which ships in the
+package, names `CLAUDE.md` without linking to it, and leaves out a spec address
+only this machine or network can open (localhost, a private or shared block such
+as 10.x or 100.64.x, a link-local address, a `.local` name or a name with no
+dot, also when written as IPv6 or with a trailing dot), keeping the version and
+hash; `CLAUDE.md`, which doesn't ship, keeps the link. Once round 2 is recorded,
+anything that ships is frozen: a later change blocks until it is undone or the
+user grants another round. The summary fits on one screen: confirm publishing
+against it.
 
 Write the build result once the draft is pushed. Add `pullRequest` once the pull
 request is open, and `publishedVersion` with `publishedVisibility` once it is

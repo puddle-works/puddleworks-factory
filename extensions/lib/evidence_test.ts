@@ -473,6 +473,59 @@ Deno.test("realTests stops a test's child processes when it times out", async ()
   }
 });
 
+// Review rev-pf-95b35d9 F1: deno itself exits on SIGTERM, and a child that
+// ignores SIGTERM must still be stopped, by the SIGKILL that follows, before
+// realTests returns.
+Deno.test("realTests kills a test's child that ignores SIGTERM when it times out", async () => {
+  const dir = await Deno.makeTempDir();
+  let pid = 0;
+  try {
+    await Deno.mkdir(`${dir}/extensions/models`, { recursive: true });
+    await Deno.mkdir(`${dir}/.github/workflows`, { recursive: true });
+    await Deno.writeTextFile(
+      `${dir}/extensions/models/app_test.ts`,
+      `Deno.test("hangs", async () => {
+  const child = new Deno.Command("sh", {
+    args: ["-c", 'trap "" TERM; echo $$ > child.pid; while :; do sleep 0.2; done'],
+  }).spawn();
+  while (true) {
+    try {
+      if (Deno.readTextFileSync("child.pid").trim()) break;
+    } catch { /* not yet */ }
+    await new Promise((r) => setTimeout(r, 50));
+  }
+  await child.status;
+});
+`,
+    );
+    await Deno.writeTextFile(
+      `${dir}/.github/workflows/ci.yml`,
+      "jobs:\n  publish:\n    with:\n      tests: deno test -A extensions/models/\n",
+    );
+    const run = await realTests(swampWithThisDeno, { timeoutMs: 3_000 })(dir);
+    assertEquals(run.tests, null);
+    pid = Number((await Deno.readTextFile(`${dir}/child.pid`)).trim());
+    // Gone when realTests returns, give or take the kernel reaping it.
+    let alive = true;
+    for (let i = 0; i < 5 && alive; i++) {
+      try {
+        Deno.kill(pid, "SIGCONT");
+        await new Promise((r) => setTimeout(r, 100));
+      } catch {
+        alive = false;
+      }
+    }
+    assertEquals(alive, false, "the child that ignores SIGTERM was killed");
+  } finally {
+    if (pid) {
+      try {
+        Deno.kill(pid, "SIGKILL");
+      } catch { /* gone */ }
+    }
+    await Deno.remove(dir, { recursive: true });
+  }
+});
+
 // Prints the permissions deno gave it, for comparing two runs.
 const PROBE = `Deno.test("probe -A x", () => {
   const q = (d: Deno.PermissionDescriptor) => Deno.permissions.querySync(d).state;
