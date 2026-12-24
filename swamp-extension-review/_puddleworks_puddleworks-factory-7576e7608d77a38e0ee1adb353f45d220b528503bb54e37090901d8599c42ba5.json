@@ -1,0 +1,82 @@
+{
+  "extension": "@puddleworks/puddleworks-factory",
+  "version": "2026.12.24.5",
+  "reviewedAt": "2026-12-24T13:02:53Z",
+  "dimensions": [
+    {
+      "id": "credentials-secrets",
+      "verdict": "pass",
+      "note": "Published git-history-secrets 2026.12.17.2 on a fresh clone at bc8cbc2 (RUN-CHECKS a): run 296c17c0-cd66-4d07-932d-09bda2d0c1e0, status clean, 440 commits read (= git rev-list --all over 77 remote branches), 0 findings, 14 allowed / 13 fingerprints, all on commits already in 41b3f75; .git-history-secrets-allow unchanged; no email, home path or token shape in the delta's added lines. Match-only scan of every throwaway: 0 copies of the sign-in values."
+    },
+    {
+      "id": "logging-quality",
+      "verdict": "pass",
+      "note": "Carried forward from the review of 2026.12.24.4 (dec4af9), verdict unchanged: the 41b3f75..bc8cbc2 delta (assess home candidates, readiness checking every request's phrases, extend needsOutOfScope and assessment inputs, the change plan's new sections, skill, README, ADR 0010, version 2026.12.24.5) does not touch this dimension's code paths. New error texts (needsOutOfScope stop, unreadable or wrong assessment, extend input not a home) name the fix and say nothing was written."
+    },
+    {
+      "id": "error-handling",
+      "verdict": "pass",
+      "note": "extend's needsOutOfScope stop (draft.ts:4756-4764) and assessedChange refusal (draft.ts:2344-2383) run before any write; tests assert the checkout and the requests record are unchanged (mutants E1, E3, E5 killed). assess's home-vs-extend refusal throws before recording (A6 killed)."
+    },
+    {
+      "id": "testing-completeness",
+      "verdict": "issue",
+      "note": "LOW T4: 2 of 20 reviewer mutants survive the full suite (1007 pass / 1 env-fail each): E2 drops the verdict check in assessedChange (draft.ts:2367), so an assessment whose verdict is recipe-in-our-extension or workflow-in-our-extension for this app would be taken into the change plan with no failed checks; R5 lets a later folder win the attribution of a phrase two other requests share (recipes.ts:620), so the blocker can name the wrong folder. Smallest fix: an extend test with a recipe-in-our-extension assessment of this app expecting the refusal; a recipes test with one phrase in req-b and req-c expecting from = req-b. Size S. R7 (from not capped to the checked phrases) is equivalent: from is only looked up for checked phrases (recipe_check.ts:587). Killed: R1 (old own-only rule), R2, R3, R4, R6, R8 (own phrases read from spec/ instead of the request's folder), A1-A7, E1, E3, E4, E5. Suite offline (unshare -rn, deno 2.9.7, deno test -A --permit-no-files as CI, committed deno.lock): 1007 pass, 1 fail = draft_test.ts:1050 chmod case (environmental). fmt --check and check clean; lint 103 (unchanged)."
+    },
+    {
+      "id": "idempotency-resilience",
+      "verdict": "pass",
+      "note": "Carried forward from the review of 2026.12.24.4 (dec4af9), verdict unchanged: the 41b3f75..bc8cbc2 delta (assess home candidates, readiness checking every request's phrases, extend needsOutOfScope and assessment inputs, the change plan's new sections, skill, README, ADR 0010, version 2026.12.24.5) does not touch this dimension's code paths. "
+    },
+    {
+      "id": "api-contracts",
+      "verdict": "pass",
+      "note": "REVERSAL, stated for the MC: readiness used to check only the phrases of the request being built; from 2026.12.24.5 it checks the newest visible phrases of every request folder with an outcome spec (spec/ and each spec/requests/<id>/), own first, and a failure names the other request's folder (recipes.ts:605-626, recipe_check.ts:583-592). The test changed is recipes_test.ts 'recipe in the repo: a later request's phrases are its own, from its own folder' (asserted phrases == ['start a lead']), renamed 'a later request's phrases come first, then every other request's' with an extended fixture asserting ['start a lead', \"the first's phrase\", 'close lead 4'] and their folders; a new test covers rebuilding the first request. The new rule matches #168 ('Readiness checks the phrases of every request ... so an extension can't break an earlier request') and ADR 0010 decision 6. The old intent (the request's own phrases come from its own folder, newest version only) survives: mutant R8 reading own phrases from spec/ fails both tests. Hidden-email phrases of other requests are left out, as ADR 0010 says. assess: candidates take optional home (default false), so recorded assessments parse; extend takes needsOutOfScope (default []) and assessment (optional); workflow-extend passes both. Follow-up: lib/records.ts:290-293 still says extend-our-extension's chosen method is null; it is now the closest home method unless the verdict came from extend alone."
+    },
+    {
+      "id": "resource-management",
+      "verdict": "pass",
+      "note": "Carried forward from the review of 2026.12.24.4 (dec4af9), verdict unchanged: the 41b3f75..bc8cbc2 delta (assess home candidates, readiness checking every request's phrases, extend needsOutOfScope and assessment inputs, the change plan's new sections, skill, README, ADR 0010, version 2026.12.24.5) does not touch this dimension's code paths. "
+    },
+    {
+      "id": "published-surface-hygiene",
+      "verdict": "pass",
+      "note": "FB-009: README.md:619-648 and :673-682, SKILL.md step 2 and 'Changing an app for another request', and ADR 0010 (Status Proposed, Context, Decision, Consequences) are true against assess.ts:144-276, recipes.ts:605-741, draft.ts:2344-2383 and :4756-4902 and the probes. ADR 0010 names the reversal (decision 6). The new prose names no person or host. Pre-existing, outside this delta: older ADRs (0004-0006, 0009, ADR-003) name the owner; three committed review JSONs from earlier reviews (for f5294cdf, b91c4f33, 98d04219) name the owner or a host-shaped stand-in, two of them already on main; not changed here."
+    },
+    {
+      "id": "schema-strictness",
+      "verdict": "pass",
+      "note": "Carried forward from the review of 2026.12.24.4 (dec4af9), verdict unchanged: the 41b3f75..bc8cbc2 delta (assess home candidates, readiness checking every request's phrases, extend needsOutOfScope and assessment inputs, the change plan's new sections, skill, README, ADR 0010, version 2026.12.24.5) does not touch this dimension's code paths. New inputs: needsOutOfScope z.array(z.string().min(1)), assessment /^[a-z0-9][a-z0-9-]*$/, home z.boolean(); no setting added."
+    },
+    {
+      "id": "lifetime-gc",
+      "verdict": "na",
+      "note": "Carried forward from the review of 2026.12.24.4 (dec4af9), verdict unchanged: the 41b3f75..bc8cbc2 delta (assess home candidates, readiness checking every request's phrases, extend needsOutOfScope and assessment inputs, the change plan's new sections, skill, README, ADR 0010, version 2026.12.24.5) does not touch this dimension's code paths. "
+    },
+    {
+      "id": "crud-completeness",
+      "verdict": "na",
+      "note": "Carried forward from the review of 2026.12.24.4 (dec4af9), verdict unchanged: the 41b3f75..bc8cbc2 delta (assess home candidates, readiness checking every request's phrases, extend needsOutOfScope and assessment inputs, the change plan's new sections, skill, README, ADR 0010, version 2026.12.24.5) does not touch this dimension's code paths. "
+    },
+    {
+      "id": "preflight-checks",
+      "verdict": "issue",
+      "note": "LOW X1: assessedChange (draft.ts:2366-2367) compares only the part of chosen.extension after the first '/' with the app name, so an assessment that chose another collective's extension with the same short name (for example @other-team/NAME while the app is @acme/NAME) is accepted and its closest method and failed checks go into this app's change plan (reviewer probe through model.methods.extend: accepted). Smallest fix: compare chosen.extension with the drafted app's package (typeScope/NAME, as the draft record's modelType gives it) and add that case to 'an assessment that isn't there, or isn't to extend this app, is refused'. Size S. Only spec/ files are written, and the plan is shown to the user. The needsOutOfScope stop runs before any write; assess refuses an extend input that is not a home extension when any of ours is home."
+    },
+    {
+      "id": "instance-names",
+      "verdict": "pass",
+      "note": "Carried forward from the review of 2026.12.24.4 (dec4af9), verdict unchanged: the 41b3f75..bc8cbc2 delta (assess home candidates, readiness checking every request's phrases, extend needsOutOfScope and assessment inputs, the change plan's new sections, skill, README, ADR 0010, version 2026.12.24.5) does not touch this dimension's code paths. No new writeResource or createFileWriter name; assess still writes assessment-<name>. The tests' stand-in store does not refuse reserved names (it accepts 'latest'); the real store was used for the upgrade runs."
+    },
+    {
+      "id": "data-access",
+      "verdict": "pass",
+      "note": "Carried forward from the review of 2026.12.24.4 (dec4af9), verdict unchanged: the 41b3f75..bc8cbc2 delta (assess home candidates, readiness checking every request's phrases, extend needsOutOfScope and assessment inputs, the change plan's new sections, skill, README, ADR 0010, version 2026.12.24.5) does not touch this dimension's code paths. readiness reads only files already collected from the checkout; requestDirs takes only spec/outcome-spec.*.json and spec/requests/<one folder>/outcome-spec.*.json. No new git call."
+    },
+    {
+      "id": "version-upgrades",
+      "verdict": "pass",
+      "note": "2026.12.24.5: draft.ts and web.ts bumped with identity upgrade steps; manifest 2026.12.24.5. Real swamp 20261217.182908.0, offline (unshare -rn), extensions/manifest/deno.json byte-identical to bc8cbc2: draft instances at 2026.12.24.4 (pair, [], key absent) and 2026.12.24.3 (['@acme-labs'], []) ran assess with a home candidate and were saved at 2026.12.24.5 (verdict extend-our-extension, chosen @acme/stock list); lists kept. Instances at .24.4 and .24.3 without typeScope refused with the fix message before any read. web instances at .24.4 and .24.3 ran serve (succeeded at timeout) and were saved at 2026.12.24.5. No setting became required. Fake gh/swamp on PATH logged 0 calls."
+    }
+  ]
+}
