@@ -127,6 +127,20 @@ export const cleanHistory = () =>
     notRead: [],
   });
 
+/** Give `fn` an environment whose git waits instead of answering. */
+export async function withSlowGit(
+  fn: (env: Record<string, string>) => Promise<void>,
+): Promise<void> {
+  const bin = await Deno.makeTempDir({ prefix: "slow-git-" });
+  try {
+    await Deno.writeTextFile(`${bin}/git`, "#!/bin/sh\nexec sleep 30\n");
+    await Deno.chmod(`${bin}/git`, 0o755);
+    await fn({ PATH: `${bin}:${Deno.env.get("PATH")}` });
+  } finally {
+    await Deno.remove(bin, { recursive: true });
+  }
+}
+
 /** A list of names for the visibility check that no fixture has. */
 export const NAMES_FILE = new URL("./testdata/names.txt", import.meta.url)
   .pathname;

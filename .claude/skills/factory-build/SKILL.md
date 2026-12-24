@@ -1654,7 +1654,8 @@ record each product, `advance`. Copy the three `expected…` inputs from the las
 write's `expect:` line into every write except `record_outcome`,
 `record_checkpoint` and `record_usage`. Record a payload from a file in `SP`,
 never inline: `payload=@SP/FILE.json` is the one input where the leading `@` is
-meant, since swamp reads the payload from that file. `dispatch` prints the schema of
+meant, since swamp reads the payload from that file. Never add
+`--literal-inputs` to that command: it takes the `@` as text. `dispatch` prints the schema of
 each product the stage records; a payload that breaks it is kept as feedback,
 so fix it and record it again.
 
@@ -1741,7 +1742,7 @@ serve`, which prints the page's address.
 | `plan`, `plan-review`                    | Step 6's plan, as the `plan` artifact. Its plan review is the `plan-review` stage, a dispatch: send its prompt as printed, not step 6's               | `plan`, then the reviewer's `plan-review` file                                                                                                                                                                              | `plan-approval`, or `revise` with the user's `plan-feedback`   |
 | `implement`                              | Step 7, and any fix a later stage sends back                                                                                                          | `change-summary` with the full SHA you committed and `manifestVersion`                                                                                                                                                     |                                                                |
 | `check`                                  | Step 8                                                                                                                                                | `checks`, and `quality`: the output of `swamp extension quality manifest.yaml --json` plus `commit`                                                                                                                       |                                                                |
-| `visibility`                             | Step 9. Public is recorded without asking, and takes `decided`; a private one the user agreed takes `decided-private`. A failed required check, or a manifest that doesn't say the choice, takes `change` back to `implement` | `package-visibility` (`extension`, and `before`: `PV`), `visibility-recommendation` (with `commit` and `canBePublic`), `visibility-choice` (`visibility`; for private also `reason`, `until` and `publicWhen`), `manifest-visibility`                                                                                                     | `private-approval`, only for private                           |
+| `visibility`                             | Step 9. Public is recorded without asking, and takes `decided`; a private one the user agreed takes `decided-private`. A failed required check, or a manifest that doesn't say the choice, takes `change` back to `implement` | `package-visibility` (`extension`, and `before`: `PV`), `visibility-recommendation` (with `commit` and `canBePublic`), `visibility-choice` (`visibility`; for private also `reason`, `until` and `publicWhen`), `manifest-visibility` (`commit`, `visibility`: `MV`, and `readyToProceed`, below)                                                                                                     | `private-approval`, only for private                           |
 | `round`                                  | Step 10 up to the round workflow                                                                                                                      | `round`: the round record's `.latest` round plus `name`, `record` (the record's own name), its `specDir` and `request` when it has them, and `outcome` (`review`, `skip` for `carried` or `committed`, `refused` with the workflow's `message`)                                                              | A ninth round (below)                                          |
 | `code-review`                            | Step 10's review. Send the dispatched prompt as printed, not step 10's; the reviewer writes the review report, `RQ/acceptance.json` and the findings file | The reviewer's `code-review` file, and its usage with `record_usage`                                                                                                                                                       | `release-approval`: show the findings and the round            |
 | `pr`                                     | Step 10's readiness, then step 11, then step 12's first readiness check and its one question | `visibility-check` (step 11's visibility record: `commit`, `decision`, `canBePublic`), `pull-request` (`commit` is `change-summary`'s, `head` the commit you pushed), `readiness` (for `head`), and, only if it is ready, `publish-request` with readiness's `summary`; on a yes to public, `public-go-ahead` (`by`, their name, and `head`) | `publish-approval`: step 12's one question, with `publish-request` and the summary |
@@ -1755,6 +1756,12 @@ A decision is the user's: run `approve` or `decline` for its gate, with
 after you showed them what they decide on. A private `visibility-choice`,
 `public-go-ahead`, `reuse-choice` and `plan-feedback` are their words, recorded by you. A `(manual)` exit, such as
 `rework` from `pr`, also needs their word, with `--input confirm=true`.
+
+**`readyToProceed`**, in `manifest-visibility`, says two things at once. It is
+`true` only when `W/manifest.yaml` and `ci.yml` say the visibility chosen and
+every required check of step 9 passes. It is `false` when either fails, even
+when the manifest says the choice: a public choice with a failed `secrets` check
+is `false`, and `change` takes it back to `implement`.
 
 **A ninth review round.** Run rounds up to the eighth without asking, as step
 10 does. When the round workflow says `Round 9 would pass the limit`, ask the
@@ -1829,8 +1836,7 @@ in step 2. For `done` nothing is built, so write the build-result/v2 by hand
 (`docs/contracts/build-result-v2.md`), with `source` copied from the outcome
 spec: `url` from `request.url`, `version` from `specification.version`,
 `specHash` from `agreement.specHash`. For a recipe or a scheduled workflow, a
-reuse record stands in for Factory's draft, as below, and only readiness is
-done by hand.
+reuse record stands in for Factory's draft, as below.
 
 ### `done`: a recipe already answers every phrase
 
@@ -1912,8 +1918,8 @@ too, so wherever steps 10 to 13 say `W/RQ`, use `SP`. `already has a reuse
 record` means the name was used for another build: pick another.
 
 Then do steps 9 to 13 against that repo, asking before creating a repo, opening
-the PR and publishing. The visibility, round, publication and result workflows
-take `NAME` and work from the record:
+the PR and publishing. The visibility, round, readiness, publication and result
+workflows take `NAME` and work from the record:
 
 - **Step 9's visibility check reads the whole repo**, not only this branch's
   changes, so it can fail on something that was there before. Each finding
@@ -1923,19 +1929,18 @@ take `NAME` and work from the record:
   history is checked only for what this branch adds.
 - **Step 10's round records a real round**, from the publish dry run's review
   skeleton, with `SP` as the request's folder.
-- **Readiness is checked by hand on this path** (issue #197 tracks making it
-  run here). The readiness workflow refuses with `checked by hand` and records
-  nothing. Instead, on the PR's head, check each of these and show the user the
-  result as step 11's summary: the review report matches the manifest's name and
-  version, with every dimension passed and nothing pending; every acceptance
-  criterion in `SP/acceptance.json` names tests that exist in `W`, or a manual
-  check; the publish dry run is clean but for warnings the repo already
-  accepts; step 9's visibility workflow again, on that head, with every required
-  check passed, `history` and `names` among them for a public decision, no
-  `problems`, and `commit` that head; for a private one, the three parts of its
-  reason; and, for a
-  recipe, `match` and `execute` answer each agreed phrase, as above. Any that
-  fails blocks publishing, as readiness would.
+- **Readiness runs as in steps 10 and 12**, with every check that applies to any
+  repo. Before it, run step 9's visibility workflow again on the PR's head: for
+  a public decision readiness needs `history` and `names` to have passed on the
+  commit checked out. The summary says
+  `Not applicable` for the app definition and the Makefile's targets, which only
+  an app Factory built has: show the user that line with the rest, and don't add
+  either to the repo. `specDir/` in a blocker is `SP`. Readiness runs only the
+  tests under `extensions/models/`: for a criterion checked by a test elsewhere,
+  such as `W/tests/`, run it, and have the reviewer write a manual check that
+  names it in `SP/acceptance.json` instead of listing it under `tests`.
+- **With no `W/Makefile`, `make publish` isn't there.** Use the repo's own
+  publish and dry-run commands, as its docs say, in its place.
 - **Step 12's result workflow writes the build-result/v2** from the record:
   `extension`, `entryPointRef`, `repository` and `source` come from it, and
   `recipe` from the recipe that answers the agreed phrases.

@@ -141,6 +141,46 @@ Deno.test("testPermissions: reads the publish job's tests input however ci.yml w
   assertEquals(flagsOf(ci("")), []);
 });
 
+// puddleworks-factory#197: a repo Factory didn't build may give no job a
+// tests input and run its tests in a step, as @puddleworks/capture does.
+Deno.test("testPermissions: with no tests input, the flags of the step that tests extensions/models", () => {
+  const steps = (...items: string[]) =>
+    `jobs:\n  test:\n    steps:\n${
+      items.map((i) => `      - ${i}\n`).join("")
+    }`;
+  const own =
+    "run: deno test --frozen --allow-read --allow-net=127.0.0.1 extensions/models/ web/ tests/";
+  const flags = ["--allow-read", "--allow-net=127.0.0.1"];
+  assertEquals(flagsOf(steps("uses: actions/checkout@v7", own)), flags);
+  // Not a step that tests something else, runs elsewhere or only checks.
+  assertEquals(
+    flagsOf(steps(
+      "run: deno test -A tests/app_test.ts",
+      "run: deno check extensions/models/",
+      `{ run: deno test -A extensions/models/, working-directory: app }`,
+      own,
+    )),
+    flags,
+  );
+  assertEquals(flagsOf(steps("run: deno test -A tests/")), []);
+  // The tests input still wins: it is what gates the release.
+  assertEquals(
+    flagsOf(
+      `${
+        steps(own)
+      }  publish:\n    with:\n      tests: deno test -R extensions/\n`,
+    ),
+    ["-R"],
+  );
+  // A step it can't read as the shell would is an error, not a guess.
+  assertEquals(
+    "error" in testPermissions(
+      steps("run: deno test $FLAGS extensions/models/"),
+    ),
+    true,
+  );
+});
+
 Deno.test("testPermissions: only the deno test command's own flags, in every form deno takes (#147)", () => {
   const ci = (value: string) =>
     `jobs:\n  publish:\n    with:\n      tests: ${value}\n`;

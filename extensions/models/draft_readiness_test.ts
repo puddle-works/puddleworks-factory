@@ -142,6 +142,8 @@ Deno.test("readiness: a reviewed draft from an app spec is ready", async () => {
     assertEquals(data.commit, "0123456789abcdef");
     assertStringIncludes(String(data.summary), "Ready to publish: yes");
     assertStringIncludes(String(data.summary), `${REPO}/pull/1`);
+    // Every check applies to an app Factory built.
+    assertEquals("notApplicable" in data, false);
   });
 });
 

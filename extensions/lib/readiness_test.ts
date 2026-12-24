@@ -450,6 +450,54 @@ Deno.test("readiness: the summary hides a person's email, and keeps an example o
   assertStringIncludes(r.summary, "qa@example.com");
 });
 
+// puddleworks-factory#157: the record is kept and queried, so it names nobody
+// by address either.
+Deno.test("readiness: no part of the record keeps an email typed into a manual check or a review note", () => {
+  const address = "sam.jones@acme.io";
+  const files = replace(
+    "spec/acceptance.json",
+    JSON.stringify({
+      criteria: [
+        { id: "AC1", tests: [`asks ${address}`] },
+        {
+          id: "AC2",
+          tests: [],
+          manual: { check: `Asked ${address}`, by: address, passed: true },
+        },
+        {
+          id: "AC3",
+          tests: [],
+          manual: { check: "Asked", by: "qa@example.com", passed: true },
+        },
+      ],
+    }),
+  ).map((f) =>
+    f.path === "spec/outcome-spec.v2.json"
+      ? { ...f, text: f.text.replace("Criterion AC1 holds", `Asks ${address}`) }
+      : f
+  );
+  const r = assessReadiness(facts({
+    files,
+    review: review([
+      ...REVIEW_DIMENSIONS.slice(1).map((id) => ({ id, verdict: "pass" })),
+      {
+        id: REVIEW_DIMENSIONS[0],
+        verdict: "issue",
+        note: `Logs ${address}`,
+      },
+    ]),
+  }));
+  assertEquals(JSON.stringify(r).includes("acme.io"), false, JSON.stringify(r));
+  const by = (id: string) => r.criteria.find((c) => c.id === id)!;
+  assertEquals(by("AC1").text, "Asks (email hidden)");
+  assertEquals(by("AC2").checkedBy, "(email hidden)");
+  assertEquals(by("AC2").manual, "Asked (email hidden)");
+  assertEquals(by("AC2").ok, true);
+  assertEquals(by("AC3").checkedBy, "qa@example.com");
+  assertEquals(r.review?.issues[0].note, "Logs (email hidden)");
+  assertStringIncludes(r.blockers.join("\n"), "Logs (email hidden)");
+});
+
 // The registry publishes a manifest with no `visibility:` line as public.
 Deno.test("readiness: no visibility line is public, and blocks when the required checks failed", () => {
   const files = replace(

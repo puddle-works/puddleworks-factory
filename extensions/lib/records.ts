@@ -244,6 +244,8 @@ export const ReadinessSchema = z.object({
   /** Criteria checked by hand after publishing; absent before this was added. */
   afterPublish: z.array(z.string()).optional(),
   blockers: z.array(z.string()),
+  /** The checks that don't apply to a reuse build's repo; absent for an app. */
+  notApplicable: z.array(z.string()).optional(),
   /** The review round for this content, when one is recorded. */
   round: ReviewRoundSchema.nullable().optional(),
   /** The content hash the evidence is for; absent on records before #50. */

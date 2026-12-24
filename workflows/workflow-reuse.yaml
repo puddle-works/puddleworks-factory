@@ -5,9 +5,9 @@ description: >-
   didn't build, record what stands in for a Factory draft: the package, the
   workflow, the repository and checkout, and the run's scratch folder, outside
   the checkout, that holds the request's outcome spec and acceptance map. The
-  visibility, round and result workflows then work from it; readiness is
-  checked by hand on this path. Writes the outcome spec, without email
-  addresses, to the scratch folder and nothing into the repo. Written once.
+  visibility, round, readiness, publication and result workflows then work
+  from it. Writes the outcome spec, without email addresses, to the scratch
+  folder and nothing into the repo. Written once.
 version: 1
 
 inputs:

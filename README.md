@@ -334,10 +334,11 @@ in the files, tests included, and in the author, committer and trailers of each
 commit that origin's main does not have yet. Documentation addresses
 (`example.com`, `.example`, `.invalid`, `.test`), no-reply addresses and the
 coding tools' own addresses are allowed. To list those commits, visibility and
-readiness run `git log` in the checkout as a subprocess, without a shell. A
-commit's finding names it and where, like `commit abc1234 (Co-authored-by)`: set
-`git config user.email` to your GitHub no-reply address, then amend or rebase
-the commits main doesn't have yet. `internal-details` refuses home paths,
+readiness run `git log` in the checkout as a subprocess, without a shell. A git
+that gives no answer in 60 seconds is stopped, and the check fails and says so.
+A commit's finding names it and where, like `commit abc1234 (Co-authored-by)`:
+set `git config user.email` to your GitHub no-reply address, then amend or
+rebase the commits main doesn't have yet. `internal-details` refuses home paths,
 internal hosts and private IPs. Spec wording that says it is for one team is
 shown for you to look at, and decides nothing. Secret-looking values in test
 code (`*_test.*`, `test_*`, `tests/`, in a source file) are still scanned but
@@ -438,20 +439,23 @@ It is ready when the report matches the manifest's name and version with no
 every criterion has a test that exists or a manual check, and every required
 visibility check passes, whatever the manifest's visibility. It runs the app's
 tests itself, with swamp's deno and the permission flags of `ci.yml`'s
-`deno test` command, logs those flags, and gives up after five minutes, stopping
-every process still in the tests' process group, one that ignores the request to
-stop included. A process that left the group, such as one started with `setsid`,
-is not stopped. The app's own model files must have nothing left from the
-skeleton: the sentence calling `run` a stub, `TODO(draft)`, or result `items`
-still typed `z.unknown()`. The README the skeleton writes, which ships in the
-package, names `CLAUDE.md` without linking to it, and leaves out a spec address
-only this machine or network can open (localhost, a private or shared block such
-as 10.x or 100.64.x, a link-local address, a `.local` name or a name with no
-dot, also when written as IPv6 or with a trailing dot), keeping the version and
-hash; `CLAUDE.md`, which doesn't ship, keeps the link. Once round 2 is recorded,
-anything that ships is frozen: a later change blocks until it is undone or the
-user grants another round. The summary fits on one screen: confirm publishing
-against it.
+`deno test` command (the `tests:` input, or, with none, the first step that
+tests `extensions/models`), logs those flags, and gives up after five minutes,
+stopping every process still in the tests' process group, one that ignores the
+request to stop included. A process that left the group, such as one started
+with `setsid`, is not stopped. The app's own model files must have nothing left
+from the skeleton: the sentence calling `run` a stub, `TODO(draft)`, or result
+`items` still typed `z.unknown()`. The README the skeleton writes, which ships
+in the package, names `CLAUDE.md` without linking to it, and leaves out a spec
+address only this machine or network can open (localhost, a private or shared
+block such as 10.x or 100.64.x, a link-local address, a `.local` name or a name
+with no dot, also when written as IPv6 or with a trailing dot), keeping the
+version and hash; `CLAUDE.md`, which doesn't ship, keeps the link. Once round 2
+is recorded, anything that ships is frozen: a later change blocks until it is
+undone or the user grants another round. The summary fits on one screen: confirm
+publishing against it. The record hides email addresses in the criteria, the
+checks done by hand, the review's notes and the blockers. Only the agreed
+example phrases keep theirs, since the build result reports each phrase exactly.
 
 Write the build result once the draft is pushed. Add `pullRequest` once the pull
 request is open, and `publishedVersion` with `publishedVisibility` once it is
@@ -578,8 +582,8 @@ already exists would do the job
 nothing new is drafted: the skill writes the recipe or workflow into that
 extension's own repo, on a branch. Factory didn't build that repo, so it has no
 Factory draft. Record the build once, right after you make the branch, and
-`visibility`, `round` and `result` then work from that record as they do for an
-app Factory built:
+`visibility`, `round`, `readiness` and `result` then work from that record as
+they do for an app Factory built:
 
 ```bash
 swamp workflow run @puddleworks/puddleworks-factory-reuse \
@@ -597,9 +601,12 @@ swamp workflow run @puddleworks/puddleworks-factory-reuse \
   changes. In an older repo it can fail on something that was there before this
   build: its findings name each file, and `git log` on that file shows whether
   this branch touched it.
-- **Readiness is checked by hand on this path for now.** The readiness workflow
-  says so and records nothing; the skill lists the checks. Issue #197 tracks
-  making it work here too.
+- **Readiness runs every check that applies to any repo.** It lists the app
+  definition and the Makefile's targets as `Not applicable`, since only apps
+  Factory built have them, and checks everything else as usual. The outcome spec
+  and acceptance map come from the scratch folder, so keep it until the build is
+  published. The repo needs tests under `extensions/models/`: readiness runs
+  only those.
 
 ## Change an app that is already built
 

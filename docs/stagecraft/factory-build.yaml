@@ -252,8 +252,9 @@ definition:
         mode: interactive
         systemPrompt: |
           Check whether ORG/NAME exists (gh repo view). Record target with the
-          repo URL, the absolute path of its checkout, the branch draft/NAME
-          and whether the repo exists. Do not create a repo here. For a repo
+          repo URL, the absolute path of the worktree that has the branch
+          checked out (every later stage reads it, so never the repo's main
+          checkout), the branch draft/NAME and whether the repo exists. Do not create a repo here. For a repo
           that does not exist, show the person its name and the visibility it
           is created with (public for a new recipes pack, otherwise private)
           and ask for repo-creation. To change an app that is already built
@@ -267,8 +268,8 @@ definition:
           checkout exists, here or in create-repo, run Factory's reuse
           workflow (@puddleworks/puddleworks-factory-reuse) once, with the
           outcome spec recorded as spec and the run's scratch folder, outside
-          the checkout, as specDir. Factory's visibility, round, publication
-          and result workflows then work from that record; readiness is checked by hand.
+          the checkout, as specDir. Factory's visibility, round, readiness,
+          publication and result workflows then work from that record.
       evidence:
         - name: target
           schema:
@@ -406,12 +407,15 @@ definition:
 
     - id: create-repo
       tracker: { status: open }
-      description: Create the approved repo from the template, private, and clone it.
+      description: >-
+        Create the approved repo from the template and clone it: public for a
+        new recipes pack, otherwise private.
       work:
         mode: interactive
         systemPrompt: |
-          Create {{repository}} from the template, private, clone it to
-          {{checkout}} and grant the org secrets. Record repo-created.
+          Create {{repository}} from the template (public for a new recipes
+          pack, otherwise private), clone it to {{checkout}} and grant the org
+          secrets. Record repo-created.
         let:
           repository: evidence["target"].payload.repository
           checkout: evidence["target"].payload.checkout
@@ -946,9 +950,11 @@ definition:
           them in visibility-choice and ask for private-approval; on no,
           record public. Private is not on offer when package-visibility says
           public. Then record manifest-visibility: the visibility
-          manifest.yaml and ci.yml say at {{commit}}, and matchesChoice: true
-          only when they say the choice and every required check passes. A
-          mismatch or a failed check goes back to implement to be fixed.
+          manifest.yaml and ci.yml say at {{commit}}, and readyToProceed:
+          true only when they say the choice and every required check passes.
+          Record it false when either fails, even when the manifest says the
+          choice: a mismatch or a failed check goes back to implement to be
+          fixed.
         let:
           commit: artifacts["change-summary"].payload.commit
       artifacts:
@@ -997,12 +1003,17 @@ definition:
         - name: manifest-visibility
           schema:
             type: object
-            required: [commit, visibility, matchesChoice]
+            required: [commit, visibility, readyToProceed]
             additionalProperties: false
             properties:
               commit: { type: string, pattern: "^[0-9a-f]{40}$" }
               visibility: { enum: [public, private] }
-              matchesChoice: { type: boolean }
+              readyToProceed:
+                description: >-
+                  True only when the manifest and ci.yml say the choice and
+                  every required check passes. False when either fails, even
+                  when the manifest says the choice.
+                type: boolean
       transitions:
         - name: decided
           to: round
@@ -1013,7 +1024,7 @@ definition:
               config:
                 {
                   name: manifest-visibility,
-                  requireField: { matchesChoice: true },
+                  requireField: { readyToProceed: true },
                 }
             - type: cel
               config:
@@ -1044,7 +1055,7 @@ definition:
               config:
                 {
                   name: manifest-visibility,
-                  requireField: { matchesChoice: true },
+                  requireField: { readyToProceed: true },
                 }
             - type: cel
               config:
@@ -1087,7 +1098,7 @@ definition:
               config:
                 {
                   name: manifest-visibility,
-                  requireField: { matchesChoice: false },
+                  requireField: { readyToProceed: false },
                 }
             - type: cel
               config:
@@ -1286,7 +1297,9 @@ definition:
           {{changeSummary}}
           Check it against the approved plan.
           This is review round {{roundNumber}} of 8, of the app checkout
-          {{checkout}}. {{scope}}
+          {{checkout}}. Before you read it, git -C {{checkout}} rev-parse HEAD
+          must print {{commit}}: if not, stop and say so, since its files are
+          not the ones to review. {{scope}}
           Check it against the spec too ({{spec}}, and every file in spec/ in
           the checkout): inputs and settings as the spec names them, nothing on
           its out-of-scope list, and no permissions or secrets the settings do
@@ -1400,9 +1413,7 @@ definition:
           {{branch}} and open the PR, or use the one already open. Record
           pull-request with its URL, the reviewed commit {{commit}} and the
           head you pushed. Run Factory's readiness workflow with the PR and the
-          head, and record readiness. For a recipe or workflow in an existing
-          repo (route reuse) it says readiness is checked by hand: do the
-          skill's by-hand checks and record readiness from them. Only if it is ready, record
+          head, and record readiness. Only if it is ready, record
           publish-request and show the person it, readiness's summary exactly,
           and everything the checks say to look at. Ask one question. For a
           public decision it says, together, that the package version is
@@ -1597,8 +1608,7 @@ definition:
       work:
         mode: interactive
         systemPrompt: |
-          Run Factory's readiness workflow again with the PR and head {{head}}
-          (by hand for route reuse, as in pr),
+          Run Factory's readiness workflow again with the PR and head {{head}},
           check the PR's head is still {{head}} and the request is still at
           the agreed spec version, and record publish-check, with passed true
           only if all three hold. Publish nothing here.
@@ -2132,7 +2142,7 @@ scenarios:
           "payload": {
             "commit": "1111111111111111111111111111111111111111",
             "visibility": "public",
-            "matchesChoice": true,
+            "readyToProceed": true,
           },
         }
       - { "move": "decided" }
@@ -2396,7 +2406,7 @@ scenarios:
           "payload": {
             "commit": "1111111111111111111111111111111111111111",
             "visibility": "private",
-            "matchesChoice": true,
+            "readyToProceed": true,
           },
         }
       - {
@@ -2646,7 +2656,7 @@ scenarios:
           "payload": {
             "commit": "1111111111111111111111111111111111111111",
             "visibility": "public",
-            "matchesChoice": true,
+            "readyToProceed": true,
           },
         }
       - { "move": "decided" }
@@ -2960,7 +2970,7 @@ scenarios:
           "payload": {
             "commit": "1111111111111111111111111111111111111111",
             "visibility": "public",
-            "matchesChoice": true,
+            "readyToProceed": true,
           },
         }
       - { "move": "decided" }
@@ -3032,7 +3042,7 @@ scenarios:
           "payload": {
             "commit": "2222222222222222222222222222222222222222",
             "visibility": "public",
-            "matchesChoice": true,
+            "readyToProceed": true,
           },
         }
       - { "move": "decided" }
@@ -3103,7 +3113,7 @@ scenarios:
           "payload": {
             "commit": "3333333333333333333333333333333333333333",
             "visibility": "public",
-            "matchesChoice": true,
+            "readyToProceed": true,
           },
         }
       - { "move": "decided" }
@@ -3229,7 +3239,7 @@ scenarios:
           "payload": {
             "commit": "1111111111111111111111111111111111111111",
             "visibility": "public",
-            "matchesChoice": true,
+            "readyToProceed": true,
           },
         }
       - { "move": "decided" }
@@ -3356,7 +3366,7 @@ scenarios:
           "payload": {
             "commit": "1111111111111111111111111111111111111111",
             "visibility": "public",
-            "matchesChoice": true,
+            "readyToProceed": true,
           },
         }
       - { "move": "decided" }
@@ -3474,7 +3484,7 @@ scenarios:
           "payload": {
             "commit": "1111111111111111111111111111111111111111",
             "visibility": "private",
-            "matchesChoice": true,
+            "readyToProceed": true,
           },
         }
       - { "move": "decided", "expect": { "refused": "both say public" } }
@@ -3483,7 +3493,7 @@ scenarios:
           "payload": {
             "commit": "1111111111111111111111111111111111111111",
             "visibility": "private",
-            "matchesChoice": false,
+            "readyToProceed": false,
           },
         }
       - { "move": "change" }
@@ -3528,7 +3538,7 @@ scenarios:
           "payload": {
             "commit": "2222222222222222222222222222222222222222",
             "visibility": "public",
-            "matchesChoice": false,
+            "readyToProceed": false,
           },
         }
       - {
@@ -3540,7 +3550,7 @@ scenarios:
           "payload": {
             "commit": "2222222222222222222222222222222222222222",
             "visibility": "public",
-            "matchesChoice": true,
+            "readyToProceed": true,
           },
         }
       - { "move": "decided" }
@@ -3654,7 +3664,7 @@ scenarios:
           "payload": {
             "commit": "1111111111111111111111111111111111111111",
             "visibility": "private",
-            "matchesChoice": true,
+            "readyToProceed": true,
           },
         }
       - {
@@ -3666,7 +3676,7 @@ scenarios:
           "payload": {
             "commit": "1111111111111111111111111111111111111111",
             "visibility": "private",
-            "matchesChoice": false,
+            "readyToProceed": false,
           },
         }
       - { "move": "change" }
@@ -3711,7 +3721,7 @@ scenarios:
           "payload": {
             "commit": "2222222222222222222222222222222222222222",
             "visibility": "private",
-            "matchesChoice": false,
+            "readyToProceed": false,
           },
         }
       - {
@@ -3723,7 +3733,7 @@ scenarios:
           "payload": {
             "commit": "2222222222222222222222222222222222222222",
             "visibility": "private",
-            "matchesChoice": true,
+            "readyToProceed": true,
           },
         }
       - {
@@ -3837,7 +3847,7 @@ scenarios:
           "payload": {
             "commit": "1111111111111111111111111111111111111111",
             "visibility": "public",
-            "matchesChoice": true,
+            "readyToProceed": true,
           },
         }
       - { "move": "decided" }
@@ -3995,7 +4005,7 @@ scenarios:
           "payload": {
             "commit": "1111111111111111111111111111111111111111",
             "visibility": "public",
-            "matchesChoice": true,
+            "readyToProceed": true,
           },
         }
       - { "move": "decided" }
@@ -4500,7 +4510,7 @@ scenarios:
           "payload": {
             "commit": "3333333333333333333333333333333333333333",
             "visibility": "public",
-            "matchesChoice": true,
+            "readyToProceed": true,
           },
         }
       - { "move": "decided" }
@@ -4699,7 +4709,7 @@ scenarios:
           "payload": {
             "commit": "3333333333333333333333333333333333333333",
             "visibility": "private",
-            "matchesChoice": true,
+            "readyToProceed": true,
           },
         }
       - { "approve": "private-approval" }
@@ -4712,13 +4722,13 @@ scenarios:
           "payload": { "visibility": "public" },
         }
       - { "move": "decided", "expect": { "refused": "both say public" } }
-      - { "move": "change", "expect": { "refused": "matchesChoice" } }
+      - { "move": "change", "expect": { "refused": "readyToProceed" } }
       - {
           "record": { "evidence": "manifest-visibility" },
           "payload": {
             "commit": "3333333333333333333333333333333333333333",
             "visibility": "private",
-            "matchesChoice": false,
+            "readyToProceed": false,
           },
         }
       - { "move": "change" }
@@ -4764,10 +4774,10 @@ scenarios:
           "payload": {
             "commit": "4444444444444444444444444444444444444444",
             "visibility": "public",
-            "matchesChoice": true,
+            "readyToProceed": true,
           },
         }
-      - { "move": "change", "expect": { "refused": "matchesChoice" } }
+      - { "move": "change", "expect": { "refused": "readyToProceed" } }
       - { "move": "decided" }
       - { "expect": { "stage": "round" } }
       - {
@@ -5045,7 +5055,7 @@ scenarios:
           "payload": {
             "commit": "3333333333333333333333333333333333333333",
             "visibility": "public",
-            "matchesChoice": true,
+            "readyToProceed": true,
           },
         }
       - { "move": "decided" }

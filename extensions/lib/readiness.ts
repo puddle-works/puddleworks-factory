@@ -76,6 +76,8 @@ export interface Readiness {
    */
   afterPublish: string[];
   blockers: string[];
+  /** The checks that don't apply to this build's repo, and so didn't run. */
+  notApplicable?: string[];
   /** How the recipe went, or why there is none; null when no phrase was agreed. */
   recipe: string | null;
   /** How each agreed phrase went. Left out when no check could run. */
@@ -103,6 +105,8 @@ export interface ReadinessFacts {
    * It blocks, and no criteria are read.
    */
   specProblem?: string;
+  /** The checks that don't apply to this build's repo, by name: none ran. */
+  notApplicable?: string[];
   /** What stops the app definition going out with the package. */
   appDefinition?: string[];
   /** The review report from the publish dry run, or null when it could not be read. */
@@ -632,7 +636,10 @@ function summarise(
       } (${outcomePath})`,
     );
     // Still one screen: what the decision adds takes the place of criteria.
-    const shown = r.criteria.slice(0, 7 - more.length);
+    const shown = r.criteria.slice(
+      0,
+      7 - more.length - (r.notApplicable ? 1 : 0),
+    );
     for (const c of shown) {
       const how = [
         c.tests.length
@@ -667,6 +674,13 @@ function summarise(
     );
   }
   if (r.recipe) lines.push(clip(`Recipe: ${r.recipe}`, 400));
+  if (r.notApplicable) {
+    lines.push(
+      `Not applicable, since Factory didn't build this repo: ${
+        r.notApplicable.join(", ")
+      }`,
+    );
+  }
 
   if (r.blockers.length) {
     lines.push("Blockers:");
@@ -864,6 +878,7 @@ export function assessReadiness(facts: ReadinessFacts): Readiness {
       ]),
     ],
     blockers,
+    ...(facts.notApplicable ? { notApplicable: facts.notApplicable } : {}),
     recipe: facts.recipe?.line ?? null,
     ...(facts.recipe?.examples ? { examples: facts.recipe.examples } : {}),
     contentHash: hash,
@@ -874,9 +889,23 @@ export function assessReadiness(facts: ReadinessFacts): Readiness {
       }
       : null,
   };
-  // The summary is pasted into the PR body, so it names nobody by address.
+  // The record is kept and its summary is pasted into the PR body, so nobody
+  // is named by address. The agreed phrases in `examples` stay as agreed: the
+  // build result reports each exactly.
   return {
     ...result,
+    review: review && {
+      ...review,
+      issues: review.issues.map((i) => ({ ...i, note: hideEmails(i.note) })),
+    },
+    criteria: criteria.map((c) => ({
+      ...c,
+      text: hideEmails(c.text),
+      tests: c.tests.map(hideEmails),
+      manual: hideEmails(c.manual),
+      ...(c.checkedBy ? { checkedBy: hideEmails(c.checkedBy) } : {}),
+    })),
+    blockers: blockers.map(hideEmails),
     summary: hideEmails(summarise(result, facts, outcomePath)),
   };
 }
