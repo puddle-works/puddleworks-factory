@@ -1693,6 +1693,10 @@ Deno.test("render: the shipped README leaves out a loopback or private spec addr
       "http://[64:ff9b:1::8.8.8.8]/requests/1",
       "http://0.1.2.3/requests/1",
       "http://0.255.255.255/requests/1",
+      // An embedded IPv4 in 0.0.0.0/16, which URL parsing writes as one group.
+      "http://[64:ff9b::0.0.0.1]/requests/1",
+      "http://[64:ff9b::]/requests/1",
+      "http://[::0.0.0.5]/requests/1",
     ]
   ) {
     const files = fileMap({ ...OBSIDIAN, source: { ...SOURCE, url } });
@@ -1721,6 +1725,8 @@ Deno.test("render: the shipped README leaves out a loopback or private spec addr
       "http://[::8.8.8.8]/r/1",
       "http://1.0.0.1/r/1",
       "http://[64:ff9c::1]/r/1",
+      "http://[2001:db8::a00:1]/r/1",
+      "http://[64:ff9b:10::1]/r/1",
     ]
   ) {
     assertStringIncludes(

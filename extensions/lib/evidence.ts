@@ -153,7 +153,8 @@ const GROUPED = /^-[A-Za-z]*[ARWNESIP][A-Za-z]*(=|$)/;
 /**
  * The long options of `deno test` (deno 2.9.7) that take the next word as
  * their value, so `--filter -A` filters and grants nothing. `-c` and `-L` do
- * too, also last in a group such as `-qc`.
+ * too; `-L` also last in a group such as `-qL`. A grouped `-c` (`-qc`) is
+ * refused before this is read.
  */
 const VALUE_OPTIONS = new Set([
   "--filter",
@@ -294,7 +295,8 @@ function shellCommands(
  * flag-like word the
  * shell could expand, groups a permission with other short flags (`-qR`), or
  * takes a permission set with `-c`/`--config` or `--no-config`, which
- * readiness doesn't pass on. A permission set (`-P`, `--permission-set`) is
+ * readiness won't combine with a set. Other config options are passed on as
+ * written (see `config`). A permission set (`-P`, `--permission-set`) is
  * taken only from a single plain `deno test` command: one command, with no
  * separator, redirection or variable set for it.
  */
@@ -364,6 +366,9 @@ export function testPermissions(
     } else {
       if (/^(--config(=|$)|-[a-zA-Z]*c)/.test(w)) {
         config = true;
+        if (/^-c[^=]/.test(w)) {
+          return unsupported(`joins the config file to -c (${w})`);
+        }
         if (!/^(--config|-c)(=|$)/.test(w)) {
           return unsupported(`groups the config option with others (${w})`);
         }
@@ -392,7 +397,7 @@ export function testPermissions(
   }
   if (set && noConfig) {
     return unsupported(
-      "takes a permission set with --no-config, a config option readiness doesn't pass on",
+      "takes a permission set with --no-config, a config option readiness won't combine with a set",
     );
   }
   // A permission set is trusted only from one plain `deno test` command:

@@ -413,6 +413,9 @@ Deno.test("testPermissions: reads quotes, escapes and redirections as the shell 
       ['deno test --filter "a -A b" extensions/', []],
       ["deno test --filter 'a -A b' --reporter -A extensions/", []],
       ["deno test --filter -A -qL -A extensions/", []],
+      // A config option's value is a file, never a permission (#147).
+      ["deno test -c -A extensions/", []],
+      ["deno test --config -A extensions/", []],
       ['deno test -R --filter "a && b; c | d # e" x/ # -A', ["-R"]],
       ["deno test -R=a#b x/", ["-R=a#b"]],
       // Quoted and escaped permission values, passed as the shell would.
@@ -489,7 +492,8 @@ Deno.test("testPermissions: a no-break space or byte-order mark stays in its wor
     "-P=ci",
     "-E=HOME\u00a0",
   ]);
-  // -P\u00a0 isn't -P to deno, so no permission set is granted.
+  // deno reads -P\u00a0 as a permission set named by the no-break space,
+  // finds none and stops; readiness grants no permission set.
   assertEquals(flagsOf(testsIs("deno test -P\u00a0")), []);
   assertEquals(flagsOf(testsIs("deno test -R extensions/ -W\u00a0")), ["-R"]);
   // \ufeffdeno is another command, so no deno test is read.
@@ -552,6 +556,8 @@ Deno.test("testPermissions: --no-config and --config are passed on as written", 
       ["deno test --config ~/ci.json x/", "config path the shell could expand"],
       ["deno test -c ci*.json x/", "config path the shell could expand"],
       ["deno test -c", "names no config file"],
+      ["deno test -c -- x/", "names no config file"],
+      ["deno test -cci.json x/", "joins the config file to -c (-cci.json)"],
     ]
   ) {
     const got = testPermissions(testsIs(command));

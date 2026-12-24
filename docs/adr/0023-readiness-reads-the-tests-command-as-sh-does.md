@@ -35,7 +35,8 @@ root. Two gaps were left after 2026.12.24.4:
    `--config=<file>`, `-c <file>` and `-c=<file>` are passed on to deno as
    written, after the permission flags. readiness's record and log show them.
 3. Readiness refuses rather than guess when:
-   - the config option is grouped with other short flags (`-qc file`);
+   - the config option is grouped with other short flags (`-qc file`), or the
+     file is joined to `-c` (`-cci.json`);
    - the config path is a word the shell would expand (`~/ci.json`, `ci*.json`;
      `$CFG` was already refused);
    - `--config` or `-c` is the last word, so it names no file.
@@ -53,5 +54,8 @@ root. Two gaps were left after 2026.12.24.4:
 - A config path relative to the repo root works, since readiness runs deno there
   as CI does. A config file elsewhere on the CI runner isn't on the builder's
   machine, so readiness fails there.
-- `deno test -qc ci.json`, which deno accepts, is now refused. It was previously
-  read but the config not passed on. Writing `-q -c ci.json` works.
+- `deno test -qc ci.json` and `deno test -cci.json`, which deno accepts, are now
+  refused. They were previously read but the config not passed on. Writing
+  `-q -c ci.json` or `-c ci.json` works.
+- A config option's value is a file, never a permission: `deno test -c -A` and
+  `deno test --config -A` grant nothing, as in CI.

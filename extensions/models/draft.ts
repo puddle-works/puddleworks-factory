@@ -441,11 +441,16 @@ export function localAddress(url: string): boolean {
   // An IPv4 address inside IPv6 counts as that address: mapped (::ffff:),
   // compatible (::) or behind the NAT64 prefix (64:ff9b::). URL parsing
   // writes ::ffff:127.0.0.1 as ::ffff:7f00:1.
+  // An address in 0.0.0.0/16 is written with one group (::5), and
+  // 64:ff9b:: alone is 0.0.0.0.
   const mapped = host.match(
-    /^(?:::ffff:|::|64:ff9b::)([0-9a-f]{1,4}):([0-9a-f]{1,4})$/,
+    /^(?:::ffff:|::|64:ff9b::)(?:([0-9a-f]{1,4}):)?([0-9a-f]{1,4})?$/,
   );
-  if (mapped) {
-    const [hi, lo] = [parseInt(mapped[1], 16), parseInt(mapped[2], 16)];
+  if (mapped && (mapped[2] !== undefined || host === "64:ff9b::")) {
+    const [hi, lo] = [
+      parseInt(mapped[1] ?? "0", 16),
+      parseInt(mapped[2] ?? "0", 16),
+    ];
     host = [hi >> 8, hi & 255, lo >> 8, lo & 255].join(".");
   }
   if (
