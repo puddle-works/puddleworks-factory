@@ -615,7 +615,7 @@ export function assessRecipe(
   // request's newest visible phrases are checked too. A hidden one was
   // checked through its own build's app spec.
   const from: Record<string, string> = {};
-  for (const dir of otherRequestDirs(files, draft.specDir ?? FLAT_DIR)) {
+  for (const dir of requestDirs(files)) {
     for (const p of latestOutcome(files, dir)?.phrases ?? []) {
       if (!own.has(p) && !(p in from)) from[p] = dir;
     }
@@ -722,14 +722,11 @@ export function assessRecipe(
 }
 
 /**
- * The folders of the requests other than `own` that hold an outcome spec:
- * `spec/` itself first, for an app built before requests had folders, then
- * each request's folder in name order.
+ * The folders of the requests that hold an outcome spec: `spec/` itself first,
+ * for an app built before requests had folders, then each request's folder in
+ * name order.
  */
-function otherRequestDirs(
-  files: Array<{ path: string }>,
-  own: string,
-): string[] {
+function requestDirs(files: Array<{ path: string }>): string[] {
   const dirs = new Set<string>();
   for (const f of files) {
     if (/^spec\/outcome-spec\.[^/]*\.json$/.test(f.path)) dirs.add(FLAT_DIR);
@@ -738,7 +735,6 @@ function otherRequestDirs(
     );
     if (m) dirs.add(m[1]);
   }
-  dirs.delete(own);
   return [...dirs].sort((a, b) =>
     a === FLAT_DIR ? -1 : b === FLAT_DIR ? 1 : a < b ? -1 : a > b ? 1 : 0
   );
