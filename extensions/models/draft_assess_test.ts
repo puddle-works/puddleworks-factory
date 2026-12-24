@@ -415,6 +415,8 @@ Deno.test("assess: upgrading keeps any other ourCollectives list", () => {
       ["@puddleworks"],
       ["@mesgme"],
       [...BUILDERS, "@acme-labs"],
+      ["@puddleworks", "@acme-labs"],
+      ["@acme-labs", "@mesgme"],
       ["@acme-labs"],
       [],
     ]
