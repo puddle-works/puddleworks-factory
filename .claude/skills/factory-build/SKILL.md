@@ -86,21 +86,22 @@ repo you run from (a key it leaves out keeps its default). An argument to
 `/factory-build` (`org=acme`) overrides both for that run. With no
 `factory-build.json`, the block below stops unless the arguments give `org` and
 `collective`: the defaults are Puddleworks' settings, and a first build for
-another team must not take them.
+another team must not take them. `collective` has no default at all: a
+`factory-build.json` without it stops too.
 
 | Key          | Default                         | What it sets                                                  |
 | ------------ | ------------------------------- | ------------------------------------------------------------- |
 | `org`        | `puddle-works`                  | GitHub organisation or user that owns each app repo           |
 | `template`   | `puddle-works/puddle-template`  | Template repo each app repo is made from                      |
 | `secrets`    | `SWAMP_API_KEY`, `SWAMP_SIGNIN_TOKEN` | Org Actions secrets granted to a new repo; `[]` grants none |
-| `collective` | `@puddleworks`                  | Collective the apps are published under (`typeScope`)         |
+| `collective` | none: required                  | Collective the apps are published under (`typeScope`)         |
 | `engine`     | `steps`                         | `steps` follows the steps below; `stagecraft` drives a Stagecraft work item (see Driving Stagecraft) |
 | `reviewers`  | `subagent`                      | Who reviews in steps 6 and 10: `subagent` starts an `Agent` subagent; `herdr` starts a fresh read-only Herdr reviewer per round and records its verdict in the agent exchange |
 
 ```bash
 O='{}'   # the arguments given to /factory-build, e.g. O='{"org":"acme"}'
 D='{"org":"puddle-works","template":"puddle-works/puddle-template",
-    "secrets":["SWAMP_API_KEY","SWAMP_SIGNIN_TOKEN"],"collective":"@puddleworks",
+    "secrets":["SWAMP_API_KEY","SWAMP_SIGNIN_TOKEN"],
     "engine":"steps","reviewers":"subagent"}'
 F='{}'; if [ -f factory-build.json ]; then F=$(cat factory-build.json); fi
 S=$(jq -es --argjson a "$O" 'select(length == 2) |
@@ -108,7 +109,7 @@ S=$(jq -es --argjson a "$O" 'select(length == 2) |
     def ok($re): type == "string" and test($re);
     select((.org | ok("^[A-Za-z0-9][A-Za-z0-9-]*$")) and
       (.template | ok("^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+$")) and
-      (.collective | ok("^@[a-z0-9-]+$")) and
+      ((has("collective") | not) or (.collective | ok("^@[a-z0-9-]+$"))) and
       (.engine | IN("steps", "stagecraft")) and
       (.reviewers | IN("subagent", "herdr")) and
       (.secrets | type == "array" and all(ok("^[A-Za-z_][A-Za-z0-9_]*$"))))' \
@@ -117,6 +118,8 @@ S=$(jq -es --argjson a "$O" 'select(length == 2) |
   echo "$W must be one JSON object, with org a GitHub owner, template owner/repo, collective @name, engine steps or stagecraft, reviewers subagent or herdr, and secrets a list of secret names: fix whichever is wrong" >&2; exit 1; }
 [ -f factory-build.json ] || jq -e 'has("org") and has("collective")' <<<"$O" >/dev/null || {
   echo "no factory-build.json here: ask the user which GitHub organisation owns their app repos and which collective they publish under, and write both to factory-build.json (org= and collective= in the arguments do for one run)" >&2; exit 1; }
+jq -e 'has("collective")' <<<"$S" >/dev/null || {
+  echo "factory-build.json has no collective: ask the user which collective they publish under and add \"collective\": \"@COLLECTIVE\" to factory-build.json (collective= in the arguments does for one run). There is no default." >&2; exit 1; }
 ORG=$(jq -r .org <<<"$S"); TEMPLATE=$(jq -r .template <<<"$S")
 SECRETS=$(jq -r '.secrets | join(" ")' <<<"$S"); COLLECTIVE=$(jq -r .collective <<<"$S")
 ENGINE=$(jq -r .engine <<<"$S"); REVIEWERS=$(jq -r .reviewers <<<"$S")

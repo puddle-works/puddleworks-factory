@@ -3512,7 +3512,10 @@ export const model = {
         "it stops every method with a message saying what to set, rather " +
         "than naming apps for @puddleworks. An instance upgraded from " +
         "before 2026.12.09.1 gets no ourCollectives, where it was given " +
-        "@puddleworks and @mesgme (ADR 0009). No data migration required: " +
+        "@puddleworks and @mesgme (ADR 0009). render, prefill and reuse " +
+        "refuse the app name latest, which swamp keeps, before anything is " +
+        "written. The factory-build skill stops on a factory-build.json " +
+        "without collective. No data migration required: " +
         "records written before are read as before.",
       upgradeAttributes: (old: Record<string, unknown>) => old,
     },

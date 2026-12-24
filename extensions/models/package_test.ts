@@ -100,17 +100,17 @@ Deno.test("package: the skill and README don't mention Orca, which Factory no lo
 Deno.test("package: a factory-build.json that still sets worktrees keeps working, the key ignored", async () => {
   for (
     const file of [
-      '{"worktrees":"orca"}',
-      '{"worktrees":"git"}',
-      '{"worktrees":"banana"}',
-      '{"worktrees":5}',
+      '{"worktrees":"orca","collective":"@acme"}',
+      '{"worktrees":"git","collective":"@acme"}',
+      '{"worktrees":"banana","collective":"@acme"}',
+      '{"worktrees":5,"collective":"@acme"}',
     ]
   ) {
     const got = await readSettings(file);
     assertEquals(got.code, 0, got.stderr);
     assertEquals(
       got.stdout,
-      "puddle-works|puddle-works/puddle-template|SWAMP_API_KEY SWAMP_SIGNIN_TOKEN|@puddleworks",
+      "puddle-works|puddle-works/puddle-template|SWAMP_API_KEY SWAMP_SIGNIN_TOKEN|@acme",
     );
   }
 });
@@ -211,11 +211,11 @@ echo "${print}"`;
 }
 
 Deno.test("package: the skill's settings block uses a good factory-build.json and stops on a bad one", async () => {
-  const none = await readSettings("{}");
+  const none = await readSettings('{"collective":"@acme"}');
   assertEquals(none.code, 0, none.stderr);
   assertEquals(
     none.stdout,
-    "puddle-works|puddle-works/puddle-template|SWAMP_API_KEY SWAMP_SIGNIN_TOKEN|@puddleworks",
+    "puddle-works|puddle-works/puddle-template|SWAMP_API_KEY SWAMP_SIGNIN_TOKEN|@acme",
   );
   const set = await readSettings(
     '{"org":"acme","secrets":["ONE"],"collective":"@acme"}',
@@ -225,11 +225,11 @@ Deno.test("package: the skill's settings block uses a good factory-build.json an
     set.stdout,
     "acme|puddle-works/puddle-template|ONE|@acme",
   );
-  const noSecrets = await readSettings('{"secrets":[]}');
+  const noSecrets = await readSettings('{"secrets":[],"collective":"@acme"}');
   assertEquals(noSecrets.code, 0, noSecrets.stderr);
   assertEquals(
     noSecrets.stdout,
-    "puddle-works|puddle-works/puddle-template||@puddleworks",
+    "puddle-works|puddle-works/puddle-template||@acme",
   );
   for (
     const bad of ["{not json", '{"secrets":"ONE"}', "[1]", '"x"', "null", ""]
@@ -283,6 +283,25 @@ Deno.test("package: the settings block refuses a setting it can't use, and a fil
   );
   assertEquals(good.code, 0, good.stderr);
   assertEquals(good.stdout, "Acme-2|acme/app.template|A_1|@acme-2");
+});
+
+// USERKEY: collective has no default, in the file as without it, so no build
+// is published under Puddleworks' collective unless its user says so.
+Deno.test("package: a factory-build.json without collective stops, naming what to add", async () => {
+  for (const file of ["{}", '{"org":"acme"}', '{"secrets":[]}']) {
+    const got = await readSettings(file);
+    assertEquals(got.code === 0, false, `${file}: ${got.stdout}`);
+    assertEquals(got.stdout, "", file);
+    assertStringIncludes(got.stderr, "factory-build.json has no collective");
+    assertStringIncludes(got.stderr, "There is no default");
+    assertEquals(got.stderr.includes("@puddleworks"), false, file);
+  }
+  const once = await readSettings('{"org":"acme"}', '{"collective":"@acme"}');
+  assertEquals(once.code, 0, once.stderr);
+  assertEquals(
+    once.stdout,
+    "acme|puddle-works/puddle-template|SWAMP_API_KEY SWAMP_SIGNIN_TOKEN|@acme",
+  );
 });
 
 // puddleworks-factory#187: with no factory-build.json, a first build asks for
@@ -473,7 +492,7 @@ async function grantCalls(shell: string[], secrets: string[]) {
   try {
     await Deno.writeTextFile(
       `${dir}/factory-build.json`,
-      JSON.stringify({ secrets }),
+      JSON.stringify({ secrets, collective: "@acme" }),
     );
     await Deno.writeTextFile(
       `${dir}/gh`,
@@ -537,7 +556,7 @@ Deno.test("package: the skill doesn't loop over an unquoted $SECRETS, which zsh 
 Deno.test("package: the settings block says when it found no factory-build.json", async () => {
   const none = await readSettings(null);
   assertEquals(none.stderr.includes("no factory-build.json"), true);
-  const there = await readSettings("{}");
+  const there = await readSettings('{"collective":"@acme"}');
   assertEquals(there.stderr, "");
 });
 
@@ -555,14 +574,14 @@ for (
   // zsh's echo turns \n in the file into a line break, which breaks its JSON.
   Deno.test(`package: the settings block reads the file as written in ${shell[0]}`, async () => {
     const got = await readSettings(
-      '{"org":"acme","note":"one\\ntwo \\\\ three"}',
+      '{"org":"acme","collective":"@acme","note":"one\\ntwo \\\\ three"}',
       "{}",
       shell,
     );
     assertEquals(got.code, 0, got.stderr);
     assertEquals(
       got.stdout,
-      "acme|puddle-works/puddle-template|SWAMP_API_KEY SWAMP_SIGNIN_TOKEN|@puddleworks",
+      "acme|puddle-works/puddle-template|SWAMP_API_KEY SWAMP_SIGNIN_TOKEN|@acme",
     );
     const bad = await readSettings('{"engine":"banana"}', "{}", shell);
     assertEquals(bad.code === 0, false, bad.stdout);
@@ -573,15 +592,18 @@ for (
 Deno.test("package: the reviewers setting is subagent by default, or herdr, and nothing else", async () => {
   const read = (file: string | null, args = "{}") =>
     readSettings(file, args, ["bash"], "$ENGINE|$REVIEWERS");
-  const none = await read("{}");
+  const none = await read('{"collective":"@acme"}');
   assertEquals(none.code, 0, none.stderr);
   assertEquals(none.stdout, "steps|subagent");
   for (const value of ["subagent", "herdr"]) {
-    const got = await read(`{"reviewers":"${value}"}`);
+    const got = await read(`{"reviewers":"${value}","collective":"@acme"}`);
     assertEquals(got.code, 0, got.stderr);
     assertEquals(got.stdout, `steps|${value}`);
   }
-  const arg = await read('{"reviewers":"subagent"}', '{"reviewers":"herdr"}');
+  const arg = await read(
+    '{"reviewers":"subagent","collective":"@acme"}',
+    '{"reviewers":"herdr"}',
+  );
   assertEquals(arg.stdout, "steps|herdr", "the argument wins");
   for (
     const bad of [

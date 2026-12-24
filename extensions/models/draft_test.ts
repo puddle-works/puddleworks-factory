@@ -772,6 +772,37 @@ Deno.test("render: refuses an app name a built-in recipe has", () => {
   );
 });
 
+// swamp keeps the data name latest; the draft record is the bare app name, so
+// the name is refused before a file is written. (An upper-case name is not a
+// slug, and is refused before this.)
+Deno.test("method: an app named latest writes no file and no resource", async () => {
+  const dir = await appRepo();
+  try {
+    const ctx = makeContext();
+    const spec = JSON.stringify({ ...OBSIDIAN, name: "latest" });
+    assertThrows(
+      () => renderDraft({ ...OBSIDIAN, name: "latest" }, FIXED),
+      Error,
+      "swamp keeps for itself",
+    );
+    await assertRejects(
+      async () =>
+        model.methods.render.execute(
+          await approved(renderArgs(dir, false, "public", spec)),
+          ctx,
+        ),
+      Error,
+      "swamp keeps for itself",
+    );
+    assertEquals(ctx.writes, []);
+    const names = [];
+    for await (const e of Deno.readDir(dir)) names.push(e.name);
+    assertEquals(names.sort(), [".git", ".swamp.yaml"]);
+  } finally {
+    await Deno.remove(dir, { recursive: true });
+  }
+});
+
 Deno.test("render: a name that only contains a reserved word is fine", () => {
   for (const name of ["readiness", "my-readiness-foo", "prefill"]) {
     assertEquals(renderDraft({ ...OBSIDIAN, name }, FIXED).length > 0, true);

@@ -29,13 +29,27 @@ export const RESOURCE_PREFIX = {
   reuse: "reuse-",
 } as const;
 
-/** The reserved prefix an app name starts with, or undefined if none. */
+/**
+ * The data name swamp keeps for itself in every behavior. The draft resource is stored under the bare app name, so swamp would refuse an
+ * app called this only after its files were written.
+ */
+export const SWAMP_RESERVED_NAME = "latest";
+
+/**
+ * The reserved prefix an app name starts with, or SWAMP_RESERVED_NAME when the
+ * name is that (in any case, as swamp compares it), or undefined if neither.
+ */
 export function reservedPrefix(name: string): string | undefined {
+  if (name.toLowerCase() === SWAMP_RESERVED_NAME) return SWAMP_RESERVED_NAME;
   return Object.values(RESOURCE_PREFIX).find((p) => name.startsWith(p));
 }
 
 /** Why an app name can't be used, in plain language. */
 export function reservedNameProblem(name: string, prefix: string): string {
+  if (prefix === SWAMP_RESERVED_NAME) {
+    return `App name "${name}" is a name swamp keeps for itself, so the ` +
+      "Factory can't record a draft under it; pick another name.";
+  }
   return `App name "${name}" starts with "${prefix}", which the Factory keeps ` +
     "for its own records; pick another name.";
 }

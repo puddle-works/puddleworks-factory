@@ -142,10 +142,11 @@ through:
 
 - **`factory-build.json`** at the root of the swamp repo you run from, with at
   least your GitHub organisation and your collective:
-  `{"org": "acme", "collective": "@acme"}`. Every other setting has a default
-  (the table below). Without the file the skill stops and asks you for both,
-  because the defaults are Puddleworks' settings and would set the run up for
-  the wrong organisation.
+  `{"org": "acme", "collective": "@acme"}`. `collective` has no default, so a
+  file without it stops too. Every other setting has a default (the table
+  below). Without the file the skill stops and asks you for both, because the
+  defaults are Puddleworks' settings and would set the run up for the wrong
+  organisation.
 - **A desk**: a swamp repo where `@puddleworks/recipes` is installed
   (`swamp extension pull @puddleworks/recipes` there), usually the one the
   router runs in. Step 2 uses it to find a recipe that already answers the
@@ -161,15 +162,15 @@ through:
 
 Run `/factory-build <path to the outcome spec>` in Claude Code. It uses these
 settings, read from `factory-build.json` at the root of the swamp repo you run
-from (a key you leave out keeps its default; an argument such as `org=acme`
-overrides for one run):
+from (a key you leave out keeps its default, except `collective`, which is
+required; an argument such as `org=acme` overrides for one run):
 
 | Key          | Default                                   | What it sets                                                                                                                                                                  |
 | ------------ | ----------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `org`        | `puddle-works`                            | GitHub organisation or user that owns each app repo                                                                                                                           |
 | `template`   | `puddle-works/puddle-template`            | Template repo each app repo is made from                                                                                                                                      |
 | `secrets`    | `["SWAMP_API_KEY", "SWAMP_SIGNIN_TOKEN"]` | Org Actions secrets granted to a new repo; `[]` grants none                                                                                                                   |
-| `collective` | `@puddleworks`                            | Collective the apps are published under                                                                                                                                       |
+| `collective` | none: required                            | Collective the apps are published under                                                                                                                                       |
 | `engine`     | `steps`                                   | `steps` follows the skill's steps; `stagecraft` drives a Stagecraft work item (see ADR-002 above)                                                                             |
 | `reviewers`  | `subagent`                                | Who reviews in steps 6 and 10: `subagent` starts an `Agent` subagent; `herdr` starts a fresh read-only Herdr reviewer per round and records its verdict in the agent exchange |
 
