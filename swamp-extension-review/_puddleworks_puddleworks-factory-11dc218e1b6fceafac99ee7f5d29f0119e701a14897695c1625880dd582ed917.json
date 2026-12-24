@@ -1,0 +1,82 @@
+{
+  "extension": "@puddleworks/puddleworks-factory",
+  "version": "2026.12.24.7",
+  "reviewedAt": "2026-12-24T16:57:08Z",
+  "dimensions": [
+    {
+      "id": "credentials-secrets",
+      "verdict": "pass",
+      "note": "Reviewed range 47840ca..5e0b93d95bed2c97db28b5fdb9df1cad4166692e (3917e0e full review, 3293143 and the 2026.12.24.7 bump). Match-only scans of the added lines of each delta (47840ca..3917e0e, 3917e0e..3293143, 3293143..5e0b93d) found 0 secret-shaped strings and 0 home paths, emails or host names (the only name-pattern hits were 'byte-order mark'). The new code reads only ci.yml and passes config words to deno; it reads or sends no credential. git-history-secrets was not rerun past the keeper's run ad84380f at 383dcdc (0 findings, 455 commits), cited from the keeper's report; this review ran signed out, and the final git-history-secrets run is the signed-in step before publishing."
+    },
+    {
+      "id": "logging-quality",
+      "verdict": "pass",
+      "note": "readiness logs the config words it passed on with the flags ('no permissions, and --config ci.json', draft.ts:5802; mutant B13 killed). Each new refusal names the word and the reason: 'joins the config file to -c' (evidence.ts:370), 'groups the config option with others' (:373), 'names no config file after' (:377), 'has a config path the shell could expand' (:382). W1 from the 3917e0e review is fixed: the --no-config refusal (:400) and the comments at :155-157 and :296-299 no longer say config isn't passed on."
+    },
+    {
+      "id": "error-handling",
+      "verdict": "pass",
+      "note": "A tests command readiness can't read as sh would is refused rather than guessed (evidence.ts:366-400): -qc, -cci.json, -c/--config last or before --, an expanding config path, and -P with any config option. Every refusal fails closed (no tests run, error recorded). A BOM before deno gives no deno test, so the tests run with no permissions and a note. A missing config file makes deno fail, as in CI."
+    },
+    {
+      "id": "testing-completeness",
+      "verdict": "pass",
+      "note": "T1 from the 3917e0e review is fixed in 3293143: the survivors B9 (-c not skipping its value), B18 (--config not in VALUE_OPTIONS), B4 (-c -- accepted), A6 (embedded-IPv4 regex unanchored) and A7 (/^64:ff9b:1/) are killed by evidence_test.ts:417-418, :559 and the public URLs [2001:db8::a00:1] and [64:ff9b:10::1] in draft_test. L1 mutants L1a, L1b, L1c, L1e and W1a are killed at 3293143; L1d is equivalent. Across the range, 32 reviewer mutants: 28 killed, 4 equivalent (B6, B8, B12, L1d), 0 surviving; the 18 other mutants killed at 3917e0e were not rerun at 3293143, whose only code change is localAddress's high group and the -cci.json refusal. The changed expectation --filter -A -qc -A to -qL -A lost the -c value-skip test, now restored by :417-418. realTests runs --no-config and --config ci.json through sh -c and through readiness. Suite offline (unshare -rn with lo up, deno 2.9.9, deno test -A --permit-no-files as CI, committed deno.lock, signed out): 5e0b93d 1049 pass / 1 fail, 3293143 1049 / 1, 3917e0e 1049 / 1, 47840ca 1047 / 1; the fail is draft_test.ts:1050 in each, environmental (mapped root ignores chmod 0555). deno fmt --check and deno check clean on the changed files; lint findings unchanged from base. The tests' stand-in store still accepts 'latest'."
+    },
+    {
+      "id": "idempotency-resilience",
+      "verdict": "pass",
+      "note": "Carried forward, verdict unchanged: the range adds no state or retries. readiness's test run keeps its 5-minute timeout and process-group kill; the config words change only deno's arguments."
+    },
+    {
+      "id": "api-contracts",
+      "verdict": "pass",
+      "note": "TestRun gains an optional config: string[] (evidence.ts:43-47); testPermissions returns config alongside flags. readiness passes deno 'test <flags> <config words> --reporter=junit extensions/models/' (evidence.ts:450-458), with config words kept in pairs or as one = word, so no value can change neighbours (mutant B8 equivalent). Reviewer runs of deno 2.9.9 offline: -c -A, --config -A, --config=-A, -c=--allow-all and --no-config=x grant nothing, as readiness reads them; a config's test.permissions grants nothing without -P, and -P with a config option is still refused; command-line flags override the config. localAddress (draft.ts:431-468) counts 0.0.0.0/8, IPv4-compatible [::a.b.c.d], NAT64 64:ff9b::/96 by its embedded IPv4 and 64:ff9b:1::/48 as local. L1 fixed in 3293143: an embedded IPv4 in 0.0.0.0/16 written with one group ([64:ff9b::0.0.0.1], [64:ff9b::], [::0.0.0.5]) is local. Reviewer probe of 61 URLs: public [::8.8.8.8], [::1.2.3.4], [::ffff:8.8.8.8], [64:ff9b::8.8.8.8], [64:ff9b::ffff:1], [::1:0:0], [2001:db8::a00:1], [64:ff9b:10::1]; local [::], [::1], [::5], [::1:2], uppercase, leading-zero and hex NAT64 forms of private IPv4; a zone ID is an invalid URL and so local."
+    },
+    {
+      "id": "resource-management",
+      "verdict": "pass",
+      "note": "Carried forward, verdict unchanged: the range opens no new process, socket or file handle. The tests' deno is still spawned once, in its own process group, with the same timeout and kill."
+    },
+    {
+      "id": "published-surface-hygiene",
+      "verdict": "pass",
+      "note": "FB-009: ADR 0023 has Status (now 'for Factory 2026.12.24.7'), Context, Decision and Consequences; decisions 1-4 and its consequences, including -cci.json and 'a config option's value is a file, never a permission', are true against ci.ts:60, :124, :143 and evidence.ts:366-400. README.md:446-453 (config options, NBSP/BOM) and :468-475 (local addresses; SIIT, 6to4 and fe81::-febf:: count as public) are true against the code and the reviewer probes. The 5e0b93d README change is a reflow that keeps the words, moves the CLAUDE.md clause back beside the version and hash, and puts the public-forms sentence in its own paragraph. The reviewer read the README and ADR delta of the whole range in full. prose-term-lint was not rerun on this range (signed out); the last run cited is the keeper's 79089852 at 383dcdc. No new prose names a person or host."
+    },
+    {
+      "id": "schema-strictness",
+      "verdict": "pass",
+      "note": "No method argument or setting schema changes in the range. TestRun.config is an optional string array; the readiness record schema is unchanged."
+    },
+    {
+      "id": "lifetime-gc",
+      "verdict": "na",
+      "note": "Carried forward, verdict unchanged: the 47840ca..5e0b93d range does not touch this dimension's code paths."
+    },
+    {
+      "id": "crud-completeness",
+      "verdict": "na",
+      "note": "Carried forward, verdict unchanged: the 47840ca..5e0b93d range does not touch this dimension's code paths."
+    },
+    {
+      "id": "preflight-checks",
+      "verdict": "pass",
+      "note": "readiness reads the tests command as sh does before running anything: only space, tab and newline are trimmed (ci.ts:60, :124, :143), so a no-break space or BOM stays in its word and readiness grants the same as CI or less, never more (deno 2.9.9 verified for -E=HOME, -W and -P with U+00A0). The config option checks (evidence.ts:366-391) run before deno is spawned. The CI step fallback from 2026.12.24.6 is unchanged."
+    },
+    {
+      "id": "instance-names",
+      "verdict": "pass",
+      "note": "Carried forward, verdict unchanged: no new writeResource or createFileWriter name in the range. The tests' stand-in store still accepts 'latest' (it does not refuse reserved names)."
+    },
+    {
+      "id": "data-access",
+      "verdict": "pass",
+      "note": "readiness still reads only the checkout's .github/workflows/ci.yml for the tests command; a named config file is read by deno, from the repo root as CI does, and only deno's junit stdout is kept. No new network access."
+    },
+    {
+      "id": "version-upgrades",
+      "verdict": "pass",
+      "note": "5e0b93d bumps manifest.yaml, draft.ts and web.ts to 2026.12.24.7 and adds one identity upgrade to each (draft.ts:3906, web.ts:164, upgradeAttributes old => old); web_test asserts the new version. The draft upgrade description is true against the code: config options passed on (evidence.ts:385-389, :456), the refused forms -qc, -cci.json, -c with no file or before --, and an expanding path (:370-382), NBSP/BOM read as sh does (ci.ts:60), and the new local forms 0.0.0.0/8, [::a.b.c.d], 64:ff9b:: and 64:ff9b:1::/48 (draft.ts:440-465). package_test ('each behavior is at the manifest's version, with an upgrade to it') and the rounds bump tests pass. No setting or required argument is added, so no stale-instance case arises. Real-swamp upgrade runs were not repeated (signed out)."
+    }
+  ]
+}
