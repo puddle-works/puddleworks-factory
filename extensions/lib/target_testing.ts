@@ -127,6 +127,20 @@ export const cleanHistory = () =>
     notRead: [],
   });
 
+/** Give `fn` an environment whose git waits instead of answering. */
+export async function withSlowGit(
+  fn: (env: Record<string, string>) => Promise<void>,
+): Promise<void> {
+  const bin = await Deno.makeTempDir({ prefix: "slow-git-" });
+  try {
+    await Deno.writeTextFile(`${bin}/git`, "#!/bin/sh\nexec sleep 30\n");
+    await Deno.chmod(`${bin}/git`, 0o755);
+    await fn({ PATH: `${bin}:${Deno.env.get("PATH")}` });
+  } finally {
+    await Deno.remove(bin, { recursive: true });
+  }
+}
+
 /** A list of names for the visibility check that no fixture has. */
 export const NAMES_FILE = new URL("./testdata/names.txt", import.meta.url)
   .pathname;
@@ -137,3 +151,38 @@ export const PRIVATE_REASON = {
   privateUntil: "The client agrees",
   publicWhen: "The client's yes",
 };
+
+/**
+ * Make the manifest.yaml in dir say `version`, as the checkout of a build
+ * published at that version did. render names today's version, and a build
+ * result only records the version the build is (ADR 0022).
+ */
+export async function builtAs(dir: string, version: string): Promise<void> {
+  const path = `${dir}/manifest.yaml`;
+  const text = await Deno.readTextFile(path);
+  if (!/^version: .*$/m.test(text)) {
+    throw new Error(`${path} has no version: line`);
+  }
+  await Deno.writeTextFile(
+    path,
+    text.replace(/^version: .*$/m, `version: ${JSON.stringify(version)}`),
+  );
+}
+
+/**
+ * The checkout of the build in hand of app `name`, as result finds it: the
+ * later request's being built, if the requests record names one, else the
+ * draft's.
+ */
+export function checkoutInHand(
+  store: { get(key: string): unknown },
+  name: string,
+): string {
+  const recorded = store.get(`requests-${name}`) as {
+    building?: string | null;
+    requests?: Array<{ id: string; targetDir: string }>;
+  } | undefined;
+  const later = recorded?.requests?.find((r) => r.id === recorded.building);
+  return later?.targetDir ??
+    (store.get(name) as { targetDir: string }).targetDir;
+}

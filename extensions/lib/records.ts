@@ -244,6 +244,8 @@ export const ReadinessSchema = z.object({
   /** Criteria checked by hand after publishing; absent before this was added. */
   afterPublish: z.array(z.string()).optional(),
   blockers: z.array(z.string()),
+  /** The checks that don't apply to a reuse build's repo; absent for an app. */
+  notApplicable: z.array(z.string()).optional(),
   /** The review round for this content, when one is recorded. */
   round: ReviewRoundSchema.nullable().optional(),
   /** The content hash the evidence is for; absent on records before #50. */
@@ -288,8 +290,9 @@ export const AssessmentSchema = z.object({
   verdict: z.enum(VERDICTS),
   /**
    * What the verdict uses, when it uses something: an existing method, or
-   * for extend-our-extension the extension to add to, whose method is null
-   * (it doesn't exist yet), and whose type is null when none was looked at.
+   * for extend-our-extension the extension to change, at its closest home
+   * method, or with method null (the change adds one) when the builder named
+   * it with no home candidate; its type is then null when none was looked at.
    */
   chosen: z.object({
     extension: z.string(),

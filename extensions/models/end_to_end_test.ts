@@ -33,6 +33,10 @@ import {
   passingTests,
 } from "../lib/evidence_testing.ts";
 import type { SwampRun } from "../lib/recipe_check.ts";
+import { fakeRegistry, registrySwamp } from "../lib/registry_testing.ts";
+
+/** Every package published up to a far version: these tests are about something else (#161). */
+const ANY_REGISTRY = fakeRegistry({ latest: "9999.12.31.1" });
 
 const SPEC_PATH = new URL(
   "../../docs/contracts/app-spec.v1.example.json",
@@ -148,7 +152,7 @@ function contextOver(
     readResource(name: string) {
       return Promise.resolve(structuredClone(store.get(name) ?? null));
     },
-    runSwamp: fakeSwamp(score),
+    runSwamp: registrySwamp(ANY_REGISTRY, fakeSwamp(score)),
     runTests: passingTests,
     writes,
   };
@@ -307,12 +311,14 @@ Deno.test("end to end: an approved spec goes to a recorded publish, each step's 
     assertEquals(ready.reviewFile, `${dir}/${review}`);
     assertStringIncludes(String(ready.summary), "AC1");
 
+    // What was published is the build readiness checked.
+    const version = String(ready.version);
     const out = `${await Deno.makeTempDir()}/result.json`;
     await run("result", {
       name: NAME,
       buildRef: COMMIT,
       pullRequest: PR,
-      publishedVersion: "2026.11.10.1",
+      publishedVersion: version,
       publishedVisibility: "private",
       out,
     }, resumed);
@@ -320,7 +326,7 @@ Deno.test("end to end: an approved spec goes to a recorded publish, each step's 
     assertEquals(result.repository, REPO);
     assertEquals(result.buildRef, COMMIT);
     assertEquals(result.pullRequest, PR);
-    assertStringIncludes(JSON.stringify(result.published), "2026.11.10.1");
+    assertEquals(result.published.version, version);
     await Deno.remove(out.slice(0, out.lastIndexOf("/")), { recursive: true });
   });
 });

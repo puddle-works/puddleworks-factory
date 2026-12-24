@@ -11,7 +11,7 @@
  *
  * @module
  */
-import { ciInput } from "./ci.ts";
+import { testsCommand } from "./ci.ts";
 import type { SwampRun } from "./recipe_check.ts";
 
 /** What one quality run said about the current content. */
@@ -275,7 +275,7 @@ function shellCommands(
 /**
  * The permission flags of the `deno test` command in the app's `ci.yml` (the
  * publish job's `tests` input, which render writes and the app's README says
- * to extend when its tests need permissions), read as the shell would split
+ * to extend when its tests need permissions, or see `testsCommand`), read as the shell would split
  * it into words (see `shellCommands`). Only that command's own words count,
  * up to a `--`, and not the value of an option such as `--filter`: the input
  * may run other commands around it, whose flags are not deno's.
@@ -299,10 +299,22 @@ function shellCommands(
 export function testPermissions(
   ciYml: string | null,
 ): { flags: string[]; note?: string } | { error: string } {
-  const command = ciInput(ciYml, "tests").trim();
+  const { command, from, passedOver } = testsCommand(ciYml);
+  if (!command && passedOver.length) {
+    return {
+      flags: [],
+      note:
+        `ci.yml gives no tests input, and readiness passed over each step that runs deno test on extensions/models, since CI doesn't run it as readiness does (from the repo root, in bash or sh): ${
+          passedOver.join("; ")
+        }. So readiness ran the tests with no permissions.`,
+    };
+  }
+  const source = from === "step"
+    ? "ci.yml's step that runs deno test"
+    : "ci.yml's tests command";
   const unsupported = (why: string) => ({
     error:
-      `ci.yml's tests command ${why}, so readiness can't tell which deno permissions CI gives the tests: ${command}`,
+      `${source} ${why}, so readiness can't tell which deno permissions CI gives the tests: ${command}`,
   });
   const read = shellCommands(command);
   if (typeof read === "string") return unsupported(read);
@@ -327,7 +339,7 @@ export function testPermissions(
       ? {
         flags: [],
         note:
-          `ci.yml's tests command runs no deno test readiness can read, so readiness ran the tests with no permissions, not that command: ${command}`,
+          `${source} runs no deno test readiness can read, so readiness ran the tests with no permissions, not that command: ${command}`,
       }
       : { flags: [] };
   }

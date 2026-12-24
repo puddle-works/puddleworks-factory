@@ -2,7 +2,7 @@
 
 ## Status: Accepted
 
-Decided by Mark Ellens on 2026-11-09, for
+Decided by the owner on 2026-11-09, for
 [#47](https://github.com/puddle-works/puddleworks-factory/issues/47). This
 replaces the default in
 [factory-quality-and-gates-plan.md](../factory-quality-and-gates-plan.md),
@@ -11,8 +11,8 @@ replaces the default in
 Amended on 2026-12-09 by [ADR 0006](0006-claude-runs-review-rounds.md): a build
 has up to eight reviews, run without asking, not two.
 
-Amended by Mark Ellens on 2026-11-12: the definition is now a copy of
-Stagecraft's own example with Factory's stages added. See
+Amended by the owner on 2026-11-12: the definition is now a copy of Stagecraft's
+own example with Factory's stages added. See
 [Amendment: built on Stagecraft's example](#amendment-built-on-stagecrafts-example).
 
 ## Context
@@ -115,7 +115,7 @@ are run by the agent and are not gated inside Factory.
 
 ## Amendment: built on Stagecraft's example
 
-Decided by Mark Ellens on 2026-11-12. Stagecraft ships
+Decided by the owner on 2026-11-12. Stagecraft ships
 `build-swamp-extension.yaml` (plan, plan-review, implement, check, code-review,
 release), its own process. A definition cannot extend another, so
 `factory-build.yaml` is now a copy of that example from `@swamp/stagecraft`

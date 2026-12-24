@@ -113,7 +113,7 @@ const ACCEPTANCE = JSON.stringify({
       tests: [],
       manual: {
         check: "Ran the workflow on a real vault",
-        by: "Mark",
+        by: "Jo",
         passed: true,
       },
     },
@@ -440,14 +440,62 @@ Deno.test("readiness: the summary hides a person's email, and keeps an example o
   const files = replace(
     "spec/acceptance.json",
     ACCEPTANCE.replace(
-      '"by":"Mark"',
-      '"by":"mark.ellens@acme.io for qa@example.com"',
+      '"by":"Jo"',
+      '"by":"jo.bloggs@acme.io for qa@example.com"',
     ),
   );
   const r = assessReadiness(facts({ files }));
   assertEquals(r.summary.includes("acme.io"), false, r.summary);
   assertStringIncludes(r.summary, "(email hidden)");
   assertStringIncludes(r.summary, "qa@example.com");
+});
+
+// puddleworks-factory#157: the record is kept and queried, so it names nobody
+// by address either.
+Deno.test("readiness: no part of the record keeps an email typed into a manual check or a review note", () => {
+  const address = "sam.jones@acme.io";
+  const files = replace(
+    "spec/acceptance.json",
+    JSON.stringify({
+      criteria: [
+        { id: "AC1", tests: [`asks ${address}`] },
+        {
+          id: "AC2",
+          tests: [],
+          manual: { check: `Asked ${address}`, by: address, passed: true },
+        },
+        {
+          id: "AC3",
+          tests: [],
+          manual: { check: "Asked", by: "qa@example.com", passed: true },
+        },
+      ],
+    }),
+  ).map((f) =>
+    f.path === "spec/outcome-spec.v2.json"
+      ? { ...f, text: f.text.replace("Criterion AC1 holds", `Asks ${address}`) }
+      : f
+  );
+  const r = assessReadiness(facts({
+    files,
+    review: review([
+      ...REVIEW_DIMENSIONS.slice(1).map((id) => ({ id, verdict: "pass" })),
+      {
+        id: REVIEW_DIMENSIONS[0],
+        verdict: "issue",
+        note: `Logs ${address}`,
+      },
+    ]),
+  }));
+  assertEquals(JSON.stringify(r).includes("acme.io"), false, JSON.stringify(r));
+  const by = (id: string) => r.criteria.find((c) => c.id === id)!;
+  assertEquals(by("AC1").text, "Asks (email hidden)");
+  assertEquals(by("AC2").checkedBy, "(email hidden)");
+  assertEquals(by("AC2").manual, "Asked (email hidden)");
+  assertEquals(by("AC2").ok, true);
+  assertEquals(by("AC3").checkedBy, "qa@example.com");
+  assertEquals(r.review?.issues[0].note, "Logs (email hidden)");
+  assertStringIncludes(r.blockers.join("\n"), "Logs (email hidden)");
 });
 
 // The registry publishes a manifest with no `visibility:` line as public.
@@ -509,7 +557,7 @@ Deno.test("readiness: the summary fits one screen and says what is published", (
       "14 pass, 1 n/a, 0 issue, 0 pending",
       "3 of 3 acceptance criteria checked",
       "AC3",
-      "by hand (Mark): Ran the workflow on a real vault",
+      "by hand (Jo): Ran the workflow on a real vault",
       "tests: 5 passed, 0 failed",
     ]
   ) assertStringIncludes(r.summary, s);
@@ -694,7 +742,7 @@ Deno.test("evidence: a manual check must say who did it and that it passed", () 
     "needs both check and by",
   );
   blocks(
-    withManual({ check: "Ran it", by: "Mark", passed: false }),
+    withManual({ check: "Ran it", by: "Jo", passed: false }),
     "AC3's manual check did not pass",
   );
 });
@@ -951,7 +999,7 @@ Deno.test("readiness: a check after publishing is read from the request's own ma
   const later = JSON.stringify({
     criteria: [{
       id: "L1",
-      manual: { check: "Run it once published", by: "Mark", after: "publish" },
+      manual: { check: "Run it once published", by: "Jo", after: "publish" },
     }],
   });
   const r = assessReadiness(inFolder({

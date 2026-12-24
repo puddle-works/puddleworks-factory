@@ -13,8 +13,12 @@ import {
   assertStringIncludes,
 } from "jsr:@std/assert@1.0.19";
 import { model } from "./draft.ts";
-import { appCheckout, approved } from "../lib/target_testing.ts";
+import { appCheckout, approved, builtAs } from "../lib/target_testing.ts";
 import { outcomeSpecHash } from "../lib/spec_source.ts";
+import { fakeRegistry, registrySwamp } from "../lib/registry_testing.ts";
+
+/** Every package published up to a far version: these tests are about something else (#161). */
+const ANY_REGISTRY = fakeRegistry({ latest: "9999.12.31.1" });
 
 const APP_SPEC = await Deno.readTextFile(
   new URL("../../docs/contracts/app-spec.v1.example.json", import.meta.url),
@@ -33,6 +37,7 @@ const REPO = `https://github.com/example/${NAME}`;
 function makeContext() {
   const store = new Map<string, Record<string, unknown>>();
   return {
+    runSwamp: registrySwamp(ANY_REGISTRY),
     globalArgs: { typeScope: "@puddleworks" },
     logger: { debug: () => {}, info: () => {}, warning: () => {} },
     writeResource(_spec: string, name: string, data: Record<string, unknown>) {
@@ -473,6 +478,63 @@ Deno.test("revise: finishing a stopped run brings app-spec.json up to the versio
   });
 });
 
+// #144: the stopped run's change plan is gone, so the rerun can't tell it
+// apart from a version already met. It says what is missing instead.
+Deno.test("revise: a stopped run whose change plan was deleted says so, not that the version is met", async () => {
+  await withApp(async (dir, ctx) => {
+    const built = ctx.store.get(NAME)!;
+    ctx.store.set(NAME, {
+      ...built,
+      source: {
+        url: OUTCOME.request.url,
+        version: 1,
+        specHash: OUTCOME.agreement.specHash,
+      },
+    });
+    const write = ctx.writeResource;
+    ctx.writeResource = () => Promise.reject(new Error("store went away"));
+    await assertRejects(() => run(ctx, { outcomeSpec: v2() }), Error, "store");
+    ctx.writeResource = write;
+    await Deno.remove(`${dir}/${A_DIR}/change-plan.v2.md`);
+    const e = await assertRejects(
+      () => run(ctx, { outcomeSpec: v2() }),
+      Error,
+      `${A_DIR}/change-plan.v2.md`,
+    );
+    assertEquals(e.message.includes("already meets"), false, e.message);
+    assertStringIncludes(e.message, "recorded at version 1");
+    assertStringIncludes(e.message, `${A_DIR}/outcome-spec.v2.json`);
+  });
+});
+
+// #144: finishing writes the app spec, so it goes through the same path
+// check as a first run.
+Deno.test("revise: finishing a stopped run refuses a spec/ symlinked outside the checkout", async () => {
+  await withApp(async (dir, ctx) => {
+    const write = ctx.writeResource;
+    ctx.writeResource = () => Promise.reject(new Error("store went away"));
+    await assertRejects(() => run(ctx, { outcomeSpec: v2() }), Error, "store");
+    ctx.writeResource = write;
+    const outside = await Deno.makeTempDir({ prefix: "factory-outside-" });
+    try {
+      await Deno.rename(`${dir}/spec`, `${outside}/spec`);
+      await Deno.symlink(`${outside}/spec`, `${dir}/spec`);
+      await assertRejects(
+        () => run(ctx, { outcomeSpec: v2() }),
+        Error,
+        "symlink",
+      );
+      assertEquals(
+        (ctx.store.get(NAME) as { source?: { version: number } }).source
+          ?.version ?? 1,
+        1,
+      );
+    } finally {
+      await Deno.remove(outside, { recursive: true });
+    }
+  });
+});
+
 Deno.test("revise: an outcome spec at its version with no change plan is still refused", async () => {
   await withApp(async (_dir, ctx) => {
     // spec/ holds v1 from the build, not from a revise, and nothing records it.
@@ -669,8 +731,11 @@ async function requestB(version: number): Promise<string> {
   return JSON.stringify(b);
 }
 /** Record that the build in hand was published, as step 12's result does. */
-const publish = (ctx: ReturnType<typeof makeContext>) =>
-  model.methods.result.execute(
+const publish = async (ctx: ReturnType<typeof makeContext>) => {
+  // The checkout in hand is the build published as 2026.11.10.1.
+  const draft = ctx.store.get(NAME) as { targetDir: string };
+  await builtAs(draft.targetDir, "2026.11.10.1");
+  return model.methods.result.execute(
     model.methods.result.arguments.parse({
       name: NAME,
       buildRef: "c5aaad329c9ceb4edc0504a98ff5d6e5528ac8fd",
@@ -679,6 +744,7 @@ const publish = (ctx: ReturnType<typeof makeContext>) =>
     }),
     ctx,
   );
+};
 
 /** extend, once the build in hand is recorded as published. */
 const extend = async (
@@ -1257,6 +1323,46 @@ Deno.test("revise: refuses another spec at the version on record, in a checkout 
       [...Deno.readDirSync(`${dir}/${A_DIR}`)].map((e) => e.name).sort(),
       ["change-plan.v3.md", "outcome-spec.v1.json", "outcome-spec.v3.json"],
     );
+  });
+});
+
+// #179: the spec on record, given again in a checkout that had fallen
+// behind, is the same build: what was published of it still is.
+Deno.test("revise: the spec on record, in a checkout that holds an older one, keeps what was published", async () => {
+  await withApp(async (dir, ctx) => {
+    await extend(ctx, await requestB(1));
+    await run(ctx, { outcomeSpec: await requestB(3) });
+    await publish(ctx);
+    const entry =
+      () => (requestsRecord(ctx).requests[0] as { published?: string });
+    assertEquals(entry().published, "2026.11.10.1");
+    const b = `${dir}/spec/requests/${B_ID}`;
+    await Deno.remove(`${b}/outcome-spec.v3.json`);
+    await Deno.remove(`${b}/change-plan.v3.md`);
+    await run(ctx, { outcomeSpec: await requestB(3) });
+    assertEquals(requestsRecord(ctx).requests[0].source.version, 3);
+    assertEquals(entry().published, "2026.11.10.1");
+  });
+  // The request the app was built for: the draft's renderedAt says whether
+  // it was drafted or revised since its last publish.
+  await withApp(async (dir, ctx) => {
+    const next = structuredClone(V2);
+    next.specification.version = 3;
+    next.agreement.specHash = await outcomeSpecHash(next);
+    await run(ctx, { outcomeSpec: JSON.stringify(next) });
+    await publish(ctx);
+    const renderedAt = (ctx.store.get(NAME) as { renderedAt: string })
+      .renderedAt;
+    await Deno.remove(`${dir}/${A_DIR}/outcome-spec.v3.json`);
+    await Deno.remove(`${dir}/${A_DIR}/change-plan.v3.md`);
+    await new Promise((r) => setTimeout(r, 5));
+    await run(ctx, { outcomeSpec: JSON.stringify(next) });
+    const draft = ctx.store.get(NAME) as {
+      renderedAt: string;
+      source: { version: number };
+    };
+    assertEquals(draft.source.version, 3);
+    assertEquals(draft.renderedAt, renderedAt);
   });
 });
 

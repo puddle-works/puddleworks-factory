@@ -2,8 +2,8 @@
 
 ## Status: Accepted
 
-Decided by Mark Ellens on 2026-11-09: "Everything should be on react / preact
-and not rails". Capture records the same decision in its own ADR, "A web UI is
+Decided by the owner on 2026-11-09: "Everything should be on react / preact and
+not rails". Capture records the same decision in its own ADR, "A web UI is
 Preact rendered on the server".
 
 ## Context

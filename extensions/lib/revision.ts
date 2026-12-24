@@ -8,6 +8,7 @@
  */
 import type { OutcomeSpec } from "../contracts/outcome_spec_v1.ts";
 import { requestDir } from "./requests.ts";
+import { FIT_CHECK_TEXT, FIT_CHECKS } from "./assess.ts";
 
 /** One change between the versions, in the section it is in. */
 export interface SpecChange {
@@ -289,14 +290,48 @@ const bullets = (items: string[], none: string): string[] =>
   items.length ? items.map((i) => `- ${i}`) : [none];
 
 /**
+ * Where step 2's assessment says a change goes (#168): the extension, its
+ * closest method, null when the change adds one, and the fit checks that
+ * method failed, which are what the change must fix.
+ */
+export interface ChangeAt {
+  extension: string;
+  method: string | null;
+  failed: string[];
+}
+
+/** What each failed fit check means the change is. */
+function kindsOfChange(at: ChangeAt): string[] {
+  const m = at.method;
+  if (m === null) return ["A new method."];
+  const kinds: Record<(typeof FIT_CHECKS)[number], string> = {
+    wholeJob: `A new method, or a broader ${m}: say which, and why.`,
+    readOnly:
+      `${m} changes something, and a recipe runs only a read-only method: add a read-only one.`,
+    inputs: `A new input on ${m}.`,
+    settings: "A new setting.",
+    output: `A broader output from ${m}.`,
+  };
+  return FIT_CHECKS.filter((c) => at.failed.includes(c)).map((c) => kinds[c]);
+}
+
+/**
  * The plan, as Markdown, for a later request that changes an app another
- * request built: what the request asks for, what the app is today, and what
- * that means for the builder. `app` is the app's own spec as it stands.
+ * request built: what the request asks for, what the app is today, where the
+ * change goes, what must stay compatible, the app's invariants, and what that
+ * means for the builder. `app` is the app's own spec as it stands; `at` is
+ * step 2's assessment, or null when none was named.
  */
 export function extensionPlan(
   name: string,
-  app: { purpose: string; outOfScope: string[] },
+  app: {
+    purpose: string;
+    outOfScope: string[];
+    inputs?: string[];
+    settings?: string[];
+  },
   now: OutcomeSpec,
+  at: ChangeAt | null = null,
 ): string {
   const s = now.specification;
   const dir = requestDir(now.request.id);
@@ -360,11 +395,65 @@ export function extensionPlan(
     "",
     ...bullets(app.outOfScope, "Nothing is listed."),
     "",
+    "## Where the change goes",
+    "",
+    ...(at
+      ? [
+        `Closest method: ${
+          at.method === null
+            ? "none, so the change adds one"
+            : `${at.extension} ${at.method}`
+        }`,
+        "",
+        ...(at.method === null ? [] : [
+          "Fit checks it failed, which the change must fix:",
+          "",
+          ...bullets(
+            FIT_CHECKS.filter((c) => at.failed.includes(c)).map((c) =>
+              `${c}: ${FIT_CHECK_TEXT[c]}`
+            ),
+            "None.",
+          ),
+          "",
+        ]),
+        "What the change is:",
+        "",
+        ...bullets(kindsOfChange(at), "Say what it is."),
+      ]
+      : [
+        "No assessment was named, so name here the closest method, the fit " +
+        "checks it fails, and whether the change is a new method, a new input " +
+        "or a broader output, before planning the build.",
+      ]),
+    "",
+    "Say where the new code goes and which helpers and test fixtures it reuses.",
+    "",
+    "## Compatibility",
+    "",
+    "Existing methods, inputs, settings and workflows keep their names and " +
+    "behaviour. Today's inputs:",
+    "",
+    ...bullets((app.inputs ?? []).map((i) => `\`${i}\``), "No inputs."),
+    "",
+    "Today's settings:",
+    "",
+    ...bullets((app.settings ?? []).map((i) => `\`${i}\``), "No settings."),
+    "",
+    "A new required setting, or a new required input on an existing method, " +
+    "is breaking: call it out here and agree it with the user before building it.",
+    "",
+    "## Invariants",
+    "",
+    "Each of these needs a test that keeps it, named here:",
+    "",
+    ...app.outOfScope.map((o) => `- Never ${o}`),
+    "- Existing methods, inputs, settings and workflows keep their names and behaviour.",
+    "",
     "## What it affects",
     "",
     "- Agree with the user any change to the purpose, inputs, settings, output, out of scope or delivery in spec/app-spec.json; do not guess. Something this request puts in scope may be on the app's out-of-scope list today: agree taking it off.",
     `- Write a test (or a manual check) for each acceptance criterion first. The reviewer maps them in ${dir}/acceptance.json; the requests before this one keep their own maps.`,
-    "- A phrase needs a recipe that answers it: a recipe workflow of its own for a new method, listed in the manifest, or a wider pattern on one that is there. Readiness checks this request's phrases, and its build result reports the recipes that answer them.",
+    "- A phrase needs a recipe that answers it: a recipe workflow of its own for a new method, listed in the manifest, or a wider pattern on one that is there. Readiness checks this request's phrases and every other request's, so a change can't break one the app already answers, and this request's build result reports the recipes that answer its own.",
     "- Update the app's section of CLAUDE.md (purpose, inputs, settings, out of scope) and the README to match.",
     `- Keep ${name}.app-definition.json, at the repo's root, in step with the app's settings: it lists each one and whether it is secret, ships in the package (the manifest's additionalFiles), and readiness checks it against the type. An app built before app definitions has none: write it as docs/contracts/app-definition.md in the Factory says, and list it in additionalFiles.`,
     "- Bump the manifest's version.",

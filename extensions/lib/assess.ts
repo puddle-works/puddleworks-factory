@@ -57,6 +57,12 @@ export const CandidateSchema = z.object({
   ),
   /** What the builder saw, for the person deciding. */
   note: z.string().default(""),
+  /**
+   * The request falls within this extension's stated domain, needs nothing on
+   * its out-of-scope list and breaks none of its invariants (#168). Only one
+   * of our own extensions can be home.
+   */
+  home: z.boolean().default(false),
 });
 
 export type Candidate = z.infer<typeof CandidateSchema>;
@@ -138,10 +144,10 @@ export interface Assessment {
 /**
  * The verdict: done when one existing recipe answers every example phrasing;
  * otherwise an exact fit in our own extension first, then an external one.
- * With none, extend the extension `extend` names, which must be one of ours
- * (the builder names it when the request changes an app that is already
- * built); with no `extend`, build it. `ours` lists our collectives: none
- * unless given.
+ * With none, extend one of ours: the home candidate with the fewest failed
+ * checks, then the first given (#168), or the extension `extend` names, which
+ * must be one of ours and, when any of ours is home, one of those. With
+ * neither, build it. `ours` lists our collectives: none unless given.
  */
 export function assess(
   candidates: Candidate[],
@@ -185,6 +191,40 @@ export function assess(
   }
   const fit = rows.find((r) => r.fits && r.owner === "ours") ??
     rows.find((r) => r.fits);
+  const homes = fit ? [] : rows.filter((r) => r.home && r.owner === "ours");
+  if (
+    extend !== undefined && homes.length &&
+    !homes.some((r) => r.extension === extend)
+  ) {
+    throw new Error(
+      `extend names ${extend}, but the candidates say the request's home is ${
+        [...new Set(homes.map((r) => r.extension))].join(", ")
+      }: name one of those, or leave extend blank to take the closest.`,
+    );
+  }
+  // The closest home method: fewest failed checks, then the order given.
+  const closest = homes.filter((r) =>
+    extend === undefined || r.extension === extend
+  ).reduce<(typeof rows)[number] | undefined>(
+    (best, r) => !best || r.failed.length < best.failed.length ? r : best,
+    undefined,
+  );
+  if (closest) {
+    return {
+      verdict: "extend-our-extension",
+      chosen: {
+        extension: closest.extension,
+        type: closest.type,
+        method: closest.method,
+      },
+      candidates: rows,
+      matches,
+      reason:
+        `No candidate fits exactly, and ${closest.extension} is the request's home: change its closest method, ${closest.method}, which fails ${
+          closest.failed.join(", ")
+        }, in its own repo.`,
+    };
+  }
   if (!fit && extend !== undefined) {
     return {
       verdict: "extend-our-extension",

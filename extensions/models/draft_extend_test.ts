@@ -15,9 +15,19 @@ import {
 } from "jsr:@std/assert@1.0.19";
 import { stub } from "jsr:@std/testing@1.0.21/mock";
 import { io, model } from "./draft.ts";
-import { appCheckout, approved, cleanHistory } from "../lib/target_testing.ts";
+import {
+  appCheckout,
+  approved,
+  builtAs,
+  checkoutInHand,
+  cleanHistory,
+} from "../lib/target_testing.ts";
 import { roundRecord } from "../lib/evidence_testing.ts";
 import { outcomeSpecHash } from "../lib/spec_source.ts";
+import { fakeRegistry, registrySwamp } from "../lib/registry_testing.ts";
+
+/** Every package published up to a far version: these tests are about something else (#161). */
+const ANY_REGISTRY = fakeRegistry({ latest: "9999.12.31.1" });
 
 const APP_SPEC = await Deno.readTextFile(
   new URL("../../docs/contracts/app-spec.v1.example.json", import.meta.url),
@@ -65,6 +75,7 @@ async function requestB(
 function makeContext() {
   const store = new Map<string, Record<string, unknown>>();
   return {
+    runSwamp: registrySwamp(ANY_REGISTRY),
     globalArgs: { typeScope: "@puddleworks" },
     readHistory: cleanHistory,
     logger: { debug: () => {}, info: () => {}, warning: () => {} },
@@ -96,8 +107,10 @@ async function snapshot(dir: string): Promise<Record<string, string>> {
 }
 
 /** Record that the build in hand was published, as step 12's result does. */
-const publish = (ctx: Ctx, version = "2026.11.10.1") =>
-  model.methods.result.execute(
+const publish = async (ctx: Ctx, version = "2026.11.10.1") => {
+  // The checkout in hand is the build published as `version`.
+  await builtAs(checkoutInHand(ctx.store, NAME), version);
+  return model.methods.result.execute(
     model.methods.result.arguments.parse({
       name: NAME,
       buildRef: "c5aaad329c9ceb4edc0504a98ff5d6e5528ac8fd",
@@ -106,6 +119,7 @@ const publish = (ctx: Ctx, version = "2026.11.10.1") =>
     }),
     ctx,
   );
+};
 
 /**
  * An app built for request A, and published unless `published` is false.
@@ -989,6 +1003,7 @@ Deno.test("extend: a later request's publication is its own record, run from its
     assertEquals(ctx.store.get(`publication-${NAME}`), first);
     // The later request's build result is checked against its own record,
     // not the first request's.
+    await builtAs(checkoutInHand(ctx.store, NAME), "2026.12.04.2");
     const result = (publishedVisibility: string) =>
       model.methods.result.execute(
         model.methods.result.arguments.parse({
@@ -1104,5 +1119,158 @@ Deno.test("extend: a requests record that can't be read is refused, not taken as
     );
     assertEquals(await snapshot(dir), before);
     assertEquals(ctx.store.get(`requests-${NAME}`), { building: 7 });
+  });
+});
+
+// puddleworks-factory#168 (Y212): something the request needs that is on the
+// app's out-of-scope list is agreed with the user first, so extend stops.
+Deno.test("extend: refuses a request that needs what the app rules out, names it, and writes nothing", async () => {
+  await withApp("flat", async (dir, ctx) => {
+    const before = await snapshot(dir);
+    const kept = structuredClone([...ctx.store]);
+    await assertRejects(
+      async () => {
+        await run(ctx, {
+          outcomeSpec: await requestB(),
+          needsOutOfScope: ["Placing orders", "Emailing suppliers"],
+        });
+      },
+      Error,
+      '"Placing orders", "Emailing suppliers"',
+    );
+    assertEquals(await snapshot(dir), before);
+    assertEquals([...ctx.store], kept);
+    // An empty list is no stop.
+    await run(ctx, { outcomeSpec: await requestB(), needsOutOfScope: [] });
+    assertEquals(requests(ctx).building, B_ID);
+  });
+});
+
+/** Record step 2's assessment of request B under `as`. */
+async function assessB(
+  ctx: Ctx,
+  as: string,
+  extension = `@puddleworks/${NAME}`,
+  failed: string[] = ["inputs", "output"],
+  ourCollectives: string[] = [],
+) {
+  const dir = await Deno.makeTempDir({ prefix: "factory-extend-assess-" });
+  try {
+    const checks = Object.fromEntries(
+      ["wholeJob", "readOnly", "inputs", "settings", "output"].map((
+        c,
+      ) => [c, !failed.includes(c)]),
+    );
+    await Deno.writeTextFile(
+      `${dir}/candidates.json`,
+      JSON.stringify([{
+        extension,
+        type: extension,
+        method: "list",
+        checks,
+        home: true,
+      }]),
+    );
+    await Deno.writeTextFile(
+      `${dir}/matches.json`,
+      JSON.stringify([{ phrase: "send this week's orders", recipe: null }]),
+    );
+    await model.methods.assess.execute(
+      model.methods.assess.arguments.parse({
+        outcomeSpec: await requestB(),
+        candidates: `${dir}/candidates.json`,
+        matches: `${dir}/matches.json`,
+        delivery: "packaged_script",
+        name: as,
+      }),
+      { ...ctx, globalArgs: { ...ctx.globalArgs, ourCollectives } },
+    );
+  } finally {
+    await Deno.remove(dir, { recursive: true });
+  }
+}
+
+// puddleworks-factory#168: the change plan says where the change goes, from
+// step 2's assessment when the builder names it.
+Deno.test("extend: with step 2's assessment, the plan names the closest method and the checks to fix", async () => {
+  await withApp("flat", async (dir, ctx) => {
+    await assessB(ctx, "send-orders");
+    await run(ctx, {
+      outcomeSpec: await requestB(),
+      assessment: "send-orders",
+    });
+    const plan = await Deno.readTextFile(`${dir}/${B_DIR}/change-plan.v1.md`);
+    assertStringIncludes(plan, "## Where the change goes");
+    assertStringIncludes(plan, `Closest method: @puddleworks/${NAME} list`);
+    assertStringIncludes(plan, "- inputs: ");
+    assertStringIncludes(plan, "- output: ");
+    assertEquals(plan.includes("- wholeJob: "), false, plan);
+    assertStringIncludes(plan, "A new input on list");
+    assertStringIncludes(plan, "A broader output from list");
+    assertStringIncludes(plan, "## Compatibility");
+    assertStringIncludes(plan, "## Invariants");
+  });
+});
+
+Deno.test("extend: an assessment that isn't there, or isn't to extend this app, is refused, and nothing is written", async () => {
+  await withApp("flat", async (dir, ctx) => {
+    const before = await snapshot(dir);
+    await assertRejects(
+      async () => {
+        await run(ctx, {
+          outcomeSpec: await requestB(),
+          assessment: "missing",
+        });
+      },
+      Error,
+      "assessment-missing",
+    );
+    await assessB(ctx, "other", "@puddleworks/other-app");
+    await assertRejects(
+      async () => {
+        await run(ctx, { outcomeSpec: await requestB(), assessment: "other" });
+      },
+      Error,
+      "@puddleworks/other-app",
+    );
+    // Review rev-pf-bc8cbc2 X1: the same name in another of our collectives
+    // is another extension.
+    await assessB(ctx, "twin", `@mesgme/${NAME}`, ["output"], ["@mesgme"]);
+    assertEquals(
+      (ctx.store.get("assessment-twin") as { verdict: string }).verdict,
+      "extend-our-extension",
+    );
+    await assertRejects(
+      async () => {
+        await run(ctx, { outcomeSpec: await requestB(), assessment: "twin" });
+      },
+      Error,
+      `@mesgme/${NAME}`,
+    );
+    // T4: an exact fit in this app is a recipe to write, not a change.
+    await assessB(ctx, "fits", `@puddleworks/${NAME}`, []);
+    assertEquals(
+      (ctx.store.get("assessment-fits") as { verdict: string }).verdict,
+      "recipe-in-our-extension",
+    );
+    await assertRejects(
+      async () => {
+        await run(ctx, { outcomeSpec: await requestB(), assessment: "fits" });
+      },
+      Error,
+      "recipe-in-our-extension",
+    );
+    assertEquals(await snapshot(dir), before);
+    assertEquals(ctx.store.has(`requests-${NAME}`), false);
+  });
+});
+
+Deno.test("extend: with no assessment named, the plan says to name the closest method by hand", async () => {
+  await withApp("flat", async (dir, ctx) => {
+    // Blank, as the workflow passes it, is none.
+    await run(ctx, { outcomeSpec: await requestB(), assessment: "" });
+    const plan = await Deno.readTextFile(`${dir}/${B_DIR}/change-plan.v1.md`);
+    assertStringIncludes(plan, "No assessment was named");
+    assertEquals(plan.includes("Closest method:"), false);
   });
 });

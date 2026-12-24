@@ -19,6 +19,9 @@
  *   committed review over instead of starting a round. The caller proves it
  *   by hashing the content with those changes undone: it must be the hash
  *   the committed review was for.
+ * - A committed review, taken as it is or carried over a bump, counts only
+ *   when a recorded round is of its version and content, or when the build
+ *   (every round since the last publish, of any kind) has no round yet.
  *
  * @module
  */

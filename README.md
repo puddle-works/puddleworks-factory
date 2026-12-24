@@ -334,10 +334,11 @@ in the files, tests included, and in the author, committer and trailers of each
 commit that origin's main does not have yet. Documentation addresses
 (`example.com`, `.example`, `.invalid`, `.test`), no-reply addresses and the
 coding tools' own addresses are allowed. To list those commits, visibility and
-readiness run `git log` in the checkout as a subprocess, without a shell. A
-commit's finding names it and where, like `commit abc1234 (Co-authored-by)`: set
-`git config user.email` to your GitHub no-reply address, then amend or rebase
-the commits main doesn't have yet. `internal-details` refuses home paths,
+readiness run `git log` in the checkout as a subprocess, without a shell. A git
+that gives no answer in 60 seconds is stopped, and the check fails and says so.
+A commit's finding names it and where, like `commit abc1234 (Co-authored-by)`:
+set `git config user.email` to your GitHub no-reply address, then amend or
+rebase the commits main doesn't have yet. `internal-details` refuses home paths,
 internal hosts and private IPs. Spec wording that says it is for one team is
 shown for you to look at, and decides nothing. Secret-looking values in test
 code (`*_test.*`, `test_*`, `tests/`, in a source file) are still scanned but
@@ -398,7 +399,11 @@ To check that it starts `git` and `swamp` as subprocesses, without a shell, and
 copies the checkout to a temporary directory. `committed` means a complete
 report for this exact content is already committed, and the build has no round
 yet. Once it has one, a committed report that no recorded round is of counts for
-nothing: it is not a round, a bump doesn't carry it over, and the count goes on.
+nothing: it is not a round, a bump doesn't carry it over, and the count goes on;
+`round` says so in its log. A build is the rounds since the last publish, of any
+kind, `carried` included. Rounds already on record still count as recorded, even
+a `committed` one recorded before 2026.11.13.1 with no review behind it (the
+bypass #155 closed): readiness passes its content and a bump can carry it over.
 
 For a round, write the review report from the publish dry run's skeleton, and
 map each acceptance criterion in the request's outcome spec
@@ -434,39 +439,64 @@ It is ready when the report matches the manifest's name and version with no
 every criterion has a test that exists or a manual check, and every required
 visibility check passes, whatever the manifest's visibility. It runs the app's
 tests itself, with swamp's deno and the permission flags of `ci.yml`'s
-`deno test` command, logs those flags, and gives up after five minutes, stopping
-every process still in the tests' process group, one that ignores the request to
-stop included. A process that left the group, such as one started with `setsid`,
-is not stopped. The app's own model files must have nothing left from the
-skeleton: the sentence calling `run` a stub, `TODO(draft)`, or result `items`
-still typed `z.unknown()`. The README the skeleton writes, which ships in the
-package, names `CLAUDE.md` without linking to it, and leaves out a spec address
-only this machine or network can open (localhost, a private or shared block such
-as 10.x or 100.64.x, a link-local address, a `.local` name or a name with no
-dot, also when written as IPv6 or with a trailing dot), keeping the version and
-hash; `CLAUDE.md`, which doesn't ship, keeps the link. Once round 2 is recorded,
-anything that ships is frozen: a later change blocks until it is undone or the
-user grants another round. The summary fits on one screen: confirm publishing
-against it.
+`deno test` command (the `tests:` input, or, with none, the first step that
+tests `extensions/models`), logs those flags, and gives up after five minutes,
+stopping every process still in the tests' process group, one that ignores the
+request to stop included. A process that left the group, such as one started
+with `setsid`, is not stopped. **With no `tests:` input, a step counts only if
+CI runs it as readiness does**: from the repo's root and in bash or sh. A step
+with its own `working-directory`, or under a job's or the workflow's
+`defaults.run.working-directory`, one whose `if:` is `false`, and one run in
+another shell (`shell: pwsh`, say, or a Windows runner's default) is passed
+over. Windows is recognised only from a `runs-on:` written out as a label or a
+list of labels: a runner picked by a matrix (`runs-on: ${{ matrix.os }}`) or by
+a runner group isn't read, so its shell is taken as bash. Variables set with
+`env:` aren't read either. Any other `if:` is taken as holding. When every such
+step is passed over, readiness runs the tests with no permissions and says which
+steps it passed over and why. The app's own model files must have nothing left
+from the skeleton: the sentence calling `run` a stub, `TODO(draft)`, or result
+`items` still typed `z.unknown()`. The README the skeleton writes, which ships
+in the package, names `CLAUDE.md` without linking to it, and leaves out a spec
+address only this machine or network can open (localhost, a private or shared
+block such as 10.x or 100.64.x, a link-local address, a `.local` name or a name
+with no dot, also when written as IPv6 or with a trailing dot), keeping the
+version and hash; `CLAUDE.md`, which doesn't ship, keeps the link. Once round 2
+is recorded, anything that ships is frozen: a later change blocks until it is
+undone or the user grants another round. The summary fits on one screen: confirm
+publishing against it. The record hides email addresses in the criteria, the
+checks done by hand, the review's notes and the blockers. Only the agreed
+example phrases keep theirs, since the build result reports each phrase exactly.
 
 Write the build result once the draft is pushed. Add `pullRequest` once the pull
 request is open, and `publishedVersion` with `publishedVisibility` once it is
-published. `publishedVisibility` is not how it was pushed: it is who can see the
-package once the publication step below has run, `public` after a public
-decision is carried out or for a package that was already public. Write the
-published result after that step. Then `buildRef` is the commit it was published
-from, not the branch, which can move or go once the pull request is merged. When
-the spec has a recipe, readiness has already sent each phrase through the recipe
-engine, in a throwaway swamp repo so your checkout stays as it is, and the
-result reports how each went. To do that it starts `swamp` as a subprocess,
-without a shell, and needs network access. It shows a phrase reaches the app,
-and that the method the recipe calls exists. It runs the app only if the
-manifest says `effects-read`, to block a recipe slower than 10 s; any other app
-isn't run, and the summary says its speed wasn't timed. Before timing, it sets
-up the instance the recipe uses, copying its settings from the app's own
-instance under `models/`. If the app has a required setting and no instance
-there gives it a value, the summary names that setting and says speed wasn't
-timed. If you have checked the answers too, pass your own, for example
+published. The version must be the one this build is: the version readiness
+checked since the latest render, or else the `version:` in the checkout's
+manifest. `result` then asks the registry, and records nothing when it doesn't
+stand behind the version
+([ADR 0022](https://github.com/puddle-works/puddleworks-factory/blob/main/docs/adr/0022-result-checks-the-registry.md)).
+For a public package the version must be in the registry's public list of
+versions, exactly. For a private one, which only its own collective can see,
+`swamp extension version`, signed in as you, must report a latest version at
+least as new. **For a private package, a version that was skipped below the
+latest isn't caught:** swamp reports only the latest, so the check can't see a
+gap under it. When the registry can't be reached or gives an answer that can't
+be read, `result` records nothing and says to run it again.
+`publishedVisibility` is not how it was pushed: it is who can see the package
+once the publication step below has run, `public` after a public decision is
+carried out or for a package that was already public. Write the published result
+after that step. Then `buildRef` is the commit it was published from, not the
+branch, which can move or go once the pull request is merged. When the spec has
+a recipe, readiness has already sent each phrase through the recipe engine, in a
+throwaway swamp repo so your checkout stays as it is, and the result reports how
+each went. To do that it starts `swamp` as a subprocess, without a shell, and
+needs network access. It shows a phrase reaches the app, and that the method the
+recipe calls exists. It runs the app only if the manifest says `effects-read`,
+to block a recipe slower than 10 s; any other app isn't run, and the summary
+says its speed wasn't timed. Before timing, it sets up the instance the recipe
+uses, copying its settings from the app's own instance under `models/`. If the
+app has a required setting and no instance there gives it a value, the summary
+names that setting and says speed wasn't timed. If you have checked the answers
+too, pass your own, for example
 `--input 'examples:json=[{"phrase":"which notes need a request","passed":true}]'`:
 
 ```bash
@@ -564,8 +594,8 @@ already exists would do the job
 nothing new is drafted: the skill writes the recipe or workflow into that
 extension's own repo, on a branch. Factory didn't build that repo, so it has no
 Factory draft. Record the build once, right after you make the branch, and
-`visibility`, `round` and `result` then work from that record as they do for an
-app Factory built:
+`visibility`, `round`, `readiness` and `result` then work from that record as
+they do for an app Factory built:
 
 ```bash
 swamp workflow run @puddleworks/puddleworks-factory-reuse \
@@ -583,9 +613,12 @@ swamp workflow run @puddleworks/puddleworks-factory-reuse \
   changes. In an older repo it can fail on something that was there before this
   build: its findings name each file, and `git log` on that file shows whether
   this branch touched it.
-- **Readiness is checked by hand on this path for now.** The readiness workflow
-  says so and records nothing; the skill lists the checks. Issue #197 tracks
-  making it work here too.
+- **Readiness runs every check that applies to any repo.** It lists the app
+  definition and the Makefile's targets as `Not applicable`, since only apps
+  Factory built have them, and checks everything else as usual. The outcome spec
+  and acceptance map come from the scratch folder, so keep it until the build is
+  published. The repo needs tests under `extensions/models/`: readiness runs
+  only those.
 
 ## Change an app that is already built
 
@@ -619,8 +652,32 @@ its own, and lists the request in `spec/app-spec.json`'s `requests`:
 swamp workflow run @puddleworks/puddleworks-factory-extend \
   --input name=obsidian-puddle-scanner \
   --input outcomeSpec=$HOME/exports/send-orders.outcome-spec.v1.json \
-  --input targetDir=$HOME/dev/obsidian-puddle-scanner-send-orders
+  --input targetDir=$HOME/dev/obsidian-puddle-scanner-send-orders \
+  --input assessment=send-orders
 ```
+
+`assess` points here on its own
+([ADR 0010](https://github.com/puddle-works/puddleworks-factory/blob/main/docs/adr/0010-extend-keeps-app-spec-v1-and-request-folders.md)).
+When the builder marks a candidate method of one of our own extensions as the
+request's `home` (the request belongs in that extension, even though the method
+fails some fit checks), and nothing fits exactly, the verdict is
+`extend-our-extension`. It chooses the home method with the fewest failed
+checks, then the one listed first, and says which checks it failed: those are
+what the change must fix. An exact fit anywhere still wins, because it needs no
+new code.
+
+`assessment` names that assessment. The change plan then says which method is
+closest, which checks it failed, and whether the change is a new method, a new
+input or a broader output. Without it, the plan asks the builder to write that
+in. Every change plan also lists today's inputs and settings, which must keep
+their names and behaviour (a new required one is a breaking change, for the user
+to agree), and what the app must never do, from its out-of-scope list, each
+needing a test.
+
+If the request needs something the app rules out today, list it in
+`needsOutOfScope` (for example
+`--input 'needsOutOfScope=["Writing to the vault"]'`). `extend` then stops,
+names each item and writes nothing, so the change is agreed with the user first.
 
 Neither drafts a skeleton or touches the code, tests, manifest or docs: work
 from the change plan, on a branch of the app's repo, then run the visibility
@@ -649,11 +706,13 @@ text that looks like a secret. An app with no later request is revised whatever
 its request's id; when the id is too long to name a folder, that request's files
 stay in `spec/`. Both refuse a first request's folder that is not named this
 way. It has its own eight review rounds, readiness checks its acceptance
-criteria, its map and its phrases, and its build result names it as the `source`
-and carries the recipes that answer its phrases. The records of the request the
-app was built for keep the app's own names (`readiness-NAME`) and are not
-changed. Which request is being built is in `requests-NAME`; `revise` for
-another of the app's requests makes that one the request being built again.
+criteria, its map and its phrases, and the phrases of every other request the
+app serves, so the change can't break an earlier one (a failure names that
+request's folder), and its build result names it as the `source` and carries the
+recipes that answer its phrases. The records of the request the app was built
+for keep the app's own names (`readiness-NAME`) and are not changed. Which
+request is being built is in `requests-NAME`; `revise` for another of the app's
+requests makes that one the request being built again.
 
 One request is built at a time, and `round`, `readiness` and `result` file what
 they find under it, so each request needs a branch and checkout of its own.
@@ -668,13 +727,17 @@ when it would turn to another request than the one being built. Both refuse a
 checkout that holds another later request never published, and a request given
 at another version or spec hash than the records hold: `extend` always, `revise`
 when it only turns to that request. `revise` also refuses a version below the
-one on record, which a checkout that holds an older version can't tell. `round`
-and `result` refuse, and `readiness` blocks, a checkout that doesn't hold the
-outcome spec of the later request being built, at the version and hash recorded,
-and one that holds a later request never published that isn't the one being
-built. What they can't tell, such as a patch built in a checkout that also holds
-the request last built, is for the builder to check: the factory-build skill
-says how.
+one on record, which a checkout that holds an older version can't tell. Given
+the spec on record there, the same version and hash, it is the same build:
+`revise` keeps what was recorded as published of it, and the draft's time, so
+the build doesn't read as open again. If a stopped run's change plan was deleted
+since, `revise` says which outcome spec to delete before running it again.
+`round` and `result` refuse, and `readiness` blocks, a checkout that doesn't
+hold the outcome spec of the later request being built, at the version and hash
+recorded, and one that holds a later request never published that isn't the one
+being built. What they can't tell, such as a patch built in a checkout that also
+holds the request last built, is for the builder to check: the factory-build
+skill says how.
 
 A move into the first request's folder that stopped part way, with some of its
 files in the folder and some still in `spec/`, is finished the next time

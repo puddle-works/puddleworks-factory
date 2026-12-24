@@ -4,7 +4,7 @@
 
 Proposed (2026-12-09), for
 [puddleworks-factory#181](https://github.com/puddle-works/puddleworks-factory/issues/181),
-which Mark raised. Accepted when Mark merges its pull request. Amends
+which the owner raised. Accepted when the owner merges its pull request. Amends
 [ADR-002](ADR-002-stagecraft-runs-the-stages.md).
 
 ## Context
@@ -12,9 +12,9 @@ which Mark raised. Accepted when Mark merges its pull request. Amends
 A Factory build had at most two adversarial review rounds. Step 10 of the
 factory-build skill asked the builder before each round, a hook in
 `.claude/settings.json` asked again whenever a review agent started, and a third
-round needed `grant=true` and, under Stagecraft, a cycle override. Mark wants
-Claude to own the review loop: run the rounds, fix what they find, and ask the
-builder only to publish.
+round needed `grant=true` and, under Stagecraft, a cycle override. The owner
+wants Claude to own the review loop: run the rounds, fix what they find, and ask
+the builder only to publish.
 
 ## Decision
 

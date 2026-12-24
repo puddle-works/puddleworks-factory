@@ -1,0 +1,82 @@
+{
+  "extension": "@puddleworks/puddleworks-factory",
+  "version": "2026.12.24.6",
+  "reviewedAt": "2026-12-24T15:38:09Z",
+  "dimensions": [
+    {
+      "id": "credentials-secrets",
+      "verdict": "pass",
+      "note": "Published git-history-secrets run ad84380f by the keeper at 383dcdc: 0 findings over 455 commits (cited from the keeper's report; not rerun by this reviewer, who stayed signed out). The one later commit, 383dcdc..4f54f7cba2f55eeefa04144cec7058a27496b8f7, touches docs and tests only (README.md, ADR 0007, evidence_test.ts, draft_result_test.ts, draft_reuse_test.ts); a match-only scan of its added lines found 0 secret-shaped strings and 0 home paths, email or host names. That scan covers only that commit's docs and tests, not history. Earlier delta 1c2fce5..383dcdc: match-only scan of added lines found 0 secret-shaped strings. The new code in the reviewed range reads only the checkout's manifest.yaml and ci.yml; no credential is read or sent."
+    },
+    {
+      "id": "logging-quality",
+      "verdict": "pass",
+      "note": "From 383dcdc, unchanged by 4f54f7c (no module code): a refusal says \"ci.yml's step that runs deno test\" when the command came from a step and \"ci.yml's tests command\" for the input (evidence.ts:312-314; mutant C1l killed). When every step is passed over, readiness's note names each step and why (evidence.ts:302-311; mutants C1k, C1m killed). result's version refusal names the version given, the version expected and where it came from (readiness, <checkout>/manifest.yaml, or 'none can be read') and says nothing was recorded (draft.ts:4462-4471)."
+    },
+    {
+      "id": "error-handling",
+      "verdict": "pass",
+      "note": "result's version gate (draft.ts:4459-4471) throws before the after-publishing list, the registry check and any write; an unreadable manifest gives null and is refused. Registry refusals unchanged from 1c2fce5; Y6 (any non-200 passes) and Y14 (non-CalVer private passes) are killed by cb5ee23's tests. The CI step fallback fails safe: a passed-over step gives no permissions with a note; ${{ matrix.flags }}, $VAR and cd in run are refused (reviewer probe at 383dcdc)."
+    },
+    {
+      "id": "testing-completeness",
+      "verdict": "pass",
+      "note": "T6 (rev-pf-383dcdc) fixed in 4f54f7c: each of the five survivors is killed at HEAD by its new test, at the new lines, full suite each: F1g by draft_result_test.ts:606, F1e by draft_result_test.ts:746, F1f by draft_reuse_test.ts:386 (fails at :395), C1f by the new assertion at evidence_test.ts:246-257 (fails at :247), C1j by the new passedOver at evidence_test.ts:242-245 (fails at :242); each mutant run 1046 pass / 2 fail (its test plus the known :1050). T5 (rev-pf-1c2fce5) closed at 383dcdc: Y2, Y2b, Y6, Y14, Y16 killed. Over both rounds 28 reviewer mutants of the 1c2fce5..4f54f7c code: 26 killed, 2 equivalent (F1i, C1o), 0 surviving. 4f54f7c adds 78 test lines and removes none; 383dcdc's test names are 1c2fce5's plus 5, none removed; the only assertion removed (end_to_end_test) was replaced by a stronger one. Suite offline (unshare -rn with lo up, deno 2.9.9, deno test -A --permit-no-files as CI, committed deno.lock, signed out): 4f54f7c 1047 pass / 1 fail, 383dcdc 1044 / 1, 1c2fce5 1039 / 1; the fail is draft_test.ts:1050 in each, environmental (mapped root ignores chmod 0555; it passes alone as uid 1000 with -A --deny-net). deno fmt --check and deno check clean on the changed files. The tests' stand-in store still accepts 'latest'."
+    },
+    {
+      "id": "idempotency-resilience",
+      "verdict": "pass",
+      "note": "A refused result records nothing, so it can be run again once the version or readiness is right; the version gate is a pure read of the stored readiness record and manifest.yaml. Registry bounds unchanged (30 s per request, at most 50 pages)."
+    },
+    {
+      "id": "api-contracts",
+      "verdict": "pass",
+      "note": "F1 (rev-pf-1c2fce5) fixed in 82dddac: result refuses a publishedVersion that isn't the build's own: readiness's version when readiness ran since the latest render, else the checkout's manifest.yaml version (draft.ts:4459-4471, manifestVersionIn draft.ts:1918-1927); readiness's version is the manifest's (readiness.ts:734). The 1c2fce5 probe case (manifest 2026.12.24.1, publishedVersion 2020.1.1.1 listed publicly) is refused. The changed expectation in 'what readiness listed ... from before a render too' is right per ADR 0022 decision 1, and the case it dropped (stale readiness of another version) now has its own test (draft_result_test.ts:606). The gate holds on the reuse path (draft_reuse_test.ts:386) and matches whole versions, not prefixes (draft_result_test.ts:746). Accepted by design: a hand-edited manifest without readiness is the fallback ADR 0022 names. CI step fallback: a step counts only if CI runs it from the repo root in bash or sh; the tests input still wins."
+    },
+    {
+      "id": "resource-management",
+      "verdict": "pass",
+      "note": "Carried forward from the review of 1c2fce5, verdict unchanged: the 1c2fce5..4f54f7c delta (result's version gate, T5/T6 tests, the CI step fallback's limits and docs, three reissued review JSONs) opens no process, socket or file handle beyond one read of manifest.yaml. Registry fetch handling unchanged."
+    },
+    {
+      "id": "published-surface-hygiene",
+      "verdict": "pass",
+      "note": "D1 (rev-pf-383dcdc) fixed in 4f54f7c: README.md:451-454 now says Windows is recognised only from a runs-on written as a label or list of labels, that a runner picked by a matrix (${{ matrix.os }}) or a runner group isn't read so its shell is taken as bash, and that env: isn't read; ADR 0007:74-77 says the same, naming the { group, labels } form, and :70-73 still names the literal-false if:, matrix and env: limits. True against ci.ts:74-77 and :100-101; nothing in ci.ts or evidence.ts reads env:. A matrix expression whose text contains 'windows' is read as Windows and passed over, which fails safe. README.md:446-454, ADR 0007 decision 6, ADR 0022 decision 1 and consequences, and README.md:469-471 match the code. 9193212's three reissued review JSONs are byte-identical to the reissue files and change nothing else. prose-term-lint: the keeper's run 79089852 at 383dcdc found 0 (cited from the keeper's report; not rerun by this reviewer, who stayed signed out); 4f54f7c added only README and ADR 0007 text, which the reviewer read in full. No new prose names a person or host. deno fmt --check clean on both docs."
+    },
+    {
+      "id": "schema-strictness",
+      "verdict": "pass",
+      "note": "Carried forward from the review of 1c2fce5, verdict unchanged: no schema change in the delta beyond the publishedVersion doc comment (still z.string().min(1)); testsCommand's return type is an interface with a closed union for from ('input' | 'step' | null)."
+    },
+    {
+      "id": "lifetime-gc",
+      "verdict": "na",
+      "note": "Carried forward from the review of 1c2fce5, verdict unchanged: the 1c2fce5..4f54f7c delta does not touch this dimension's code paths."
+    },
+    {
+      "id": "crud-completeness",
+      "verdict": "na",
+      "note": "Carried forward from the review of 1c2fce5, verdict unchanged: the 1c2fce5..4f54f7c delta does not touch this dimension's code paths."
+    },
+    {
+      "id": "preflight-checks",
+      "verdict": "pass",
+      "note": "C1 (rev-pf-1c2fce5) fixed in 383dcdc: the CI step fallback (ci.ts:85-106) passes over a step with a working-directory of its own or from the job's or workflow's defaults.run, under a literal false if: (the step's or job's), or in a shell other than bash or sh (step, then job, then workflow, then pwsh on a Windows runs-on); multi-line run is read. Mutants C1a-e, C1g-n killed, including C1f and C1j by 4f54f7c's tests. result's version gate is checked before the registry is asked (draft.ts:4459-4471). The limits (if: read only for a literal false; matrix, runner group and env: not read) are named in README.md:451-454 and ADR 0007:70-77."
+    },
+    {
+      "id": "instance-names",
+      "verdict": "pass",
+      "note": "Carried forward from the review of 1c2fce5, verdict unchanged: no new writeResource or createFileWriter name in the delta. The tests' stand-in store still accepts 'latest' (it does not refuse reserved names)."
+    },
+    {
+      "id": "data-access",
+      "verdict": "pass",
+      "note": "result also reads <checkout>/manifest.yaml (version only) when readiness is stale; readiness reads ci.yml as before. No new network access; the registry URL is unchanged. 4f54f7c changes no module code."
+    },
+    {
+      "id": "version-upgrades",
+      "verdict": "pass",
+      "note": "Version stays 2026.12.24.6 for both models and the manifest across 1c2fce5..4f54f7c; the delta adds no setting and no required argument, so no stale-instance case arises. draft.ts's 2026.12.24.6 upgrade description (draft.ts:3878-3881) names the new refusal. Real-swamp upgrade runs not repeated (signed out); carried forward from the 1c2fce5 review."
+    }
+  ]
+}

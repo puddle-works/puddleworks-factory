@@ -129,7 +129,7 @@ const DEFINE = {
   complexity: "large",
   security: ["Reads the vault only"],
   approvers: ["Priya Shah"],
-  environment: "Mark's desk",
+  environment: "the owner's desk",
   operationalExpectations: ["Runs daily before 9am"],
 };
 

@@ -4,7 +4,7 @@
 
 Proposed (2026-12-09), for
 [puddleworks-factory#186](https://github.com/puddle-works/puddleworks-factory/issues/186),
-from the 9 Dec 2026 architecture review. Accepted when Mark merges its pull
+from the 9 Dec 2026 architecture review. Accepted when the owner merges its pull
 request.
 
 Decision 3 is replaced by [ADR 0009](0009-typescope-has-no-default.md): from

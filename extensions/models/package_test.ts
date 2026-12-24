@@ -829,6 +829,78 @@ Deno.test("package: the Stagecraft definition's review limit is the round workfl
   assertStringIncludes(gates, `payload.round <= ${ROUND_LIMIT}`);
 });
 
+interface Stage {
+  id: string;
+  description: string;
+  work: { systemPrompt: string };
+  evidence: Array<
+    {
+      name: string;
+      schema: { properties: Record<string, { description?: string }> };
+    }
+  >;
+}
+
+/** The definition's text, and its stages by id. */
+async function stagecraft() {
+  const text = await Deno.readTextFile(
+    new URL("docs/stagecraft/factory-build.yaml", ROOT),
+  );
+  const { definition } = parse(text) as { definition: { stages: Stage[] } };
+  const stage = (id: string) => definition.stages.find((s) => s.id === id)!;
+  const prompt = (id: string) =>
+    stage(id).work.systemPrompt.replace(/\s+/g, " ");
+  return { text, stage, prompt };
+}
+
+// puddleworks-factory#174: a field named matchesChoice was read as "does the
+// manifest say the choice", though a failed required check also makes it false.
+Deno.test("package: the visibility stage's yes/no is named and explained for both things it says", async () => {
+  const { text, stage, prompt } = await stagecraft();
+  const flat = (await section("Driving Stagecraft")).replace(/\s+/g, " ");
+  assertEquals(text.includes("matchesChoice"), false);
+  assertEquals(flat.includes("matchesChoice"), false);
+  const field = stage("visibility").evidence
+    .find((e) => e.name === "manifest-visibility")!
+    .schema.properties.readyToProceed;
+  assertStringIncludes(field.description!, "every required check passes");
+  assertStringIncludes(prompt("visibility"), "readyToProceed: true only when");
+  for (
+    const want of [
+      "`readyToProceed`",
+      "`false` when either fails, even when the manifest says the choice",
+    ]
+  ) assertStringIncludes(flat, want);
+});
+
+// puddleworks-factory#158: a recipes pack is public from the start, which the
+// gate requires, so the prompt must not ask for a private one.
+Deno.test("package: create-repo makes a recipes pack public and any other repo private", async () => {
+  const { stage, prompt } = await stagecraft();
+  for (
+    const said of [prompt("create-repo"), stage("create-repo").description]
+  ) {
+    assertStringIncludes(
+      said.replace(/\s+/g, " "),
+      "public for a new recipes pack, otherwise private",
+    );
+  }
+});
+
+// puddleworks-factory#158: a review once read the app's main checkout, not the
+// build's worktree, and so stale files.
+Deno.test("package: the review is of the build's worktree, at the commit it names", async () => {
+  const { prompt } = await stagecraft();
+  assertStringIncludes(
+    prompt("target"),
+    "the absolute path of the worktree that has the branch checked out",
+  );
+  assertStringIncludes(
+    prompt("code-review"),
+    "git -C {{checkout}} rev-parse HEAD must print {{commit}}",
+  );
+});
+
 Deno.test("package: as an hc lead, the skill may hand separate work to a claude-worker", async () => {
   const flat = (await Deno.readTextFile(SKILL)).replace(/\s+/g, " ");
   assertStringIncludes(flat, "hc run --bg");
@@ -1322,10 +1394,25 @@ Deno.test("package: the skill says what guards the request being built, and what
   assertEquals(flat.includes("had no review round yet"), false);
   // What assess records for the verdict, as lib/assess.ts sets it.
   const step2 = (await section("Step 2:")).replace(/\s+/g, " ");
-  assertStringIncludes(step2, "`chosen.method` is null");
+  // #168: a home candidate gives the closest method; extend alone gives none.
+  assertStringIncludes(step2, "`chosen.method` is the closest home method");
   assertStringIncludes(
     step2,
-    "`chosen.type` is that extension's type when one of the candidates",
+    "or null when the verdict came from `extend` alone",
+  );
+  assertStringIncludes(
+    step2,
+    "`chosen.type` is then that extension's type when one of the candidates",
+  );
+  assertStringIncludes(step2, "fewest failed checks, then the first listed");
+  // The stop for what the app rules out is in the extend path.
+  const extendPath = (await section("Changing an app for another request"))
+    .replace(/\s+/g, " ");
+  assertStringIncludes(extendPath, "needsOutOfScope");
+  assertStringIncludes(extendPath, "--input assessment=A");
+  assertStringIncludes(
+    extendPath,
+    "Readiness checks the phrases of every request",
   );
   // A key is safe on a disk that ignores case.
   const input = (await section("Input")).replace(/\s+/g, " ");
@@ -1554,6 +1641,9 @@ Deno.test("package: Driving Stagecraft, reuse, revise and the docs follow the on
   for (const want of ["`history` and `names`", "visibility workflow again"]) {
     assertStringIncludes(reuse, want);
   }
+  // Readiness runs there too, and says what doesn't apply (#197).
+  assertStringIncludes(reuse, "`Not applicable`");
+  assertEquals(reuse.includes("checked by hand"), false);
   assertStringIncludes(
     await flat("Revising an app that is already built"),
     "Step 9 reads it",
@@ -2272,4 +2362,26 @@ Deno.test("package: step 4's Initial-commit check hides only GitHub no-reply add
   } finally {
     await Deno.remove(dir, { recursive: true });
   }
+});
+
+// #144 (comment): on the `done` path the builder fills recipe.phrases by
+// hand, so the skill says where they come from for a recipe matched by a
+// pattern, and never to add one that wasn't checked.
+Deno.test("the done path says which phrases go in recipe.phrases", async () => {
+  const reuse = await section("Reusing an existing extension");
+  const at = reuse.indexOf("### `done`");
+  assertEquals(at >= 0, true);
+  const done = reuse.slice(at, reuse.indexOf("\n### ", at + 1))
+    .replace(/\s+/g, " ");
+  for (
+    const want of [
+      "`recipe.phrases`",
+      "`recipe.examples[].phrase`",
+      "copied exactly as the outcome spec writes it",
+      "`matched: true` with that recipe's `id`",
+      "including a recipe whose tag has only a `pattern`",
+      "Never add a phrase that wasn't checked",
+      "Capture won't release on this result",
+    ]
+  ) assertStringIncludes(done, want);
 });

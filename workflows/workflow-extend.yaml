@@ -11,7 +11,8 @@ description: >-
   request the app already has is @puddleworks/puddleworks-factory-revise. It
   refuses while the records say the build in hand is open (review rounds, or
   nothing published for it since it was drafted or revised): record its publish
-  first, or set leave to leave it.
+  first, or set leave to leave it. It stops, writing nothing, when the request
+  needs something on the app's out-of-scope list (needsOutOfScope).
 version: 1
 
 inputs:
@@ -40,6 +41,22 @@ inputs:
         not published and will not be. Without it the workflow refuses while
         that build is open. What was left is kept in the requests record.
       default: false
+    needsOutOfScope:
+      type: array
+      description: >-
+        What the request needs that is on the app's out-of-scope list today,
+        as the builder judged it. Any item stops the workflow, which writes
+        nothing: agree taking each off with the user first, then run it again
+        without them. Leave empty when the request needs nothing ruled out.
+      default: []
+    assessment:
+      type: string
+      description: >-
+        The name the request's assessment was recorded under in step 2, so
+        the change plan names the closest method and the fit checks it
+        failed. One that isn't there, or isn't to extend this app, is refused.
+        Leave blank when there is none; the plan then says to name them.
+      default: ""
   required:
     - name
     - outcomeSpec
@@ -68,3 +85,5 @@ jobs:
             outcomeSpec: ${{ inputs.outcomeSpec }}
             targetDir: ${{ inputs.targetDir }}
             leave: ${{ inputs.leave }}
+            needsOutOfScope: ${{ inputs.needsOutOfScope }}
+            assessment: ${{ inputs.assessment }}

@@ -65,7 +65,12 @@ import {
   ExtensionNameSchema,
   MatchSchema,
 } from "../lib/assess.ts";
-import { changePlan, extensionPlan, specChanges } from "../lib/revision.ts";
+import {
+  type ChangeAt,
+  changePlan,
+  extensionPlan,
+  specChanges,
+} from "../lib/revision.ts";
 import {
   firstDirOf,
   FLAT_DIR,
@@ -107,6 +112,7 @@ import {
   acceptancePath,
   afterPublishPending,
   assessReadiness,
+  latestOutcome,
   REVIEW_DIMENSIONS,
 } from "../lib/readiness.ts";
 import {
@@ -119,7 +125,7 @@ import {
   reportFile,
   type ReviewRound,
 } from "../lib/rounds.ts";
-import { git, type GitRun, realGit } from "../lib/git.ts";
+import { git, type GitRun, gitRunner, gitStatus, realGit } from "../lib/git.ts";
 import {
   APP_DEFINITION_V1,
   type AppDefinition,
@@ -1464,7 +1470,11 @@ const ResultArgsSchema = z.object({
   pullRequest: optional(z.string()),
   /** File to write the build result to as JSON, as well as the resource. */
   out: optional(z.string()),
-  /** The version pushed to the registry, once it is published. Give it with publishedVisibility. */
+  /**
+   * The version pushed to the registry, once it is published: the version this
+   * build is, which readiness checked or the manifest says. Give it with
+   * publishedVisibility.
+   */
   publishedVersion: optional(z.string().min(1)),
   /**
    * Who can see the package once the build is done, which is not how it was
@@ -1503,7 +1513,9 @@ const AssessArgsSchema = z.object({
    * `@puddleworks/stock-count` or `@puddleworks/aws/ec2`, when the builder knows it is for an app that
    * is already built. With no exact fit the verdict is then
    * extend-our-extension, not build-functionality. Ours are those of the
-   * model's own `typeScope` and its `ourCollectives`.
+   * model's own `typeScope` and its `ourCollectives`. When a candidate of ours
+   * says it is home, this must name one of those; leave it blank to take the
+   * closest.
    */
   extend: optional(ExtensionNameSchema),
 });
@@ -1587,6 +1599,18 @@ const ExtendArgsSchema = z.object({
    * left is kept in the requests record.
    */
   leave: z.boolean().default(false),
+  /**
+   * What the request needs that is on the app's out-of-scope list today, as
+   * the builder judged it (#168). Any item stops extend: agree taking it off
+   * with the user first, then run extend again without it.
+   */
+  needsOutOfScope: z.array(z.string().min(1)).default([]),
+  /**
+   * The name step 2 recorded the request's assessment under (its `A`). Its
+   * closest method and failed checks go in the change plan; one that isn't
+   * there, or isn't to extend this app, is refused.
+   */
+  assessment: optional(z.string().regex(/^[a-z0-9][a-z0-9-]*$/)),
 });
 
 type ExtendArgs = z.infer<typeof ExtendArgsSchema>;
@@ -1663,6 +1687,127 @@ type PublicationArgs = z.infer<typeof PublicationArgsSchema>;
 const REGISTRY_API = "https://swamp-club.com/api/v1/extensions/";
 /** How long the registry API has to answer. */
 const REGISTRY_SECONDS = 30;
+/** Pages of a package's version list read before giving up. */
+const REGISTRY_PAGES = 50;
+
+/** A YYYY.MM.DD.N version as its four numbers, or null. */
+function calver(version: string): number[] | null {
+  const m = /^(\d+)\.(\d+)\.(\d+)\.(\d+)$/.exec(version);
+  return m ? m.slice(1).map(Number) : null;
+}
+
+/** Whether CalVer `a` is below `b`, compared as numbers part by part. */
+function calverBelow(a: number[], b: number[]): boolean {
+  for (let i = 0; i < 4; i++) {
+    if (a[i] !== b[i]) return a[i] < b[i];
+  }
+  return false;
+}
+
+/**
+ * Why the registry doesn't stand behind `version` of `pkg` as published, or
+ * null when it does (#161, ADR 0022). A public package must list the version
+ * exactly to someone not signed in. A private one is seen only by its own
+ * collective, through swamp, which gives its latest version alone: that must
+ * be at least `version`, so a version skipped below the latest isn't caught.
+ * An answer that can't be had or read is a reason too: nothing is recorded,
+ * and the caller runs result again.
+ */
+async function unpublishedReason(
+  pkg: string,
+  version: string,
+  visibility: "public" | "private",
+  swamp: SwampRun,
+  cwd: string,
+): Promise<string | null> {
+  const unclear = (why: string) =>
+    `The registry couldn't say whether ${pkg} ${version} was published (${why}). ` +
+    "Nothing was recorded: run result again.";
+  if (visibility === "public") {
+    for (let page = 1; page <= REGISTRY_PAGES; page++) {
+      let res: Response;
+      try {
+        // No login: the public list, as anyone sees it.
+        res = await io.fetch(`${REGISTRY_API}${pkg}/versions?page=${page}`, {
+          redirect: "manual",
+          signal: AbortSignal.timeout(REGISTRY_SECONDS * 1000),
+        });
+      } catch (e) {
+        return unclear(
+          (e as Error).name === "TimeoutError"
+            ? `no answer within ${REGISTRY_SECONDS} seconds`
+            : safeText((e as Error).message),
+        );
+      }
+      if (res.status === 404) {
+        await res.body?.cancel();
+        return `The registry doesn't show ${pkg} to someone not signed in, so ` +
+          `version ${version} isn't published publicly. Pass the visibility it ` +
+          "was published with, or publish it first. Nothing was recorded.";
+      }
+      if (res.status !== 200) {
+        await res.body?.cancel();
+        return unclear(`the registry API answered ${res.status}`);
+      }
+      // deno-lint-ignore no-explicit-any
+      const body: any = await res.json().catch(() => null);
+      const listed = body?.versions;
+      const { total, perPage } = body?.meta ?? {};
+      if (
+        !Array.isArray(listed) ||
+        !listed.every((v) => typeof v?.version === "string") ||
+        !Number.isInteger(total) || !Number.isInteger(perPage) || perPage < 1
+      ) {
+        return unclear("its list of versions couldn't be read");
+      }
+      if (listed.some((v: { version: string }) => v.version === version)) {
+        return null;
+      }
+      if (listed.length === 0 || page * perPage >= total) {
+        return `The registry doesn't list version ${version} of ${pkg} to ` +
+          "someone not signed in. Only a version that was pushed is recorded " +
+          "as published: check publishedVersion and publishedVisibility. " +
+          "Nothing was recorded.";
+      }
+    }
+    return unclear(`its list runs past ${REGISTRY_PAGES} pages`);
+  }
+  const wanted = calver(version);
+  if (!wanted) {
+    return `publishedVersion ${version} isn't a YYYY.MM.DD.N version, so it ` +
+      "can't be compared with what swamp reports. Nothing was recorded.";
+  }
+  const out = await swamp(["extension", "version", pkg, "--json"], cwd)
+    .catch((e: unknown) => ({
+      code: -1,
+      stdout: "",
+      stderr: safeText((e as Error).message),
+    }));
+  if (out.code !== 0) {
+    return unclear(
+      `swamp extension version exited ${out.code}: ${
+        safeText((out.stderr || out.stdout).trim()).slice(0, 300)
+      }`,
+    );
+  }
+  let latest: unknown;
+  try {
+    latest = JSON.parse(out.stdout)?.currentPublished;
+  } catch {
+    return unclear("swamp extension version gave no JSON");
+  }
+  if (latest === null) {
+    return `swamp says ${pkg} has no published version, as you are signed in: ` +
+      "a private package is seen only by its own collective. Nothing was recorded.";
+  }
+  const have = typeof latest === "string" ? calver(latest) : null;
+  if (!have) return unclear("swamp's latest version couldn't be read");
+  if (calverBelow(have, wanted)) {
+    return `swamp says the latest published version of ${pkg} is ${latest}, ` +
+      `older than ${version}, so ${version} wasn't pushed. Nothing was recorded.`;
+  }
+  return null;
+}
 
 const PublicationSchema = z.object({
   name: z.string(),
@@ -1706,6 +1851,12 @@ const REUSE_VERDICTS = [
   "workflow-in-our-extension",
   "workflow-app",
 ] as const;
+
+/**
+ * What readiness doesn't check in a repo Factory didn't build, since Factory's
+ * own apps have it from their draft and template (ADR 0007, RU5 c).
+ */
+const REUSE_NOT_APPLICABLE = ["app definition", "Makefile targets"];
 
 const ReuseArgsSchema = z.object({
   /**
@@ -1762,6 +1913,18 @@ const UNREAD = new Set([".git", ".swamp", "node_modules"]);
 
 /** Where skills live; only those the manifest ships are read. */
 const SKILLS_DIR = ".claude/skills";
+
+/** The `version:` of the manifest.yaml at root, or null when none can be read. */
+async function manifestVersionIn(root: string): Promise<string | null> {
+  try {
+    const manifest = parseYaml(
+      await Deno.readTextFile(`${root}/manifest.yaml`),
+    ) as { version?: unknown } | null;
+    return typeof manifest?.version === "string" ? manifest.version : null;
+  } catch {
+    return null;
+  }
+}
 
 /** The skills a manifest.yaml at root lists under `skills:`, if any. */
 async function shippedSkills(root: string): Promise<Set<string>> {
@@ -1826,28 +1989,14 @@ async function textFiles(
  */
 async function newCommits(
   root: string,
+  // Never a repo above the checkout.
+  run: GitRun = gitRunner({
+    env: { GIT_CEILING_DIRECTORIES: root.replace(/\/[^/]*$/, "") || "/" },
+  }),
 ): Promise<CommitPeople[] | { error: string }> {
   const git = async (...args: string[]) => {
-    // Only git can list the commits. No shell is involved, and every argument
-    // is fixed here but the checkout's path; the README says visibility and
-    // readiness run git.
-    // swamp-quality-ignore deno-command
-    const out = await new Deno.Command("git", {
-      args: ["-C", root, ...args],
-      // Never a repo above the checkout.
-      env: { GIT_CEILING_DIRECTORIES: root.replace(/\/[^/]*$/, "") || "/" },
-      stdin: "null",
-      stdout: "piped",
-      stderr: "piped",
-      // As realGit: a git that waits, say for a password, is given up on.
-      signal: AbortSignal.timeout(60_000),
-    }).output();
-    const d = new TextDecoder();
-    return {
-      code: out.code,
-      out: d.decode(out.stdout),
-      err: d.decode(out.stderr).trim(),
-    };
+    const out = await run(args, root);
+    return { code: out.code, out: out.stdout, err: out.stderr.trim() };
   };
   try {
     const head = await git("rev-parse", "--verify", "--quiet", "HEAD");
@@ -2322,6 +2471,52 @@ function latestAgreed(
   return best;
 }
 
+/**
+ * Where step 2's assessment says the change goes (#168): the extension, its
+ * closest method (null to add one) and the checks that method failed. Null
+ * when no assessment was named. One that isn't there, can't be read, or
+ * isn't to extend `extension`, this app's whole package name, is refused.
+ */
+async function assessedChange(
+  context: MethodContext,
+  args: { name: string; assessment?: string },
+  extension: string,
+): Promise<ChangeAt | null> {
+  if (args.assessment === undefined) return null;
+  const instance = `${RESOURCE_PREFIX.assessment}${args.assessment}`;
+  const parsed = AssessmentSchema.safeParse(
+    await context.readResource?.(instance),
+  );
+  if (!parsed.success) {
+    throw new Error(
+      `No assessment can be read from ${instance}: run step 2's assess with ` +
+        `name=${args.assessment}, or leave assessment blank. Nothing was written.`,
+    );
+  }
+  const { verdict, chosen, candidates } = parsed.data;
+  // The whole name: the same app name in another collective is another
+  // extension.
+  if (
+    verdict !== "extend-our-extension" || !chosen ||
+    chosen.extension !== extension
+  ) {
+    throw new Error(
+      `${instance} is ${verdict}${
+        chosen ? ` of ${chosen.extension}` : ""
+      }, not to extend ${args.name}: name the assessment of this request ` +
+        "for this app. Nothing was written.",
+    );
+  }
+  const row = candidates.find((c) =>
+    c.extension === chosen.extension && c.method === chosen.method
+  );
+  return {
+    extension: chosen.extension,
+    method: chosen.method,
+    failed: chosen.method ? row?.failed ?? [] : [],
+  };
+}
+
 /** An app's requests record, or null when no later request has changed it. */
 async function requestsOf(
   context: MethodContext,
@@ -2418,7 +2613,7 @@ async function reuseOf(
 }
 
 /**
- * The build visibility, round, publication and result work on: the app's draft, as
+ * The build visibility, round, readiness, publication and result work on: the app's draft, as
  * buildOf has it, or, on a reuse path with no draft, the reuse record
  * standing in for one. A reuse build has no later requests, and its records
  * carry its name as an app's do.
@@ -2461,6 +2656,31 @@ async function anchorOf(
       record: (prefix: string) => recordName(prefix, name, null),
     },
     reuse,
+  };
+}
+
+/**
+ * A reuse build's outcome spec, at the version recorded, and acceptance map,
+ * from its scratch folder. They are named as in a folder called `specDir`,
+ * the reuse record's name for it: its real path is on the builder's machine,
+ * and readiness's summary goes into the pull request. Without a readable
+ * outcome spec there is nothing to check the build against, so it blocks.
+ */
+async function scratchSpec(
+  reuse: ReuseRecord,
+): Promise<{ dir: string; files: RepoFile[] } | { problem: string }> {
+  const dir = "specDir";
+  const spec = `outcome-spec.v${reuse.source.version}.json`;
+  const files: RepoFile[] = [];
+  for (const name of [spec, "acceptance.json"]) {
+    const text = await Deno.readTextFile(`${reuse.specDir}/${name}`)
+      .catch(() => null);
+    if (text !== null) files.push({ path: `${dir}/${name}`, text });
+  }
+  return latestOutcome(files, dir) ? { dir, files } : {
+    problem: `${dir}/${spec}, the agreed outcome spec the reuse workflow ` +
+      "wrote to the scratch folder, is missing or can't be read, so there " +
+      "are no acceptance criteria to check: put it back.",
   };
 }
 
@@ -3146,7 +3366,7 @@ async function carriedReview(
  */
 export const model = {
   type: "@puddleworks/puddleworks-factory/draft",
-  version: "2026.12.24.4",
+  version: "2026.12.24.6",
   upgrades: [
     {
       toVersion: "2026.10.16.2",
@@ -3639,6 +3859,36 @@ export const model = {
         "records written before are read as before.",
       upgradeAttributes: (old: Record<string, unknown>) => old,
     },
+    {
+      toVersion: "2026.12.24.5",
+      description:
+        "assess extends the home candidate of ours with the fewest failed " +
+        "checks when nothing fits exactly, with no extend input needed; an " +
+        "extend input must name a home extension when there is one (#168). " +
+        "readiness checks the phrases of every request an app serves. extend " +
+        "takes needsOutOfScope, which stops it, and assessment, whose closest " +
+        "method and failed checks go in the change plan, which also lists " +
+        "what stays compatible and the app's invariants. No data migration " +
+        "required: a recorded assessment's candidates read home as false.",
+      upgradeAttributes: (old: Record<string, unknown>) => old,
+    },
+    {
+      toVersion: "2026.12.24.6",
+      description:
+        "Two behaviour changes. result checks the registry before it " +
+        "records a publishedVersion (Y226, ADR 0022), and refuses, saying to " +
+        "run it again, when the registry can't be reached or its answer is " +
+        "unclear; it also refuses a version that isn't the build's own. readiness takes the tests' permissions from the first CI " +
+        "step that runs deno test on extensions/models when ci.yml gives no " +
+        "tests input, in every repo, passing over a step CI doesn't run from " +
+        "the repo root in bash or sh, and saying so. Also: readiness runs for a reuse build " +
+        "from its reuse record (#197); revise keeps what was published on " +
+        "record (#144, #179); round logs a committed report it passes over " +
+        "(#161); extend names the assessment's whole package; readiness " +
+        "keeps no address (#157). No data migration required: records " +
+        "written before are read as before.",
+      upgradeAttributes: (old: Record<string, unknown>) => old,
+    },
   ],
   globalArguments: GlobalArgsSchema,
   resources: {
@@ -3774,8 +4024,10 @@ export const model = {
         "Before anything is built, decide from the candidate methods the builder found " +
         "whether one fits an agreed outcome spec exactly: a recipe (or, for a schedule, a " +
         "workflow) in our own extension's repo or in an external pack or app repo. When " +
-        "none fits, the verdict is extend-our-extension if extend names one of our own " +
-        "extensions that the request changes, and build-functionality if not. Our own " +
+        "none fits, the verdict is extend-our-extension if a candidate of ours is the " +
+        "request's home (the one with the fewest failed checks, then the first listed, " +
+        "at its closest method) or extend names one of our own extensions that the " +
+        "request changes, and build-functionality if not. Our own " +
         "are those of this model's typeScope and ourCollectives. Changes " +
         "nothing; records the assessment resource.",
       arguments: AssessArgsSchema,
@@ -4111,7 +4363,15 @@ export const model = {
         "publishedVersion is kept on the requests record. publishedVisibility is who " +
         "can see the package once the build is done, not how it was pushed: one that " +
         "differs from what the build's publication record holds as after is refused. " +
-        "Refuses a checkout that is not the request's being built, as round does.",
+        "Refuses a checkout that is not the request's being built, as round does. " +
+        "Records a publishedVersion only when it is the version this build is " +
+        "(the one readiness checked since the latest render, or else the " +
+        "checkout's manifest version) and the registry stands behind it: a " +
+        "public package's version list, read with no login, must have it exactly, " +
+        "and for a private one swamp extension version must report a latest version " +
+        "at least as new, so a version skipped below the latest isn't caught. When " +
+        "the registry can't be asked or its answer can't be read, records nothing " +
+        "and says to run it again.",
       arguments: ResultArgsSchema,
       execute: method(async (args: ResultArgs, context: MethodContext) => {
         context.logger.info("Recording the build result for {name}", {
@@ -4192,6 +4452,24 @@ export const model = {
         // only run on it has passed: each one readiness listed, and each one
         // the map still marks for after publishing.
         if (args.publishedVersion) {
+          // The version published must be the one this build is: the one
+          // readiness checked since the latest render, or else the
+          // checkout's manifest version (ADR 0022). The registry alone only
+          // says that some version exists.
+          const expected = checkedNow
+            ? readiness.data!.version
+            : await manifestVersionIn(checkout);
+          if (expected !== args.publishedVersion) {
+            throw new Error(
+              `publishedVersion ${args.publishedVersion} is not the version this build is (${
+                expected === null
+                  ? "none can be read"
+                  : checkedNow
+                  ? `${expected}, which readiness checked`
+                  : `${expected}, in ${checkout}/manifest.yaml`
+              }): record the version that was published from this build, or run readiness on the build that was, then run this again. Nothing was recorded.`,
+            );
+          }
           const mapPath = reuse
             ? `${reuse.specDir}/acceptance.json`
             : `${checkout}/${
@@ -4229,6 +4507,18 @@ export const model = {
         // tool the spec came from compares with the agreed spec, read from
         // the checkout readiness last checked, or the one the draft or its
         // latest revision was made in.
+        // The registry must stand behind the version before it ends the
+        // build's rounds (#161, ADR 0022).
+        if (args.publishedVersion && args.publishedVisibility) {
+          const reason = await unpublishedReason(
+            built.modelType,
+            args.publishedVersion,
+            args.publishedVisibility,
+            context.runSwamp ?? realSwamp,
+            checkout,
+          );
+          if (reason) throw new Error(reason);
+        }
         const published = args.publishedVersion
           ? await publishedRecipe(
             built,
@@ -4455,6 +4745,22 @@ export const model = {
         const turning = same && !finishing && recorded !== null &&
           recorded.building !== (later ? id : null) &&
           (!later || entry !== null);
+        // A stopped run whose plan was deleted since: the outcome spec is at
+        // this version but nothing records it, so it isn't met (#144).
+        // A v1 file with no version on record is the build's own, which has
+        // no plan.
+        if (
+          same && metVersion < to && (metVersion > 0 || to > 1) &&
+          !finishing && !turning
+        ) {
+          throw new Error(
+            `${old.path} is at version ${to}, but ${args.name} is recorded at ${
+              metVersion ? `version ${metVersion}` : "no version"
+            } ` +
+              `and ${planPath} is missing, so the run that wrote it stopped before its record ` +
+              `and can't be finished. Delete ${old.path} and run revise again; nothing was written.`,
+          );
+        }
         if (to <= from && !finishing && !turning) {
           throw new Error(
             `${args.name} already meets version ${from} of the spec; this is version ${to}.`,
@@ -4536,6 +4842,11 @@ export const model = {
           );
         }
         const recordedAt = new Date().toISOString();
+        // The spec on record, given again in a checkout that had fallen
+        // behind: the same build, so what was published of it still is, as
+        // extend keeps it (#179). asRecorded above has refused another spec
+        // at that version.
+        const onRecord = held?.version === to;
         const draftRecord = later || turning ? null : checkedResource("draft", {
           ...draft.data,
           source,
@@ -4550,8 +4861,9 @@ export const model = {
               },
             }
             : {}),
-          // A readiness check from before now was of the old phrases.
-          renderedAt: recordedAt,
+          // A readiness check from before now was of the old phrases. At the
+          // version on record nothing was drafted or revised since.
+          renderedAt: onRecord ? draft.data.renderedAt : recordedAt,
         });
         // The requests record says which request is being built. An app no
         // later request has changed has none, and needs none.
@@ -4570,6 +4882,9 @@ export const model = {
                 ),
                 targetDir: root,
                 recordedAt,
+                ...(onRecord && entry?.published !== undefined
+                  ? { published: entry.published }
+                  : {}),
               })
               : recorded?.requests ?? [],
             ...(left ? { left } : {}),
@@ -4645,6 +4960,11 @@ export const model = {
         "hold at another version or spec hash, a request id too long to name a folder " +
         "(120 characters as a name) or that the records would not keep as it is " +
         "given, and a first request whose folder is not named as its id is written. " +
+        "Stops, writing nothing, when needsOutOfScope lists anything the request " +
+        "needs that the app rules out. With assessment, the name step 2 recorded " +
+        "the request's assessment under, the plan names the closest method and the " +
+        "fit checks it failed; it also lists what must stay compatible and the " +
+        "app's invariants, each needing a test. " +
         "It never touches the app's code, " +
         "tests, manifest or docs: the builder works from the plan.",
       arguments: ExtendArgsSchema,
@@ -4673,6 +4993,20 @@ export const model = {
           io,
         );
         const id = now.request.id;
+        if (args.needsOutOfScope.length) {
+          throw new Error(
+            `Request ${id} needs what ${args.name} rules out today: ${
+              args.needsOutOfScope.map((o) => JSON.stringify(o)).join(", ")
+            }. Agree with the user taking each off spec/app-spec.json's ` +
+              "outOfScope, or narrowing the request, then run extend again " +
+              "without needsOutOfScope. Nothing was written.",
+          );
+        }
+        const where = await assessedChange(
+          context,
+          args,
+          draft.data.modelType,
+        );
         keptId(id, "The outcome spec's request.id");
         const dir = requestDir(id);
         const to = now.specification.version;
@@ -4794,12 +5128,21 @@ export const model = {
         if (!old || !files.some((f) => f.path === planPath)) {
           writes.push([
             planPath,
-            extensionPlan(args.name, {
-              purpose: checked.spec.specification.purpose,
-              outOfScope: checked.spec.specification.outOfScope,
-              // The plan goes in the app's repo, so it shows the request's
-              // text without people in it, as the copy beside it does.
-            }, withoutPeople(now)),
+            extensionPlan(
+              args.name,
+              {
+                purpose: checked.spec.specification.purpose,
+                outOfScope: checked.spec.specification.outOfScope,
+                inputs: checked.spec.specification.inputs.map((i) => i.name),
+                settings: (checked.spec.specification.settings ?? []).map((
+                  x,
+                ) => x.name),
+                // The plan goes in the app's repo, so it shows the request's
+                // text without people in it, as the copy beside it does.
+              },
+              withoutPeople(now),
+              where,
+            ),
           ]);
         }
         if (!old) {
@@ -4897,8 +5240,7 @@ export const model = {
         "the repository and checkout, the request and the scratch folder outside the " +
         "checkout that holds its outcome spec and acceptance map. Writes the agreed " +
         "outcome spec, with email addresses removed, to that folder, and nothing into " +
-        "the repo. visibility, round, publication and result then work from it; readiness is checked " +
-        "by hand on this path. Written once: the same again changes nothing, anything " +
+        "the repo. visibility, round, readiness, publication and result then work from it. Written once: the same again changes nothing, anything " +
         "else is refused, as is a name this instance drafted an app under.",
       arguments: ReuseArgsSchema,
       execute: method(async (args: ReuseArgs, context: MethodContext) => {
@@ -5025,7 +5367,7 @@ export const model = {
         const assessment = assessVisibility({
           files,
           notRead,
-          commits: await newCommits(root),
+          commits: await newCommits(root, context.runGit),
           quality: args.quality,
           provisionalQuality: args.provisionalQuality,
           repoVisibility: args.repoVisibility,
@@ -5115,11 +5457,7 @@ export const model = {
         }
 
         // A round is of one commit, so what it reviews can be shown later.
-        const dirty = (await git(
-          run,
-          ["status", "--porcelain", "--untracked-files=all"],
-          root,
-        )).split("\n").filter(Boolean).map((l) => l.slice(3))
+        const dirty = (await gitStatus(run, root)).flatMap((e) => e.paths)
           .filter((path) => !REVIEW_OUTPUT.test(path));
         if (dirty.length) {
           throw new Error(
@@ -5215,6 +5553,18 @@ export const model = {
         const committed = counts(version, contentHash)
           ? await textAt(run, root, "HEAD", file)
           : null;
+        // Say so when a committed report is passed over, so the caller can
+        // tell why a review is asked for instead (#161).
+        if (
+          !committed && building &&
+          (await textAt(run, root, "HEAD", file)) !== null
+        ) {
+          context.logger.info(
+            "The report committed at {file} isn't counted: this build has " +
+              "had a round, and no recorded round is of this content",
+            { file },
+          );
+        }
         if (decision.kind === "same") {
           round = decision.round;
           fresh = false;
@@ -5233,6 +5583,7 @@ export const model = {
             counts,
           );
           if (carried) {
+            await checkOutputPath(root, file);
             await writeFileIn(`${root}/${file}`, carried.text);
             round = {
               ...base,
@@ -5288,18 +5639,8 @@ export const model = {
         // (#221). A committed report stays.
         if (round.kind === "review") {
           const untracked = new Set(
-            (await git(
-              run,
-              [
-                "status",
-                "--porcelain",
-                "--untracked-files=all",
-                "swamp-extension-review/",
-              ],
-              root,
-            )).split("\n").filter((l) => l.startsWith("?? ")).map((l) =>
-              l.slice(3)
-            ),
+            (await gitStatus(run, root, "swamp-extension-review/"))
+              .filter((e) => e.status === "??").flatMap((e) => e.paths),
           );
           for (const r of rounds) {
             if (r.file !== round.file && untracked.has(r.file)) {
@@ -5348,6 +5689,8 @@ export const model = {
         "engine in a throwaway swamp repo, which needs swamp and network access, and " +
         "an app whose manifest says effects-read is run there to time it. " +
         "A checkout that is not the request's being built blocks, as round refuses it. " +
+        "For a reuse build, the spec and acceptance.json are in the reuse record's specDir, " +
+        "and the app definition and Makefile targets are listed as not applicable. " +
         "Records the readiness resource with a one-screen summary.",
       arguments: ReadinessArgsSchema,
       execute: method(async (args: ReadinessArgs, context: MethodContext) => {
@@ -5358,33 +5701,13 @@ export const model = {
         if (args.pullRequest) {
           checkLink("pullRequest", args.pullRequest, PR_EXAMPLE);
         }
-        const raw = context.readResource
-          ? await context.readResource(args.name)
-          : null;
-        const draft = raw ? DraftSchema.safeParse(raw) : null;
-        if (!draft?.success) {
-          // A reuse build has no draft to check against: readiness is
-          // checked by hand on that path for now (#183, #197).
-          if (await reuseOf(context, args.name)) {
-            throw new Error(
-              `"${args.name}" is a recipe or workflow written into a repo ` +
-                "Factory didn't build, with no draft, so readiness is checked " +
-                "by hand on this path, as the factory-build skill's " +
-                "Reusing an existing extension section says. Nothing was " +
-                "recorded.",
-            );
-          }
-          throw new Error(
-            `No draft of "${args.name}" has been rendered by this model instance. ` +
-              "Run @puddleworks/puddleworks-factory-build for the spec first.",
-          );
-        }
-        const build = await buildOf(context, draft.data);
+        // On a reuse path the reuse record stands in for the draft (#197).
+        const { build, reuse } = await anchorOf(context, args.name);
         const root = (args.targetDir ?? build.draft.targetDir).replace(
           /\/+$/,
           "",
         );
-        await checkDraftTarget(root, draft.data);
+        await checkDraftTarget(root, build.draft);
         const reviewFile = args.review.startsWith("/")
           ? args.review
           : `${root}/${args.review}`;
@@ -5418,7 +5741,7 @@ export const model = {
             ...assessVisibility({
               files,
               notRead,
-              commits: await newCommits(root),
+              commits: await newCommits(root, context.runGit),
               quality,
               provisionalQuality: was.provisionalQuality,
               repoVisibility: was.repoVisibility,
@@ -5449,24 +5772,28 @@ export const model = {
           flags: tests.flags?.length ? tests.flags.join(" ") : "no permissions",
         });
         // The criteria, map and phrases are the request's being built, from
-        // its own folder.
-        const where = specDirOf(
-          files,
-          build.later?.id ?? null,
-          build.recorded ? build.recorded.first : undefined,
-        );
+        // its own folder: on a reuse path, the scratch folder outside the
+        // checkout.
+        const where: { dir: string; files?: RepoFile[] } | { problem: string } =
+          reuse ? await scratchSpec(reuse) : specDirOf(
+            files,
+            build.later?.id ?? null,
+            build.recorded ? build.recorded.first : undefined,
+          );
         const specDir = "dir" in where ? where.dir : undefined;
+        const withSpec = "files" in where && where.files
+          ? files.concat(where.files)
+          : files;
         // And the checkout must be that request's, or nothing found here
         // says anything about it.
         const specProblem = checkoutProblem(args.name, files, build) ??
           ("problem" in where ? where.problem : undefined);
         const recipe = await recipeReadiness(
-          files,
+          withSpec,
           { ...build.draft, specDir },
           swamp,
           { dir: root },
         );
-        const appDefinition = await appDefinitionBlockers(root, files, swamp);
         const earlier = ReadinessSchema.safeParse(
           await context.readResource?.(
             build.record(RESOURCE_PREFIX.readiness),
@@ -5482,7 +5809,7 @@ export const model = {
           recorded?.endedAfter,
         );
         const readiness = assessReadiness({
-          files,
+          files: withSpec,
           specDir,
           ...(specProblem ? { specProblem } : {}),
           rounds,
@@ -5490,7 +5817,9 @@ export const model = {
           review: reviewText === null
             ? null
             : { path: reviewFile, text: reviewText },
-          appDefinition,
+          ...(reuse ? { notApplicable: REUSE_NOT_APPLICABLE } : {
+            appDefinition: await appDefinitionBlockers(root, files, swamp),
+          }),
           visibility,
           quality,
           tests,

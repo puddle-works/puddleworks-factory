@@ -1,7 +1,7 @@
 {
   "extension": "@puddleworks/puddleworks-factory",
   "version": "2026.12.24.4",
-  "reviewedAt": "2026-12-24T12:14:09Z",
+  "reviewedAt": "2026-12-24T13:33:57Z",
   "dimensions": [
     {
       "id": "credentials-secrets",
@@ -41,7 +41,7 @@
     {
       "id": "published-surface-hygiene",
       "verdict": "pass",
-      "note": "README.md:436-440 now says readiness stops every process still in the tests' process group, a TERM-ignoring one included, and not a process that left the group (setsid): true against evidence.ts:419-450 and the reviewer reproduction. Rest carried from rev-pf-95b35d9: L1 fixed (2f54664): readiness.ts:690 matches the stub sentence across wraps; reviewer probe over every name length 3-90 with the real renderDraft finds none missed and none flagged once the sentence is removed. L2 fixed (de3917c): localAddress (draft.ts:423-449) returns true for [::ffff:127.0.0.1], [::ffff:10.0.0.1], [::ffff:100.64.0.1], [::ffff:169.254.169.254], [::1], [::], 0.0.0.0, 127.1, 2130706433, 0177.0.0.1, 0x7f000001, LOCALHOST., Capture.LOCAL, MARK-MBP, a single-label IDN, 100.64.0.1-100.127.255.255, 169.254.169.254, FD00::1; false for 8.8.8.8, [::ffff:8.8.8.8], example.com., 100.128.0.1, 100.63.255.255, multi-label IDNs, github.com, 2001:db8::1. Not covered (follow-up): [::127.0.0.1] (deprecated IPv4-compatible), 64:ff9b:: NAT64, 0.0.0.0/8 other than 0.0.0.0. L3 fixed (c5be24f): SKILL.md:586 on fixture repos prints only '\u2026@domain' (real, real committer, 'jane.noreply@corp.example', '\"a@b\"@corp.example', a .evil.test suffix), nothing for 123+x@users.noreply.github.com, x@users.noreply.github.com and noreply@github.com, and 'an address with no domain' for no '@'; uppercase GitHub no-reply addresses print their domain (over-reports only). FB-009: README.md:432-448 true (the F1 clause is fixed at b4ede02); SKILL.md step 4 text true; both 2026.12.24.4 upgrade descriptions true. No ADR touched or needed."
+      "note": "README.md:436-440 now says readiness stops every process still in the tests' process group, a TERM-ignoring one included, and not a process that left the group (setsid): true against evidence.ts:419-450 and the reviewer reproduction. Rest carried from rev-pf-95b35d9: L1 fixed (2f54664): readiness.ts:690 matches the stub sentence across wraps; reviewer probe over every name length 3-90 with the real renderDraft finds none missed and none flagged once the sentence is removed. L2 fixed (de3917c): localAddress (draft.ts:423-449) returns true for [::ffff:127.0.0.1], [::ffff:10.0.0.1], [::ffff:100.64.0.1], [::ffff:169.254.169.254], [::1], [::], 0.0.0.0, 127.1, 2130706433, 0177.0.0.1, 0x7f000001, LOCALHOST., Capture.LOCAL, EXAMPLE-HOST, a single-label IDN, 100.64.0.1-100.127.255.255, 169.254.169.254, FD00::1; false for 8.8.8.8, [::ffff:8.8.8.8], example.com., 100.128.0.1, 100.63.255.255, multi-label IDNs, github.com, 2001:db8::1. Not covered (follow-up): [::127.0.0.1] (deprecated IPv4-compatible), 64:ff9b:: NAT64, 0.0.0.0/8 other than 0.0.0.0. L3 fixed (c5be24f): SKILL.md:586 on fixture repos prints only '\u2026@domain' (real, real committer, 'jane.noreply@corp.example', '\"a@b\"@corp.example', a .evil.test suffix), nothing for 123+x@users.noreply.github.com, x@users.noreply.github.com and noreply@github.com, and 'an address with no domain' for no '@'; uppercase GitHub no-reply addresses print their domain (over-reports only). FB-009: README.md:432-448 true (the F1 clause is fixed at b4ede02); SKILL.md step 4 text true; both 2026.12.24.4 upgrade descriptions true. No ADR touched or needed."
     },
     {
       "id": "schema-strictness",
@@ -78,5 +78,6 @@
       "verdict": "pass",
       "note": "Carried forward unchanged from rev-pf-95b35d9 (95b35d9..dec4af9 changes only evidence.ts:447-450, a final group SIGKILL after a timeout, plus README.md:436-440 and two tests; version still 2026.12.24.4; this dimension's code paths are untouched). Earlier note: 2026.12.24.4: draft.ts and web.ts bumped with identity upgrade steps; manifest 2026.12.24.4. Real swamp 20261217.182908.0, offline (unshare -rn), extensions/manifest/deno.json byte-identical to 95b35d9: draft instances at 2026.12.24.3 (pair, [], key absent), 2026.12.24.2 (pair, ['@acme-labs']) and 2026.12.24.1 (pair) all ran assess and were saved at 2026.12.24.4; .24.3/.24.2 lists kept, the .24.1 builder pair dropped by the .24.2 step. Instances at .24.3 and .24.2 without typeScope refused with the fix message before any read. web instances at .24.3 and .24.2 ran serve (succeeded at timeout) and were saved at 2026.12.24.4. No setting became required. Fake gh/swamp on PATH logged 0 calls. Mutant W17 (remove the draft .24.4 step) killed by package_test and draft_assess_test."
     }
-  ]
+  ],
+  "note": "Wording-only reissue of the review originally recorded at 2026-12-24T12:14:09Z, for the same version and content hash, with every verdict, severity and finding unchanged: only words naming a person or host were replaced with neutral stand-ins."
 }

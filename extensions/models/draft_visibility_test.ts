@@ -13,6 +13,7 @@ import {
   assertStringIncludes,
 } from "jsr:@std/assert@1.0.19";
 import { model } from "./draft.ts";
+import { gitRunner } from "../lib/git.ts";
 import {
   appCheckout,
   approved,
@@ -21,6 +22,7 @@ import {
   NAMES_FILE,
   PRIVATE_REASON,
   withOrigin,
+  withSlowGit,
 } from "../lib/target_testing.ts";
 
 const EXAMPLE_TEXT = await Deno.readTextFile(
@@ -199,6 +201,70 @@ Deno.test("visibility: a real address on a commit main does not have blocks; one
     );
     assertEquals(JSON.stringify(data).includes("sam.jones"), false);
     assertEquals(JSON.stringify(data).includes("old.author"), false);
+  });
+});
+
+// puddleworks-factory#157: a git that waits, say for a password, is given up
+// on, and the check says that is why it couldn't read the commits.
+Deno.test("visibility: a git that never answers fails the emails check, which says it was given up on", async () => {
+  await withDraft(async (_dir, ctx) => {
+    await withSlowGit(async (env) => {
+      await model.methods.visibility.execute(args(), {
+        ...ctx,
+        runGit: gitRunner({ timeoutMs: 200, env }),
+      });
+    });
+    const data = ctx.store.get(`visibility-${NAME}`)!;
+    assertEquals(emailsCheck(data).ok, false);
+    assertStringIncludes(
+      emailsCheck(data).detail,
+      "git rev-parse was given up on after 0.2 s",
+    );
+    assertEquals(data.canBePublic, false);
+  });
+});
+
+// puddleworks-factory#157: before 2026.11.12.1 the skill copied the outcome
+// spec into spec/ with people's addresses in it.
+Deno.test("visibility: an outcome spec copied with addresses fails at each address's line, and passes once they are blank", async () => {
+  await withDraft(async (dir, ctx) => {
+    const path = "spec/outcome-spec.v1.json";
+    await Deno.mkdir(`${dir}/spec`, { recursive: true });
+    const copy = (owner: string, member: string) =>
+      Deno.writeTextFile(
+        `${dir}/${path}`,
+        JSON.stringify(
+          {
+            format: "puddleworks.dev/outcome-spec/v1",
+            specification: { version: 1, desiredOutcome: "Fewer lost notes" },
+            agreement: { agreedBy: { name: "Owner", email: owner } },
+            participants: [{ role: "outcome_owner", email: member }],
+          },
+          null,
+          2,
+        ) + "\n",
+      );
+    await copy("sam.jones@acme.io", "ali.khan@acme.io");
+    const lines = (await Deno.readTextFile(`${dir}/${path}`)).split("\n");
+    const at = (address: string) =>
+      lines.findIndex((l) => l.includes(address)) + 1;
+    await model.methods.visibility.execute(args(), ctx);
+    let data = ctx.store.get(`visibility-${NAME}`)!;
+    assertEquals(emailsCheck(data).ok, false);
+    assertEquals(data.canBePublic, false);
+    assertEquals(
+      (data.findings as Array<{ file: string; line: number }>)
+        .map((f) => [f.file, f.line]),
+      [[path, at("sam.jones")], [path, at("ali.khan")]],
+    );
+    assertEquals(/sam\.jones|ali\.khan/.test(JSON.stringify(data)), false);
+
+    await copy("", "");
+    await model.methods.visibility.execute(args(), ctx);
+    data = ctx.store.get(`visibility-${NAME}`)!;
+    assertEquals(emailsCheck(data).ok, true, emailsCheck(data).detail);
+    assertEquals(data.findings, []);
+    assertEquals(data.canBePublic, true);
   });
 });
 
