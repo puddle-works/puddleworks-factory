@@ -4,8 +4,8 @@
 
 Proposed (2026-12-09), for
 [puddleworks-factory#183](https://github.com/puddle-works/puddleworks-factory/issues/183).
-Mark chose these options on 9 Dec 2026 at 15:29 UTC (RU1 a, RU2 a, RU3 a, RU4
-b). Accepted when Mark merges its pull request.
+The owner chose these options on 9 Dec 2026 at 15:29 UTC (RU1 a, RU2 a, RU3 a,
+RU4 b). Accepted when the owner merges its pull request.
 
 ## Context
 
@@ -50,6 +50,6 @@ definition took the review round as `kind: unrecorded`.
   build. Its findings name each file, and the skill shows the builder how to
   tell whether the branch touched it; fixing older problems is the user's call.
 - Readiness stays a by-hand step on this path until #197 is settled, which waits
-  on what Mark meant by "the same as usual" for RU5.
+  on what the owner meant by "the same as usual" for RU5.
 - The `reuse-` prefix is reserved for Factory's records, so an app can't be
   named with it.

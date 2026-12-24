@@ -2,8 +2,8 @@
 
 ## Status
 
-Accepted (2026-12-03). Decided by Mark in the Puddleworks manager thread (his
-answers DQ3 and DQ6, and Q1 to Q3 of the Factory handover, all option a).
+Accepted (2026-12-03). Decided by the owner in the Puddleworks manager thread
+(their answers DQ3 and DQ6, and Q1 to Q3 of the Factory handover, all option a).
 Follows
 [Distribution's ADR 0004](https://github.com/puddle-works/puddleworks-distribution/blob/main/docs/adr/0004-registry-and-desk-distribution.md).
 Decision 4 is replaced by [ADR 0008](0008-public-on-one-yes.md) (2026-12-22): a
@@ -53,10 +53,10 @@ they have tried the published version. swamp now has
   award `repository-verified` then; its grade may stay B until it rescores. Not
   yet checked.
 - Factory's Stagecraft definition (`docs/stagecraft/factory-build.yaml`) follows
-  this too (Mark's answer FUP a, 2026-12-04): its visibility stage keeps the
-  manifest private whatever the choice, its release stage always pushes private,
-  and a new `publication` stage carries out a public decision through the
-  `publication` workflow, only with the name of the person who said yes, and
+  this too (the owner's answer FUP a, 2026-12-04): its visibility stage keeps
+  the manifest private whatever the choice, its release stage always pushes
+  private, and a new `publication` stage carries out a public decision through
+  the `publication` workflow, only with the name of the person who said yes, and
   needs the registry to answer 200. `@swamp/stagecraft` itself is unchanged.
 - Readiness now starts swamp to load the type for every app, not only apps with
   a recipe.

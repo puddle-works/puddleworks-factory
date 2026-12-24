@@ -4,23 +4,23 @@
 
 Proposed (2026-12-24), for Factory 2026.12.24.1, amended for 2026.12.24.2
 (decision 2's second paragraph, decision 6 and the upgrade consequence), under
-Mark's instruction of 24 December: "Published extensions should use the users
-key rather than mine (except where I am the user) - rewrite them so that's how
-they work". Accepted when Mark approves the release. It replaces decision 3 of
-[ADR 0005](0005-our-collectives-per-instance.md).
+the owner's instruction of 24 December: "Published extensions should use the
+users key rather than mine (except where I am the user) - rewrite them so that's
+how they work". Accepted when the owner approves the release. It replaces
+decision 3 of [ADR 0005](0005-our-collectives-per-instance.md).
 
 ## Context
 
 `typeScope` is the collective an instance's apps are published under. It starts
 each app's model type, manifest name and workflow name. Up to 2026.12.22.1 it
-defaulted to `@puddleworks`, Mark's collective. Another team that left it out
-got drafts named `@puddleworks/...`, and `swamp extension push` then refused
+defaulted to `@puddleworks`, the owner's collective. Another team that left it
+out got drafts named `@puddleworks/...`, and `swamp extension push` then refused
 them, because they aren't members of `@puddleworks`. They found out only at
 publish time.
 
 ADR 0005 made `ourCollectives` default to none, but its upgrade gave every
 instance made before 2026.12.09.1 `@puddleworks` and `@mesgme`, so those
-instances still treated Mark's extensions as their own.
+instances still treated the owner's extensions as their own.
 
 swamp accepts a model created or saved without a required global argument: it
 checks only a value that is present, at create and at method run. An instance
@@ -96,15 +96,15 @@ with nothing recorded.
 - After upgrading, an existing instance that set `typeScope` works as before.
   One that relied on the default stops every method, before anything is read or
   written, with the message above until `typeScope` is added with
-  `swamp model edit` or in its YAML file. Mark's instance adds
+  `swamp model edit` or in its YAML file. The owner's instance adds
   `typeScope: "@puddleworks"` if it doesn't have it.
 - An instance the skill made with the old default holds
   `typeScope: "@puddleworks"` and still works on its own. Through the skill it
   stops at step 1 once `factory-build.json` names another collective, until the
   model or the file is fixed. Used directly, outside the skill, it keeps naming
   apps `@puddleworks/…` until its owner edits it: Factory can't tell that value
-  from Mark's own. Stored drafts, assessments and other records are kept and
-  read as before.
+  from the owner's own. Stored drafts, assessments and other records are kept
+  and read as before.
 - An instance made before 2026.12.09.1 that upgrades now counts only its own
   `typeScope` as ours, so `assess` gives a pack or workflow verdict for
   Puddleworks' extensions instead of sending it to a Puddleworks repository. One
@@ -112,12 +112,12 @@ with nothing recorded.
   `@mesgme` it was given when it upgrades to 2026.12.24.2, and does the same. An
   owner who set exactly that list on purpose loses it too, because Factory can't
   tell it from the old upgrade's; they add it back with `swamp model edit`, and
-  no later upgrade removes it. Mark's instance does this if it wants `@mesgme`
-  as its own; `@puddleworks`, its `typeScope`, is ours either way.
+  no later upgrade removes it. The owner's instance does this if it wants
+  `@mesgme` as its own; `@puddleworks`, its `typeScope`, is ours either way.
 - The factory-build skill passes `typeScope=$COLLECTIVE` to every
   `swamp model create`. A `factory-build.json` that names its org, template and
   collective works as before; one that leaves any out stops until it is added.
-  Mark's adds `"org": "puddle-works"`,
+  The owner's adds `"org": "puddle-works"`,
   `"template":
   "puddle-works/puddle-template"` and
   `"collective": "@puddleworks"` if it lacks them.
