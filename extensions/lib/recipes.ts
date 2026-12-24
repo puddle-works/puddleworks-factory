@@ -56,7 +56,11 @@ export type RecipeFit =
   | { reason: string }
   | null;
 
-const CAPTURE = { int: String.raw`\d{1,6}`, repo: String.raw`[\w.-]+/[\w.-]+` };
+// A repo can't end on a full stop, so a closing mark after it stays out (#229).
+const CAPTURE = {
+  int: String.raw`\d{1,6}`,
+  repo: String.raw`[\w.-]+/[\w.-]*[\w-]`,
+};
 const TOKEN = {
   int: String.raw`\b\d{1,6}\b`,
   repo: CAPTURE.repo,
