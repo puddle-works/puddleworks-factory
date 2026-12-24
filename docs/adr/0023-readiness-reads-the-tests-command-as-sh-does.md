@@ -2,7 +2,8 @@
 
 ## Status
 
-Accepted (2026-12-24), for Factory 2026.12.24.7. It closes what was left of
+Accepted (2026-12-24), for Factory 2026.12.24.7, which was not published;
+2026.12.24.8 carries it. It closes what was left of
 [puddleworks-factory#147](https://github.com/puddle-works/puddleworks-factory/issues/147).
 Numbered 0023 because ADR 0022 is the last one taken.
 

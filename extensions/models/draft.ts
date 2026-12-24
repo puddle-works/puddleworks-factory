@@ -3379,7 +3379,7 @@ async function carriedReview(
  */
 export const model = {
   type: "@puddleworks/puddleworks-factory/draft",
-  version: "2026.12.24.7",
+  version: "2026.12.24.8",
   upgrades: [
     {
       toVersion: "2026.10.16.2",
@@ -3915,6 +3915,15 @@ export const model = {
         "0.0.0.0/8, IPv4 written as [::a.b.c.d] or behind the NAT64 prefix " +
         "64:ff9b::, and the local-use NAT64 block 64:ff9b:1::/48. No data " +
         "migration required.",
+      upgradeAttributes: (old: Record<string, unknown>) => old,
+    },
+    {
+      toVersion: "2026.12.24.8",
+      description:
+        "Supersedes 2026.12.24.6 and .7, which were not published, and " +
+        "carries their changes. Factory's own CI creates its draft behavior " +
+        "with a typeScope, so the sandbox dry run and the Stagecraft drive " +
+        "run again; nothing a user runs changes. No data migration required.",
       upgradeAttributes: (old: Record<string, unknown>) => old,
     },
   ],

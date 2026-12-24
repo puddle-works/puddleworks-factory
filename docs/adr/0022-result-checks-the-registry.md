@@ -2,10 +2,10 @@
 
 ## Status
 
-Accepted (2026-12-24), for Factory 2026.12.24.6. The manager took Q161-REG (a)
-for the owner under AUTO-REC (decision Y226); the owner can still reverse it
-before that release is published. Numbered 0022 because other branches hold ADRs
-up to 0021.
+Accepted (2026-12-24), for Factory 2026.12.24.6, which was not published;
+2026.12.24.8 carries it. The manager took Q161-REG (a) for the owner under
+AUTO-REC (decision Y226); the owner can still reverse it before that release is
+published. Numbered 0022 because other branches hold ADRs up to 0021.
 
 ## Context
 
