@@ -3134,7 +3134,7 @@ async function carriedReview(
  */
 export const model = {
   type: "@puddleworks/puddleworks-factory/draft",
-  version: "2026.12.24.2",
+  version: "2026.12.24.3",
   upgrades: [
     {
       toVersion: "2026.10.16.2",
@@ -3596,6 +3596,22 @@ export const model = {
         const { ourCollectives: _given, ...kept } = old;
         return kept;
       },
+    },
+    {
+      toVersion: "2026.12.24.3",
+      description:
+        "A generated repo piece no longer takes a closing full stop (#229). " +
+        "render adds /models/ to the app's .gitignore, so a real run's model " +
+        "instance stays out of the repo and doesn't stop round (#222). round " +
+        "keeps the round before's report as previous, then removes an " +
+        "earlier round's uncommitted report itself, and changed lists a " +
+        "committed acceptance map (#221). readiness blocks skeleton " +
+        "leftovers in an app's models; the skeleton's run returns the " +
+        "result's item type, and its shipped README leaves out a local spec " +
+        "address and the CLAUDE.md link (#219). The skill checks a new " +
+        "repo's Initial commit for a real address (#230). No data migration " +
+        "required: records written before are read as before.",
+      upgradeAttributes: (old: Record<string, unknown>) => old,
     },
   ],
   globalArguments: GlobalArgsSchema,
