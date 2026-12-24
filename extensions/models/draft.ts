@@ -124,7 +124,7 @@ import {
   reportFile,
   type ReviewRound,
 } from "../lib/rounds.ts";
-import { git, type GitRun, realGit } from "../lib/git.ts";
+import { git, type GitRun, gitRunner, gitStatus, realGit } from "../lib/git.ts";
 import {
   APP_DEFINITION_V1,
   type AppDefinition,
@@ -1845,28 +1845,14 @@ async function textFiles(
  */
 async function newCommits(
   root: string,
+  // Never a repo above the checkout.
+  run: GitRun = gitRunner({
+    env: { GIT_CEILING_DIRECTORIES: root.replace(/\/[^/]*$/, "") || "/" },
+  }),
 ): Promise<CommitPeople[] | { error: string }> {
   const git = async (...args: string[]) => {
-    // Only git can list the commits. No shell is involved, and every argument
-    // is fixed here but the checkout's path; the README says visibility and
-    // readiness run git.
-    // swamp-quality-ignore deno-command
-    const out = await new Deno.Command("git", {
-      args: ["-C", root, ...args],
-      // Never a repo above the checkout.
-      env: { GIT_CEILING_DIRECTORIES: root.replace(/\/[^/]*$/, "") || "/" },
-      stdin: "null",
-      stdout: "piped",
-      stderr: "piped",
-      // As realGit: a git that waits, say for a password, is given up on.
-      signal: AbortSignal.timeout(60_000),
-    }).output();
-    const d = new TextDecoder();
-    return {
-      code: out.code,
-      out: d.decode(out.stdout),
-      err: d.decode(out.stderr).trim(),
-    };
+    const out = await run(args, root);
+    return { code: out.code, out: out.stdout, err: out.stderr.trim() };
   };
   try {
     const head = await git("rev-parse", "--verify", "--quiet", "HEAD");
@@ -5124,7 +5110,7 @@ export const model = {
         const assessment = assessVisibility({
           files,
           notRead,
-          commits: await newCommits(root),
+          commits: await newCommits(root, context.runGit),
           quality: args.quality,
           provisionalQuality: args.provisionalQuality,
           repoVisibility: args.repoVisibility,
@@ -5214,11 +5200,7 @@ export const model = {
         }
 
         // A round is of one commit, so what it reviews can be shown later.
-        const dirty = (await git(
-          run,
-          ["status", "--porcelain", "--untracked-files=all"],
-          root,
-        )).split("\n").filter(Boolean).map((l) => l.slice(3))
+        const dirty = (await gitStatus(run, root)).flatMap((e) => e.paths)
           .filter((path) => !REVIEW_OUTPUT.test(path));
         if (dirty.length) {
           throw new Error(
@@ -5332,6 +5314,7 @@ export const model = {
             counts,
           );
           if (carried) {
+            await checkOutputPath(root, file);
             await writeFileIn(`${root}/${file}`, carried.text);
             round = {
               ...base,
@@ -5387,18 +5370,8 @@ export const model = {
         // (#221). A committed report stays.
         if (round.kind === "review") {
           const untracked = new Set(
-            (await git(
-              run,
-              [
-                "status",
-                "--porcelain",
-                "--untracked-files=all",
-                "swamp-extension-review/",
-              ],
-              root,
-            )).split("\n").filter((l) => l.startsWith("?? ")).map((l) =>
-              l.slice(3)
-            ),
+            (await gitStatus(run, root, "swamp-extension-review/"))
+              .filter((e) => e.status === "??").flatMap((e) => e.paths),
           );
           for (const r of rounds) {
             if (r.file !== round.file && untracked.has(r.file)) {
@@ -5517,7 +5490,7 @@ export const model = {
             ...assessVisibility({
               files,
               notRead,
-              commits: await newCommits(root),
+              commits: await newCommits(root, context.runGit),
               quality,
               provisionalQuality: was.provisionalQuality,
               repoVisibility: was.repoVisibility,

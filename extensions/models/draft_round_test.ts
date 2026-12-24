@@ -23,6 +23,7 @@ import {
   approved,
   cleanHistory,
   gitCheckout,
+  gitIn,
   NAMES_FILE,
 } from "../lib/target_testing.ts";
 import {
@@ -254,6 +255,45 @@ Deno.test("round: a change that isn't committed is refused, the reviewer's own f
   });
 });
 
+// puddleworks-factory#157: git quotes a path with special characters, and
+// names a renamed file twice.
+Deno.test("round: a review report that is renamed, or whose name git quotes, isn't a change to commit", async () => {
+  await withDraft(async ({ dir, commit }, ctx) => {
+    await Deno.mkdir(`${dir}/swamp-extension-review`);
+    const report = "x".repeat(200);
+    await Deno.writeTextFile(`${dir}/swamp-extension-review/a.json`, report);
+    await commit("report");
+    await gitIn(
+      dir,
+      "mv",
+      "swamp-extension-review/a.json",
+      "swamp-extension-review/b.json",
+    );
+    await Deno.writeTextFile(
+      `${dir}/swamp-extension-review/c \u00e9.json`,
+      "{}",
+    );
+    await round(ctx);
+    assertEquals(record(ctx).latest.round, 1);
+  });
+});
+
+Deno.test("round: a file renamed into the review folder is a change to commit, by its old name", async () => {
+  await withDraft(async ({ dir, commit }, ctx) => {
+    await Deno.writeTextFile(`${dir}/old notes.md`, "x".repeat(200));
+    await Deno.mkdir(`${dir}/swamp-extension-review`);
+    await commit("notes");
+    await Deno.mkdir(`${dir}/swamp-extension-review`, { recursive: true });
+    await gitIn(dir, "mv", "old notes.md", "swamp-extension-review/n.json");
+    const error = await assertRejects(() => round(ctx), Error);
+    assertStringIncludes(
+      error.message,
+      "so it reviews a commit: old notes.md.",
+    );
+    assertEquals(record(ctx), undefined);
+  });
+});
+
 Deno.test("round: every other dry-run warning, and a published version, is fixed before round 1", async () => {
   await withDraft(async (w, ctx, registry) => {
     registry.warnings = {
@@ -303,6 +343,22 @@ Deno.test("round: asking for the same round again keeps that round's report", as
       report,
       "round 2's own report is kept",
     );
+  });
+});
+
+Deno.test("round: an earlier round's committed report stays, even edited since", async () => {
+  await withDraft(async (w, ctx) => {
+    await round(ctx);
+    const one = record(ctx).latest;
+    await review(w.dir, ctx);
+    await fix(w.dir, 1);
+    await w.commit("fix 1 with round 1's report");
+    const path = `${w.dir}/${one.file}`;
+    const edited = (await Deno.readTextFile(path)) + "\n";
+    await Deno.writeTextFile(path, edited);
+    await round(ctx);
+    assertEquals(record(ctx).latest.round, 2);
+    assertEquals(await Deno.readTextFile(path).catch(() => null), edited);
   });
 });
 
@@ -573,6 +629,36 @@ Deno.test("round: a change that only bumps the version carries the review over",
     assertEquals(report.extension, PKG);
     assertEquals(report.dimensions.length, REVIEW_DIMENSIONS.length);
   });
+});
+
+// puddleworks-factory#157: the carried report is written like every other
+// file, never through a symlink out of the checkout.
+Deno.test("round: a carried report isn't written through a symlink", async () => {
+  const outside = await Deno.makeTempDir({ prefix: "factory-outside-" });
+  try {
+    await withDraft(async (w, ctx, registry) => {
+      await round(ctx);
+      await publish(w, ctx, registry);
+      await bump(w.dir, "2099.1.1.1");
+      await w.commit("Release 2099.1.1.1");
+      const before = record(ctx);
+      await Deno.remove(`${w.dir}/swamp-extension-review`, { recursive: true });
+      await Deno.symlink(outside, `${w.dir}/swamp-extension-review`);
+      await Deno.writeTextFile(
+        `${w.dir}/.git/info/exclude`,
+        "swamp-extension-review\n",
+      );
+      await assertRejects(
+        () => round(ctx),
+        Error,
+        "swamp-extension-review in the checkout is a symlink",
+      );
+      assertEquals([...Deno.readDirSync(outside)], []);
+      assertEquals(record(ctx), before);
+    });
+  } finally {
+    await Deno.remove(outside, { recursive: true });
+  }
 });
 
 // Carrying a review over needs a copy of the checkout. A file that can't be

@@ -334,10 +334,11 @@ in the files, tests included, and in the author, committer and trailers of each
 commit that origin's main does not have yet. Documentation addresses
 (`example.com`, `.example`, `.invalid`, `.test`), no-reply addresses and the
 coding tools' own addresses are allowed. To list those commits, visibility and
-readiness run `git log` in the checkout as a subprocess, without a shell. A
-commit's finding names it and where, like `commit abc1234 (Co-authored-by)`: set
-`git config user.email` to your GitHub no-reply address, then amend or rebase
-the commits main doesn't have yet. `internal-details` refuses home paths,
+readiness run `git log` in the checkout as a subprocess, without a shell. A git
+that gives no answer in 60 seconds is stopped, and the check fails and says so.
+A commit's finding names it and where, like `commit abc1234 (Co-authored-by)`:
+set `git config user.email` to your GitHub no-reply address, then amend or
+rebase the commits main doesn't have yet. `internal-details` refuses home paths,
 internal hosts and private IPs. Spec wording that says it is for one team is
 shown for you to look at, and decides nothing. Secret-looking values in test
 code (`*_test.*`, `test_*`, `tests/`, in a source file) are still scanned but
@@ -447,7 +448,9 @@ dot, also when written as IPv6 or with a trailing dot), keeping the version and
 hash; `CLAUDE.md`, which doesn't ship, keeps the link. Once round 2 is recorded,
 anything that ships is frozen: a later change blocks until it is undone or the
 user grants another round. The summary fits on one screen: confirm publishing
-against it.
+against it. The record hides email addresses in the criteria, the checks done by
+hand, the review's notes and the blockers. Only the agreed example phrases keep
+theirs, since the build result reports each phrase exactly.
 
 Write the build result once the draft is pushed. Add `pullRequest` once the pull
 request is open, and `publishedVersion` with `publishedVisibility` once it is

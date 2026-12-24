@@ -874,9 +874,23 @@ export function assessReadiness(facts: ReadinessFacts): Readiness {
       }
       : null,
   };
-  // The summary is pasted into the PR body, so it names nobody by address.
+  // The record is kept and its summary is pasted into the PR body, so nobody
+  // is named by address. The agreed phrases in `examples` stay as agreed: the
+  // build result reports each exactly.
   return {
     ...result,
+    review: review && {
+      ...review,
+      issues: review.issues.map((i) => ({ ...i, note: hideEmails(i.note) })),
+    },
+    criteria: criteria.map((c) => ({
+      ...c,
+      text: hideEmails(c.text),
+      tests: c.tests.map(hideEmails),
+      manual: hideEmails(c.manual),
+      ...(c.checkedBy ? { checkedBy: hideEmails(c.checkedBy) } : {}),
+    })),
+    blockers: blockers.map(hideEmails),
     summary: hideEmails(summarise(result, facts, outcomePath)),
   };
 }
