@@ -420,10 +420,12 @@ function wrongFor(i: SpecInput): string {
 
 /**
  * Whether a URL's host can only be reached from this machine or its network:
- * loopback, the unspecified address, link-local, a private or shared block
- * (100.64/10), a .local name or a name with no dot. An IPv4 address written
- * as IPv6 (`[::ffff:127.0.0.1]`) counts as that IPv4 address, and a name's
- * trailing dot is ignored. One that isn't a URL counts too, so nothing
+ * loopback, 0.0.0.0/8 and the unspecified address, link-local, a private or
+ * shared block (100.64/10), the local-use NAT64 block (64:ff9b:1::/48), a
+ * .local name or a name with no dot. An IPv4 address written as IPv6
+ * (`[::ffff:127.0.0.1]`, `[::127.0.0.1]` or behind the NAT64 prefix,
+ * `[64:ff9b::127.0.0.1]`) counts as that IPv4 address, and a name's trailing
+ * dot is ignored. One that isn't a URL counts too, so nothing
  * unreadable is published.
  */
 export function localAddress(url: string): boolean {
@@ -434,8 +436,14 @@ export function localAddress(url: string): boolean {
   } catch {
     return true;
   }
-  // URL parsing writes ::ffff:127.0.0.1 as ::ffff:7f00:1.
-  const mapped = host.match(/^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
+  // The local-use NAT64 block 64:ff9b:1::/48 is only routed inside a network.
+  if (/^64:ff9b:1:/.test(host)) return true;
+  // An IPv4 address inside IPv6 counts as that address: mapped (::ffff:),
+  // compatible (::) or behind the NAT64 prefix (64:ff9b::). URL parsing
+  // writes ::ffff:127.0.0.1 as ::ffff:7f00:1.
+  const mapped = host.match(
+    /^(?:::ffff:|::|64:ff9b::)([0-9a-f]{1,4}):([0-9a-f]{1,4})$/,
+  );
   if (mapped) {
     const [hi, lo] = [parseInt(mapped[1], 16), parseInt(mapped[2], 16)];
     host = [hi >> 8, hi & 255, lo >> 8, lo & 255].join(".");
@@ -449,7 +457,7 @@ export function localAddress(url: string): boolean {
   const v4 = host.match(/^(\d+)\.(\d+)\.\d+\.\d+$/);
   if (!v4) return false;
   const [a, b] = [Number(v4[1]), Number(v4[2])];
-  return a === 127 || a === 10 || (a === 192 && b === 168) ||
+  return a === 0 || a === 127 || a === 10 || (a === 192 && b === 168) ||
     (a === 172 && b >= 16 && b <= 31) || (a === 169 && b === 254) ||
     (a === 100 && b >= 64 && b <= 127);
 }

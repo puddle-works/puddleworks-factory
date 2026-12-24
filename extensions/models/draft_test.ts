@@ -1683,6 +1683,16 @@ Deno.test("render: the shipped README leaves out a loopback or private spec addr
       "http://desk:3002/requests/1",
       "http://100.64.0.1/requests/1",
       "http://100.127.255.254/requests/1",
+      // The .4 MC's L2 gaps: IPv4 written as IPv4-compatible IPv6, inside
+      // the NAT64 prefix 64:ff9b::/96, the local-use NAT64 block
+      // 64:ff9b:1::/48, and all of 0.0.0.0/8, "this network".
+      "http://[::127.0.0.1]:3002/requests/1",
+      "http://[::10.0.0.1]/requests/1",
+      "http://[64:ff9b::127.0.0.1]/requests/1",
+      "http://[64:ff9b::192.168.0.5]/requests/1",
+      "http://[64:ff9b:1::8.8.8.8]/requests/1",
+      "http://0.1.2.3/requests/1",
+      "http://0.255.255.255/requests/1",
     ]
   ) {
     const files = fileMap({ ...OBSIDIAN, source: { ...SOURCE, url } });
@@ -1707,6 +1717,10 @@ Deno.test("render: the shipped README leaves out a loopback or private spec addr
       "http://100.128.0.1/r/1",
       "https://example.com./r/1",
       "http://[::ffff:8.8.8.8]/r/1",
+      "http://[64:ff9b::8.8.8.8]/r/1",
+      "http://[::8.8.8.8]/r/1",
+      "http://1.0.0.1/r/1",
+      "http://[64:ff9c::1]/r/1",
     ]
   ) {
     assertStringIncludes(
