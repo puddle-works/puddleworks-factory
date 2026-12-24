@@ -181,6 +181,7 @@ Deno.test("result: a blank pull request or out is left out", async () => {
     assertEquals([...Deno.readDirSync(dir)].map((e) => e.name).sort(), [
       ".git",
       ".github",
+      ".gitignore",
       ".swamp.yaml",
       "CLAUDE.md",
       "LICENSE",

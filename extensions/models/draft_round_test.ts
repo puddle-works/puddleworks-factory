@@ -336,6 +336,35 @@ Deno.test("round: round 2 keeps round 1's uncommitted report as previous, then r
   });
 });
 
+// puddleworks-factory#222: step 7's real run writes the model instance to
+// models/ in the checkout. It is ignored, so git add -A leaves it out and round
+// isn't stopped by it, while the app's own extensions/models/ still counts.
+Deno.test("round: the instance a real run leaves in models/ is ignored, and extensions/models/ is not", async () => {
+  await withDraft(async (w, ctx) => {
+    const instance = `models/@puddleworks/${NAME}/${NAME}-model.yaml`;
+    await Deno.mkdir(`${w.dir}/models/@puddleworks/${NAME}`, {
+      recursive: true,
+    });
+    await Deno.writeTextFile(`${w.dir}/${instance}`, "globalArguments: {}\n");
+    const head = await w.commit("after a real run");
+    const tracked = await new Deno.Command("git", {
+      args: ["-C", w.dir, "ls-files"],
+      stdout: "piped",
+    }).output();
+    const files = new TextDecoder().decode(tracked.stdout).split("\n");
+    assertEquals(files.includes(instance), false, "git add -A leaves it out");
+    assertEquals(files.includes(".gitignore"), true);
+    assertEquals(
+      files.some((f) => f.startsWith("extensions/models/")),
+      true,
+      "the app's own models are still committed",
+    );
+    await round(ctx);
+    assertEquals(record(ctx).latest.round, 1);
+    assertEquals(record(ctx).latest.commit, head);
+  });
+});
+
 // puddleworks-factory#181: Claude runs up to eight rounds without asking.
 Deno.test("round: eight rounds without a yes, then each one more needs it", async () => {
   await withDraft(async (w, ctx) => {

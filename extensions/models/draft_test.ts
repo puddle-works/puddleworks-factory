@@ -131,6 +131,7 @@ function workflowOf(spec: AppSpec, path: string, opts: Opts = {}): any {
 Deno.test("render: produces the extension, its tests, the workflow and the app docs at the repo root", () => {
   assertEquals([...fileMap(OBSIDIAN).keys()].sort(), [
     ".github/workflows/ci.yml",
+    ".gitignore",
     "CLAUDE.md",
     "LICENSE",
     "README.md",
@@ -1233,6 +1234,27 @@ Deno.test("method: an instance without typeScope writes no file and no resource"
   }
 });
 
+// puddleworks-factory#222: the model instance a real run writes to models/
+// stays out of the app repo. render adds the line once, beside the template's.
+Deno.test("method: render adds /models/ to the checkout's .gitignore once, keeping its lines", async () => {
+  const dir = await appRepo();
+  try {
+    await Deno.writeTextFile(`${dir}/.gitignore`, ".swamp/\nnode_modules\n");
+    const ctx = makeContext();
+    await model.methods.render.execute(await approved(renderArgs(dir)), ctx);
+    const once = await Deno.readTextFile(`${dir}/.gitignore`);
+    assertStringIncludes(once, ".swamp/\nnode_modules\n");
+    assertEquals(once.split("\n").filter((l) => l === "/models/").length, 1);
+    await model.methods.render.execute(
+      await approved({ ...renderArgs(dir), overwrite: true }),
+      makeContext(),
+    );
+    assertEquals(await Deno.readTextFile(`${dir}/.gitignore`), once);
+  } finally {
+    await Deno.remove(dir, { recursive: true });
+  }
+});
+
 Deno.test("method: writes every file and records them in a draft resource", async () => {
   const dir = await appRepo();
   try {
@@ -1245,7 +1267,7 @@ Deno.test("method: writes every file and records them in a draft resource", asyn
     assertEquals(ctx.writes.length, 1);
     assertEquals(ctx.writes[0].specName, "draft");
     assertEquals(ctx.writes[0].name, "obsidian-puddle-scanner");
-    assertEquals((ctx.writes[0].data.files as string[]).length, 9);
+    assertEquals((ctx.writes[0].data.files as string[]).length, 10);
     assertEquals(ctx.writes[0].data.repository, REPO);
     assertEquals(ctx.writes[0].data.visibility, "public");
     assertEquals(
@@ -1318,7 +1340,7 @@ Deno.test("method: an existing LICENSE is kept and does not block the draft", as
       false,
       "the record lists the paths written, and this one was not",
     );
-    assertEquals((ctx.writes[0].data.files as string[]).length, 8);
+    assertEquals((ctx.writes[0].data.files as string[]).length, 9);
     assertEquals(ctx.writes[0].data.overwrote, []);
   } finally {
     await Deno.remove(dir, { recursive: true });
@@ -1345,7 +1367,7 @@ Deno.test("method: an existing ci.yml is kept and does not block the draft", asy
       false,
       "the record lists the paths written, and this one was not",
     );
-    assertEquals((ctx.writes[0].data.files as string[]).length, 8);
+    assertEquals((ctx.writes[0].data.files as string[]).length, 9);
   } finally {
     await Deno.remove(dir, { recursive: true });
   }
