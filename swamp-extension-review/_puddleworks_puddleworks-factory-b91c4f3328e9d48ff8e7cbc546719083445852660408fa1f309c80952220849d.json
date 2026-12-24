@@ -1,0 +1,82 @@
+{
+  "extension": "@puddleworks/puddleworks-factory",
+  "version": "2026.12.24.3",
+  "reviewedAt": "2026-12-24T10:05:11Z",
+  "dimensions": [
+    {
+      "id": "credentials-secrets",
+      "verdict": "pass",
+      "note": "Carried forward from rev-pf-d035a35/rev-pf-c93ccc8 (pass); the 6c1e376..4dbad6e delta does not touch this dimension's code paths: recipes.ts CAPTURE, readiness.ts skeletonLeftovers, draft.ts localAddress/agreedAt/renderExtension run signature, a .gitignore DraftFile with existing:'lines', round's changed filter and earlier-report removal, version 2026.12.24.3 with no-op upgrade steps in draft.ts and web.ts, SKILL.md and README.md text, tests. Published git-history-secrets 2026.12.17.2 on a fresh clone at 4dbad6e (RUN-CHECKS a): run c847c4b0-9be8-4137-a9c9-a9340248c9d9, status clean, 418 commits read (= git rev-list --all over 74 remote branches), 0 findings, 14 allowed / 13 fingerprints, none from a delta commit; .git-history-secrets-allow unchanged. Grep of the delta's added lines: no real email, home path, host or token shape. No real sign-in value in any throwaway file (match-only, 0)."
+    },
+    {
+      "id": "logging-quality",
+      "verdict": "pass",
+      "note": "Carried forward from rev-pf-d035a35/rev-pf-c93ccc8 (pass); the 6c1e376..4dbad6e delta does not touch this dimension's code paths: recipes.ts CAPTURE, readiness.ts skeletonLeftovers, draft.ts localAddress/agreedAt/renderExtension run signature, a .gitignore DraftFile with existing:'lines', round's changed filter and earlier-report removal, version 2026.12.24.3 with no-op upgrade steps in draft.ts and web.ts, SKILL.md and README.md text, tests. round's new removal logs nothing new; the existing round log line is unchanged."
+    },
+    {
+      "id": "error-handling",
+      "verdict": "pass",
+      "note": "Carried forward from rev-pf-d035a35/rev-pf-c93ccc8 (pass); the 6c1e376..4dbad6e delta does not touch this dimension's code paths: recipes.ts CAPTURE, readiness.ts skeletonLeftovers, draft.ts localAddress/agreedAt/renderExtension run signature, a .gitignore DraftFile with existing:'lines', round's changed filter and earlier-report removal, version 2026.12.24.3 with no-op upgrade steps in draft.ts and web.ts, SKILL.md and README.md text, tests. New code paths: round's git status uses git() which throws with the failing command; Deno.remove of a listed untracked report; render's lines mode is computed before any write, so a refused draft still writes nothing (draft_test 'a spec that breaks the contract writes nothing' and the record-before-write path unchanged). Follow-up only: a round-1 report that is not valid JSON gives previous=null and is still removed (reviewer probe C)."
+    },
+    {
+      "id": "testing-completeness",
+      "verdict": "issue",
+      "note": "LOW T2: 5 of 18 reviewer mutants survive the full suite (985 pass/1 env-fail each): V2 repo capture may not end on '-' (recipes.ts:62; 'owner/repo-' untested), V7 drop 169.254/16 and V8 drop fc00::/7 + fe80::/10 from localAddress (draft.ts:430-436; only [::1] and IPv4 blocks tested), V11 drop the newline put before the appended lines when .gitignore has no trailing newline (draft.ts:3944-3946), V16 round also removes the current round's own uncommitted report (draft.ts:5279; no test re-asks the same round after its report is written). Smallest fix: add 'inspect owner/repo-' to the whole-capture list; add http://169.254.1.1, http://[fd12::1], http://[fe80::1] to the shipped-README test; a render test with '.swamp/\\nnode_modules' (no newline); a round test that writes round 2's report, asks round 2 again and asserts the report stays. Size S. T1 (rev-pf-c93ccc8) fixed at 91715ef: U11 and U12 now killed by 'assess: upgrading keeps any other ourCollectives list'. 13 of 18 new mutants killed (V1,V3,V4,V5,V6,V9,V10,V12,V13,V14,V15,V17,V18). Suite offline (unshare -rn, deno 2.9.7, deno test -A --permit-no-files as CI): 985 pass, 1 fail = draft_test.ts:1049 chmod case, which passes as uid 1000 without a user namespace (environmental, as rev-pf-c93ccc8). fmt --check and check clean; lint 103 (unchanged)."
+    },
+    {
+      "id": "idempotency-resilience",
+      "verdict": "pass",
+      "note": "Carried forward from rev-pf-d035a35/rev-pf-c93ccc8 (pass); the 6c1e376..4dbad6e delta does not touch this dimension's code paths: recipes.ts CAPTURE, readiness.ts skeletonLeftovers, draft.ts localAddress/agreedAt/renderExtension run signature, a .gitignore DraftFile with existing:'lines', round's changed filter and earlier-report removal, version 2026.12.24.3 with no-op upgrade steps in draft.ts and web.ts, SKILL.md and README.md text, tests. render's .gitignore line is added once: re-render with overwrite leaves the file byte-identical for no file, empty, no trailing newline, CRLF, already present, comment only and negation cases (reviewer probe through model.methods.render). A later swamp repo init --force keeps the appended /models/ line (real swamp). round's removal is idempotent: a re-asked same round keeps its own report (probe D)."
+    },
+    {
+      "id": "api-contracts",
+      "verdict": "pass",
+      "note": "Carried forward from rev-pf-d035a35/rev-pf-c93ccc8 (pass); the 6c1e376..4dbad6e delta does not touch this dimension's code paths: recipes.ts CAPTURE, readiness.ts skeletonLeftovers, draft.ts localAddress/agreedAt/renderExtension run signature, a .gitignore DraftFile with existing:'lines', round's changed filter and earlier-report removal, version 2026.12.24.3 with no-op upgrade steps in draft.ts and web.ts, SKILL.md and README.md text, tests. Generated run now returns Promise<Result[\"items\"]>, matching ResultSchema; generated drafts pass deno check/fmt/lint/tests (acceptance tests). Generated recipe with a repo piece loads through the real published @puddleworks/recipes 2026.12.24.1 (pulled read-only into a throwaway repo, match run offline) with no puddlerouter.yaml warning, and routes 'inspect puddleworks/recipes.' -> 'puddleworks/recipes', '...' -> same, 'owner/my.repo.' -> 'owner/my.repo', 'owner/repo.js' whole, 'peek at owner/repo?' -> 'owner/repo', 'owner/repo-' whole, 'O/R!' -> 'O/R'. Execute/render not run (no app installed)."
+    },
+    {
+      "id": "resource-management",
+      "verdict": "na",
+      "note": "Carried forward from rev-pf-2862b9c (fa59b5f..c93ccc8 changes only draft.ts's version and a new 2026.12.24.2 upgrade step, web.ts's version and a version-only step, manifest version, README.md:140-146, ADR 0009, tests, and the unpackaged .git-history-secrets-allow; full suite rerun offline: 977 pass, 1 environment-caused fail): Carried forward from rev-pf-0f2ea8c (unchanged by 7684139, which touches only draft.ts's method wrapper, NEEDS_TYPESCOPE, assess/render's scope lines, prefill's latest check and the upgrade text, plus SKILL.md, README, ADR 0009 and tests): the delta adds no files, processes, handles or external resources."
+    },
+    {
+      "id": "published-surface-hygiene",
+      "verdict": "issue",
+      "note": "LOW L1: readiness.ts:690 matches '`run` is a stub' on one line, but renderExtension (draft.ts:502-504) wraps the module comment at 77 columns, so for an app name of 58-63 characters the sentence breaks inside the phrase ('`run` is a' / ' * stub:') and readiness misses a left-over stub sentence (reviewer probe over every name length 3-90 via renderDraft + skeletonLeftovers). Smallest fix: match /`run` is a\\s+(?:\\*\\s+)?stub/, or start the sentence on its own jsdoc line. Size S. LOW L2: localAddress (draft.ts:420-437) returns false for http://[::ffff:127.0.0.1]/ (URL gives ::ffff:7f00:1), http://[::]/, http://localhost./, http://capture.local./, single-label hosts (http://mark-mbp:3002) and 100.64.0.0/10 (a Tailscale address), so the shipped README would still link to them. Capture's default 127.0.0.1 and every case #219 names are handled. Smallest fix: strip one trailing dot, treat '::' and ::ffff:-mapped addresses by their IPv4 part, and treat a host without a dot and 100.64/10 as local. Size S. LOW L3: SKILL.md:586 (#230 step 4 line) drops any address containing 'noreply' anywhere, so jane.noreply@corp.example passes as no-reply, and an address without '@' prints whole (fixture repos; realistic GitHub cases print only '\u2026@domain'). Smallest fix: grep -v -E '@users\\.noreply\\.github\\.com$|^noreply@github\\.com$|^$' and sed -E 's/.*@/\u2026@/;t;s/.*/an address with no domain/'. Size S. FB-009: README.md:272-275, :356-361, :382-389, :435-444 and the 2026.12.24.3 upgrade descriptions are true against the code and probes; the shipped README no longer links CLAUDE.md and leaves out a local spec URL while keeping version and hash (CLAUDE.md keeps the link). No ADR contradicts the delta; none is required (round removing an uncommitted earlier report is documented in README :385-386)."
+    },
+    {
+      "id": "schema-strictness",
+      "verdict": "pass",
+      "note": "Carried forward from rev-pf-d035a35/rev-pf-c93ccc8 (pass); the 6c1e376..4dbad6e delta does not touch this dimension's code paths: recipes.ts CAPTURE, readiness.ts skeletonLeftovers, draft.ts localAddress/agreedAt/renderExtension run signature, a .gitignore DraftFile with existing:'lines', round's changed filter and earlier-report removal, version 2026.12.24.3 with no-op upgrade steps in draft.ts and web.ts, SKILL.md and README.md text, tests. #219: readiness blocks an app model with items: z.array(z.unknown()) (single-line form, as deno fmt writes it); method argument and globalArguments schemas unchanged; real-swamp assess with injected settings passed."
+    },
+    {
+      "id": "lifetime-gc",
+      "verdict": "na",
+      "note": "Carried forward from rev-pf-2862b9c (fa59b5f..c93ccc8 changes only draft.ts's version and a new 2026.12.24.2 upgrade step, web.ts's version and a version-only step, manifest version, README.md:140-146, ADR 0009, tests, and the unpackaged .git-history-secrets-allow; full suite rerun offline: 977 pass, 1 environment-caused fail): Carried forward from rev-pf-0f2ea8c (unchanged by 7684139, which touches only draft.ts's method wrapper, NEEDS_TYPESCOPE, assess/render's scope lines, prefill's latest check and the upgrade text, plus SKILL.md, README, ADR 0009 and tests): resource lifetimes and garbage collection are unchanged."
+    },
+    {
+      "id": "crud-completeness",
+      "verdict": "na",
+      "note": "Carried forward from rev-pf-2862b9c (fa59b5f..c93ccc8 changes only draft.ts's version and a new 2026.12.24.2 upgrade step, web.ts's version and a version-only step, manifest version, README.md:140-146, ADR 0009, tests, and the unpackaged .git-history-secrets-allow; full suite rerun offline: 977 pass, 1 environment-caused fail): Carried forward from rev-pf-0f2ea8c (unchanged by 7684139, which touches only draft.ts's method wrapper, NEEDS_TYPESCOPE, assess/render's scope lines, prefill's latest check and the upgrade text, plus SKILL.md, README, ADR 0009 and tests): no resource kind and no create/update/delete path added."
+    },
+    {
+      "id": "preflight-checks",
+      "verdict": "pass",
+      "note": "Carried forward from rev-pf-d035a35/rev-pf-c93ccc8 (pass); the 6c1e376..4dbad6e delta does not touch this dimension's code paths: recipes.ts CAPTURE, readiness.ts skeletonLeftovers, draft.ts localAddress/agreedAt/renderExtension run signature, a .gitignore DraftFile with existing:'lines', round's changed filter and earlier-report removal, version 2026.12.24.3 with no-op upgrade steps in draft.ts and web.ts, SKILL.md and README.md text, tests. #219 adds a readiness blocker for skeleton leftovers in extensions/models/*.ts (not _test.ts); round's dirty check unchanged, and /models/ ignored means a real run's instance no longer trips it (draft_round_test)."
+    },
+    {
+      "id": "instance-names",
+      "verdict": "pass",
+      "note": "Carried forward from rev-pf-d035a35/rev-pf-c93ccc8 (pass); the 6c1e376..4dbad6e delta does not touch this dimension's code paths: recipes.ts CAPTURE, readiness.ts skeletonLeftovers, draft.ts localAddress/agreedAt/renderExtension run signature, a .gitignore DraftFile with existing:'lines', round's changed filter and earlier-report removal, version 2026.12.24.3 with no-op upgrade steps in draft.ts and web.ts, SKILL.md and README.md text, tests. No new writeResource or createFileWriter name; nothing in the delta can produce 'latest'. The tests' stand-in store does not refuse reserved names (it accepts 'latest'); the real store was used for the stale-instance runs."
+    },
+    {
+      "id": "data-access",
+      "verdict": "pass",
+      "note": "Carried forward from rev-pf-d035a35/rev-pf-c93ccc8 (pass); the 6c1e376..4dbad6e delta does not touch this dimension's code paths: recipes.ts CAPTURE, readiness.ts skeletonLeftovers, draft.ts localAddress/agreedAt/renderExtension run signature, a .gitignore DraftFile with existing:'lines', round's changed filter and earlier-report removal, version 2026.12.24.3 with no-op upgrade steps in draft.ts and web.ts, SKILL.md and README.md text, tests. #221: round removes only files that git status --porcelain --untracked-files=all swamp-extension-review/ lists as untracked ('??') AND that equal a recorded round's report file other than the current one; tracked (even modified), ignored, other-package, notes and acceptance-map files stay (reviewer probes A-D through model.methods.round on real git). Paths come from git, so nothing outside swamp-extension-review/ can match. HOOKFIX c: the new read-only git status call uses realGit like the existing dirty check in the same method; the package pins no core.hooksPath and status fires no hook event, so no new exposure (carried)."
+    },
+    {
+      "id": "version-upgrades",
+      "verdict": "pass",
+      "note": "2026.12.24.3: draft.ts and web.ts versions bumped with identity upgrade steps; manifest 2026.12.24.3. Real swamp 20261217.182908.0, offline (unshare -rn), extensions byte-identical to 4dbad6e: draft instances at 2026.12.24.2 (pair, [], key absent) and 2026.12.24.1 (pair, ['@acme-labs']) all ran assess and were saved at 2026.12.24.3; the .24.1 builder pair was dropped (by the .24.2 step), the .24.2 pair kept, other lists kept. A .24.2 instance without typeScope refused with the fix message before any read. web instances at 2026.12.24.2 and 2026.12.24.1 ran serve (succeeded at timeout) and were saved at 2026.12.24.3. No setting became required, so the stale-instance rule's refusal case is the unchanged typeScope one. Fake gh/swamp on PATH logged 0 calls. Mutant V18 (remove the draft .24.3 step) killed by package_test and draft_assess_test."
+    }
+  ]
+}
