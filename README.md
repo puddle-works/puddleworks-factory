@@ -353,8 +353,12 @@ every branch, tag and pull request, and `names` looks for the names in
 read only what its default branch lacks. To do that, visibility and readiness
 run `git` in the checkout and fetch from origin, which stores no branch or tag.
 Old test code and addresses on commits other than this branch's new ones are
-listed as `history-to-see`, for a person to look at. The text of a pull request
-and its CI logs are not read.
+listed as `history-to-see`, for a person to look at. That includes the Initial
+commit GitHub writes when `gh repo create --template` makes the repo, which
+names the account's address unless it keeps it private: the skill checks that
+commit straight after making the repo, offers to replace it before anything else
+is pushed, and names any address left, by domain, in the publish question. The
+text of a pull request and its CI logs are not read.
 
 The manifest and `.github/workflows/ci.yml` must say what was decided before the
 review, since the review is of the content hash and the manifest's visibility is

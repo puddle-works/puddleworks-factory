@@ -578,6 +578,26 @@ Expect `<digits>+<login>@users.noreply.github.com`. If `git -C APP log`
 says `does not have any commits yet`, GitHub is still copying the template:
 wait a few seconds, delete `APP` and clone again.
 
+GitHub writes the repo's first commit itself, before that setting applies,
+naming the account that ran `gh repo create` with the address in its settings.
+Check it now, while replacing it is cheap (Factory issue #230):
+
+```bash
+git -C APP log --format='%ae%n%ce' origin/main | sort -u | grep -v -e 'noreply' -e '^$' | sed 's/.*@/…@/'
+```
+
+Nothing printed means only no-reply addresses. If a domain prints, the commit
+names a real address, and making the repo public in step 12 publishes it; the
+visibility check shows it only as a `history-to-see` signal, since the commit is
+already on `main`. Tell the user, by domain only and never in a record, and
+point them to "Keep my email addresses private" at
+https://github.com/settings/emails. Offer to replace the commit before anything
+else is pushed: on yes, run
+`git -C APP commit --amend --no-edit --reset-author` and
+`git -C APP push --force-with-lease origin HEAD:main`. Nothing else is in the
+repo yet, so nothing is lost. If they say no, say it again in step 12's
+question.
+
 Make the branch with a plain `git worktree add`, beside the checkout, unless
 `draft/NAME` already exists. It may exist on `origin` only (a fresh clone), as
 a local branch with no worktree, or in a worktree already. A worktree whose
@@ -1393,8 +1413,9 @@ and anything to look at before a yes. `VERSION` is the version in it.
 the full commit ID), before the PR is merged, and make the GitHub repo `ORG/NAME`
 public with its whole history, pull requests and CI logs. Say that this can't be
 undone: the package can never go private again, and a problem found later needs a
-new version. When the repo or the package is public already, say so in place of
-that part. For `D` = `private`: publish it privately from that commit, with
+new version. Name each `history-to-see` address by its domain (an Initial
+commit from step 4 included): it goes public with the history. When the repo or
+the package is public already, say so in place of that part. For `D` = `private`: publish it privately from that commit, with
 the reason, how long, and what would make it public in the question.
 
 The yes must come from a named person, the outcome owner or someone who has the
