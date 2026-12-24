@@ -41,6 +41,8 @@ export interface TestRun {
   error?: string;
   /** What readiness could not take from ci.yml for the run, when it ran. */
   note?: string;
+  /** The deno permission flags the tests ran with, from ci.yml. */
+  flags?: string[];
 }
 
 /** Run the app's tests in dir and report each one. */
@@ -375,7 +377,10 @@ export function testPermissions(
  * (`deno test extensions/models/` with the permissions its `ci.yml` gives
  * them, see `testPermissions`), with the junit reporter.
  */
-export function realTests(runSwamp: SwampRun): TestRunner {
+export function realTests(
+  runSwamp: SwampRun,
+  { timeoutMs = 300_000 }: { timeoutMs?: number } = {},
+): TestRunner {
   return async (dir) => {
     const doctor = await runSwamp(["doctor", "extensions", "--json"], dir);
     let deno = "";
@@ -393,11 +398,14 @@ export function realTests(runSwamp: SwampRun): TestRunner {
     }
     const permissions = testPermissions(ci);
     if ("error" in permissions) return { tests: null, ...permissions };
-    const note = permissions.note ? { note: permissions.note } : {};
+    const note = {
+      ...(permissions.note ? { note: permissions.note } : {}),
+      flags: permissions.flags,
+    };
     // The app's own tests, the same command and permissions its CI runs. No
     // shell is involved; the README says readiness runs them.
     // swamp-quality-ignore deno-command
-    const run = await new Deno.Command(deno, {
+    const child = new Deno.Command(deno, {
       args: [
         "test",
         ...permissions.flags,
@@ -408,8 +416,42 @@ export function realTests(runSwamp: SwampRun): TestRunner {
       stdin: "null",
       stdout: "piped",
       stderr: "piped",
-      signal: AbortSignal.timeout(300_000),
-    }).output();
+      // Its own process group: with --allow-run the tests can start
+      // processes, and a timeout stops those too, not only deno (#147).
+      detached: true,
+    }).spawn();
+    const stopAll = (signal: Deno.Signal) => {
+      try {
+        Deno.kill(-child.pid, signal);
+      } catch { /* already gone */ }
+    };
+    let timedOut = false;
+    let killer: ReturnType<typeof setTimeout> | undefined;
+    let gaveUpTimer: ReturnType<typeof setTimeout> | undefined;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      stopAll("SIGTERM");
+      killer = setTimeout(() => stopAll("SIGKILL"), 1_000);
+    }, timeoutMs);
+    // A process that left the group could still hold the pipes.
+    const gaveUp = new Promise<null>((resolve) => {
+      gaveUpTimer = setTimeout(() => resolve(null), timeoutMs + 2_000);
+    });
+    let run: Deno.CommandOutput | null;
+    try {
+      run = await Promise.race([child.output(), gaveUp]);
+    } finally {
+      clearTimeout(timer);
+      clearTimeout(killer);
+      clearTimeout(gaveUpTimer);
+    }
+    if (timedOut || run === null) {
+      return {
+        tests: null,
+        error: `the tests gave no answer in ${timeoutMs / 1000} s`,
+        ...note,
+      };
+    }
     const tests = parseJunit(decoder.decode(run.stdout));
     if (tests.length === 0) {
       return {
