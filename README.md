@@ -269,13 +269,17 @@ draft goes in its root: the extension and its test in `extensions/models/`, the
 workflow in `workflows/`, and `manifest.yaml`, `README.md`, `LICENSE`,
 `.github/workflows/ci.yml` and an app section in `CLAUDE.md`. An existing
 `LICENSE` or `.github/workflows/ci.yml` is kept, and the rest of `CLAUDE.md` is
-left alone. A spec that breaks the contract writes nothing and lists every
-broken rule. Existing files are kept unless you pass `--input overwrite=true`. A
-spec whose text no longer matches `specDigest`, the SHA-256 of the spec a person
-approved, writes nothing: it isn't the spec they approved. Without `specDigest`,
-nothing is written either. The drafted package says `visibility: public`, the
-normal outcome; `--input visibility=private` drafts a private one. Nothing is
-public until a person says yes, once it is built (below).
+left alone. `.gitignore` gets a `/models/` line, after the template's own, if it
+hasn't one: running the app for real creates its model instance there, with
+settings for that machine, so `git add -A` leaves it out and `round` isn't
+stopped by it. `extensions/models/` is still committed. A spec that breaks the
+contract writes nothing and lists every broken rule. Existing files are kept
+unless you pass `--input overwrite=true`. A spec whose text no longer matches
+`specDigest`, the SHA-256 of the spec a person approved, writes nothing: it
+isn't the spec they approved. Without `specDigest`, nothing is written either.
+The drafted package says `visibility: public`, the normal outcome;
+`--input visibility=private` drafts a private one. Nothing is public until a
+person says yes, once it is built (below).
 
 `visibility` and `readiness` run the same checks on the checkout they read,
 against the repository the draft was rendered for, so a later check can't be

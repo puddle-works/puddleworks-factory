@@ -864,7 +864,10 @@ the same tests.
 Then run the workflow once for real, as `W/README.md` says (create the model
 instance, then `swamp workflow run <entryPointRef>`), with settings that work
 on this machine. If a setting needs a credential the user has not given, ask
-for it or skip the run, and say which in the report.
+for it or skip the run, and say which in the report. The instance it creates in
+`W/models/` stays out of the commit: the skeleton's `.gitignore` lists
+`/models/`. If `git -C W status` shows it anyway, the template's `.gitignore`
+was replaced; put the line back rather than commit the instance.
 
 ```bash
 git -C W add -A

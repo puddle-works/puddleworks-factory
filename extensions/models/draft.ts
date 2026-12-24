@@ -208,9 +208,10 @@ export interface DraftFile {
   /**
    * How the file meets one already there. `replace` (the default) needs
    * overwrite=true; `keep` leaves it as it is; `section` places the content
-   * as a marked section (see placeSection).
+   * as a marked section (see placeSection); `lines` adds the content after
+   * the file's own lines unless every line of it is there already.
    */
-  existing?: "replace" | "keep" | "section";
+  existing?: "replace" | "keep" | "section" | "lines";
 }
 
 /** Markers around the app's section of CLAUDE.md. */
@@ -1273,6 +1274,16 @@ export function renderDraft(
       path: CI_FILE,
       content: renderCi(opts),
       existing: "keep",
+    },
+    {
+      // Running the app for real (step 7 of the skill) creates its model
+      // instance under models/, which may hold settings for this machine.
+      // The leading slash keeps extensions/models/ in the repo (#222).
+      path: ".gitignore",
+      content:
+        "# The model instance a real run creates stays on this machine.\n" +
+        "/models/\n",
+      existing: "lines",
     },
     ...(recipeFits
       ? [{
@@ -3868,7 +3879,19 @@ export const model = {
             ? await Deno.readTextFile(path)
             : null;
           const mode = f.existing ?? "replace";
-          if (mode === "section") {
+          if (mode === "lines") {
+            const have = new Set((old ?? "").split("\n"));
+            const needed = f.content.split("\n")
+              .filter((l) => l && !l.startsWith("#"));
+            const text = old === null
+              ? f.content
+              : needed.every((l) => have.has(l))
+              ? null
+              : `${old}${
+                old.endsWith("\n") || old === "" ? "" : "\n"
+              }${f.content}`;
+            writes.push({ file: f.path, path, text });
+          } else if (mode === "section") {
             const placed = placeSection(old, f.content);
             if (placed.replaced) present.push(f.path);
             writes.push({ file: f.path, path, text: placed.text });
