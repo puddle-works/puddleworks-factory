@@ -7,6 +7,10 @@ Proposed (2026-12-09), for
 from the 9 Dec 2026 architecture review. Accepted when Mark merges its pull
 request.
 
+Decision 3 is replaced by [ADR 0009](0009-typescope-has-no-default.md): from
+2026.12.24.1 the upgrade gives an instance with no `ourCollectives` an empty
+list.
+
 ## Context
 
 `assess` decides whether an extension that already does the job is "ours" or

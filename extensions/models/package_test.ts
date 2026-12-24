@@ -882,9 +882,9 @@ Deno.test("package: every model create sets typeScope, since it names the app's 
     );
   }
   assertEquals(
-    readme.includes("collective") && readme.includes("defaults to"),
+    readme.includes("collective") && readme.includes("has no default"),
     true,
-    "README says what typeScope is and what it defaults to",
+    "README says what typeScope is and that it has no default",
   );
   const skillCreates = creates(skill);
   assertEquals(skillCreates.length > 0, true);

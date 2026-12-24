@@ -106,6 +106,7 @@ const FIXED = {
   now: new Date("2026-10-06T12:00:00Z"),
   uuid: "00000000-0000-4000-8000-000000000111",
   repository: REPO,
+  typeScope: "@puddleworks",
 };
 
 type Opts = { typeScope?: string; visibility?: "public" | "private" };
@@ -1123,6 +1124,38 @@ Deno.test("method: a reserved app name writes no file and no resource", async ()
     } finally {
       await Deno.remove(dir, { recursive: true });
     }
+  }
+});
+
+// No app is named for the builder's collective by default (USERKEY).
+Deno.test("render: a draft without typeScope is refused, never named @puddleworks", () => {
+  const { typeScope: _, ...unscoped } = FIXED;
+  let err: unknown;
+  try {
+    renderDraft(OBSIDIAN, unscoped);
+  } catch (e) {
+    err = e;
+  }
+  assertStringIncludes(String((err as Error)?.message), "Set typeScope");
+});
+
+Deno.test("method: an instance without typeScope writes no file and no resource", async () => {
+  const dir = await appRepo();
+  try {
+    const ctx = makeContext();
+    (ctx.globalArgs as { typeScope?: string }).typeScope = undefined;
+    await assertRejects(
+      async () =>
+        model.methods.render.execute(await approved(renderArgs(dir)), ctx),
+      Error,
+      "Set typeScope to the collective",
+    );
+    assertEquals(ctx.writes, []);
+    const names = [];
+    for await (const e of Deno.readDir(dir)) names.push(e.name);
+    assertEquals(names.sort(), [".git", ".swamp.yaml"]);
+  } finally {
+    await Deno.remove(dir, { recursive: true });
   }
 });
 

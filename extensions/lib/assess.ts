@@ -32,13 +32,6 @@ export const FIT_CHECK_TEXT: Record<(typeof FIT_CHECKS)[number], string> = {
 };
 
 /**
- * Puddleworks' own collectives. An instance counts them as ours only when its
- * `ourCollectives` setting names them; instances made before that setting get
- * them by upgrade.
- */
-export const PUDDLEWORKS_COLLECTIVES = ["@puddleworks", "@mesgme"] as const;
-
-/**
  * A registry package name: a scope, then one or more parts, such as
  * `@webframp/github` or `@swamp/aws/ec2`. No part is empty, `.` or `..`.
  */

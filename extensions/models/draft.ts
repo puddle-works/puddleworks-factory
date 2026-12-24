@@ -64,7 +64,6 @@ import {
   CandidateSchema,
   ExtensionNameSchema,
   MatchSchema,
-  PUDDLEWORKS_COLLECTIVES,
 } from "../lib/assess.ts";
 import { changePlan, extensionPlan, specChanges } from "../lib/revision.ts";
 import {
@@ -194,7 +193,7 @@ export interface RenderOptions {
   recipeUuid?: string;
   /** `https://` URL of the app's repository, for the manifest and LICENSE. */
   repository: string;
-  /** Scope for the generated extension type. Defaults to `@puddleworks`. */
+  /** Scope for the generated extension type, the instance's `typeScope`. Required: there is no default. */
   typeScope?: string;
   /** Registry visibility. Defaults to `"private"`. */
   visibility?: "public" | "private";
@@ -1205,7 +1204,7 @@ export function renderDraft(
         `Only ${DRAFTABLE.join(", ")} can be drafted.`,
     );
   }
-  const scope = opts.typeScope ?? "@puddleworks";
+  const scope = scopeOf(opts.typeScope);
   const ref = delivery.entryPointRef ?? name;
   const slug = ref.startsWith(`${scope}/`) ? ref.slice(scope.length + 1) : ref;
   if (!SLUG.test(slug)) {
@@ -1292,16 +1291,36 @@ export function renderDraft(
 // Model
 // ---------------------------------------------------------------------------
 
+/**
+ * What an instance without typeScope is told. There is no default: an app is
+ * named for its user's collective, never the builder's (ADR 0009).
+ */
+export const NEEDS_TYPESCOPE =
+  "Set typeScope to the collective your apps are published under: " +
+  "--global-arg 'typeScope=\\@your-collective' when you create the model, " +
+  "or add typeScope to an existing model's globalArguments. There is no default.";
+
+/** The instance's typeScope; throws NEEDS_TYPESCOPE when it has none. */
+function scopeOf(typeScope: unknown): string {
+  if (typeof typeScope !== "string" || !/^@[a-z0-9-]+$/.test(typeScope)) {
+    throw new Error(NEEDS_TYPESCOPE);
+  }
+  return typeScope;
+}
+
 const GlobalArgsSchema = z.object({
-  /** Scope for generated extension types, e.g. `@puddleworks`. */
-  typeScope: z.string().regex(/^@[a-z0-9-]+$/).default("@puddleworks").describe(
+  /** Scope for generated extension types, e.g. `@your-collective`. Required. */
+  typeScope: z.string({ error: NEEDS_TYPESCOPE }).regex(/^@[a-z0-9-]+$/, {
+    error: NEEDS_TYPESCOPE,
+  }).describe(
     "The collective each app is published under, e.g. @your-collective. It " +
       "starts the app's model type, manifest name and workflow name; " +
-      "swamp extension push refuses one you are not a member of.",
+      "swamp extension push refuses one you are not a member of. Required: " +
+      "there is no default.",
   ),
   /**
    * Collectives besides `typeScope` whose extensions are ours, e.g.
-   * `["@puddleworks", "@mesgme"]` for Puddleworks' own instance.
+   * `["@your-other-collective"]`.
    */
   ourCollectives: z.array(z.string().regex(/^@[a-z0-9-]+$/)).default([])
     .describe(
@@ -3058,7 +3077,7 @@ async function carriedReview(
  */
 export const model = {
   type: "@puddleworks/puddleworks-factory/draft",
-  version: "2026.12.22.1",
+  version: "2026.12.24.1",
   upgrades: [
     {
       toVersion: "2026.10.16.2",
@@ -3451,8 +3470,9 @@ export const model = {
         "Adds the ourCollectives setting: the collectives besides typeScope " +
         "whose extensions assess counts as our own. A new instance has none, " +
         "so @puddleworks and @mesgme are no longer ours for every team. This " +
-        "upgrade gives an existing instance that has no ourCollectives " +
-        "@puddleworks and @mesgme, so its verdicts don't change. " +
+        "upgrade gives an existing instance that has no ourCollectives none " +
+        "(since 2026.12.24.1; before, @puddleworks and @mesgme), so only its " +
+        "own typeScope is ours. " +
         "revise and extend hide an email written anywhere in the outcome " +
         "spec's free text as (email hidden) in the copy and the change " +
         "plan; revise compares the two copies as kept, so its plan lists " +
@@ -3465,9 +3485,7 @@ export const model = {
         "branch on origin, as a local branch or in a worktree, and checks " +
         "the app spec for an email before anything is committed.",
       upgradeAttributes: (old: Record<string, unknown>) =>
-        "ourCollectives" in old
-          ? old
-          : { ...old, ourCollectives: [...PUDDLEWORKS_COLLECTIVES] },
+        "ourCollectives" in old ? old : { ...old, ourCollectives: [] },
     },
     {
       toVersion: "2026.12.22.1",
@@ -3485,6 +3503,17 @@ export const model = {
         "asks for the visibility check again. prefill records who agreed a " +
         "spec as Owner, and revise, extend and reuse keep the outcome spec " +
         "with each person's role in place of their name.",
+      upgradeAttributes: (old: Record<string, unknown>) => old,
+    },
+    {
+      toVersion: "2026.12.24.1",
+      description:
+        "typeScope is required, with no default: an instance that never set " +
+        "it stops every method with a message saying what to set, rather " +
+        "than naming apps for @puddleworks. An instance upgraded from " +
+        "before 2026.12.09.1 gets no ourCollectives, where it was given " +
+        "@puddleworks and @mesgme (ADR 0009). No data migration required: " +
+        "records written before are read as before.",
       upgradeAttributes: (old: Record<string, unknown>) => old,
     },
   ],
@@ -3658,7 +3687,8 @@ export const model = {
         // Ours are the collective this model publishes under, which the
         // README has each user set to their own, and any ourCollectives
         // names. Another team's are not (#186).
-        const { typeScope, ourCollectives = [] } = context.globalArgs;
+        const { ourCollectives = [] } = context.globalArgs;
+        const typeScope = scopeOf(context.globalArgs.typeScope);
         const assessment = assess(
           candidates,
           args.delivery,
@@ -3745,6 +3775,7 @@ export const model = {
         "overwritten unless overwrite=true.",
       arguments: RenderArgsSchema,
       execute: method(async (args: RenderArgs, context: MethodContext) => {
+        const typeScope = scopeOf(context.globalArgs.typeScope);
         const from = sourceLabel(args.spec);
         const root = args.targetDir.replace(/\/+$/, "");
         context.logger.info("Drafting from {source} into {targetDir}", {
@@ -3785,7 +3816,7 @@ export const model = {
           now: new Date(),
           uuid: crypto.randomUUID(),
           repository: args.repository,
-          typeScope: context.globalArgs.typeScope,
+          typeScope,
           visibility: args.visibility,
         });
 
@@ -3841,8 +3872,8 @@ export const model = {
           targetDir: root,
           repository: args.repository,
           visibility: args.visibility,
-          modelType: `${context.globalArgs.typeScope}/${spec.name}`,
-          entryPointRef: `${context.globalArgs.typeScope}/${
+          modelType: `${typeScope}/${spec.name}`,
+          entryPointRef: `${typeScope}/${
             workflow.slice("workflows/workflow-".length, -".yaml".length)
           }`,
           files: writes.filter((w) => w.text !== null).map((w) => w.file),

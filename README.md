@@ -114,7 +114,8 @@ swamp model create @puddleworks/puddleworks-factory/draft puddleworks-factory --
 ```
 
 `typeScope` is the collective each app is published under: it starts the app's
-model type, manifest name and workflow name. It defaults to `@puddleworks`, and
+model type, manifest name and workflow name. It is required and has no default:
+a model without it stops every method with a message saying what to set, and
 `swamp extension push` refuses a package named for a collective you are not a
 member of. `assess` counts an extension as one of our own, to write a recipe in
 its repo or to extend it, when its collective is the model's `typeScope` or one
@@ -122,10 +123,16 @@ the model's `ourCollectives` lists. `ourCollectives` defaults to none, so
 another team's extensions, Puddleworks' included, are external. To count another
 collective of yours, add
 `--global-arg 'ourCollectives:json=["@YOUR-OTHER-COLLECTIVE"]'` when you create
-the model. An instance made before Factory 2026.12.09.1 is given `@puddleworks`
-and `@mesgme` when it upgrades, so its verdicts don't change; remove them from
-its definition if they aren't yours
-([ADR 0005](https://github.com/puddle-works/puddleworks-factory/blob/main/docs/adr/0005-our-collectives-per-instance.md)).
+the model.
+
+Until 2026.12.24.1, `typeScope` defaulted to `@puddleworks`, Puddleworks' own
+collective, and an instance made before 2026.12.09.1 was given `@puddleworks`
+and `@mesgme` as its own when it upgraded. If you upgrade from an earlier
+version and never set `typeScope`, add it to your model's definition: until you
+do, every method stops before writing anything. An instance that upgrades now
+gets no other collectives; one that was given `@puddleworks` and `@mesgme`
+before keeps them until you remove them from its definition
+([ADR 0009](https://github.com/puddle-works/puddleworks-factory/blob/main/docs/adr/0009-typescope-has-no-default.md)).
 
 ### Before your first build
 

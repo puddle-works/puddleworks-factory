@@ -341,9 +341,9 @@ Deno.test("assess: ourCollectives defaults to none besides typeScope", () => {
   );
 });
 
-// Instances made before ourCollectives keep today's list, so nothing changes
-// for them.
-Deno.test("assess: the upgrade gives an existing instance @puddleworks and @mesgme", () => {
+// An instance made before ourCollectives gets none of the builder's
+// collectives: only its own typeScope is ours (USERKEY).
+Deno.test("assess: the upgrade gives an existing instance no other collectives", () => {
   const n = (v: string) => v.split(".").map(Number);
   const after = (a: string, b: string) => {
     const [x, y] = [n(a), n(b)];
@@ -355,10 +355,38 @@ Deno.test("assess: the upgrade gives an existing instance @puddleworks and @mesg
       .reduce((args, u) => u.upgradeAttributes(args), old);
   assertEquals(upgrade({ typeScope: "@acme" }), {
     typeScope: "@acme",
-    ourCollectives: ["@puddleworks", "@mesgme"],
+    ourCollectives: [],
   });
+  // No typeScope is made up for an instance that never set one.
+  assertEquals(upgrade({}), { ourCollectives: [] });
   assertEquals(
     upgrade({ typeScope: "@acme", ourCollectives: ["@acme-labs"] }),
     { typeScope: "@acme", ourCollectives: ["@acme-labs"] },
   );
+});
+
+// typeScope names every app's collective; a missing one never becomes the
+// builder's @puddleworks (USERKEY).
+Deno.test("assess: typeScope is required, with no default", () => {
+  for (const args of [{}, { ourCollectives: [] }]) {
+    const r = model.globalArguments.safeParse(args);
+    assertEquals(r.success, false);
+    const text = JSON.stringify(r.error?.issues);
+    assertStringIncludes(text, "typeScope");
+    assertStringIncludes(text, "There is no default");
+    assertEquals(text.includes("@puddleworks"), false);
+  }
+});
+
+Deno.test("assess: an instance without typeScope writes nothing and says what to set", async () => {
+  await withCandidates("[]", async (candidates, matches) => {
+    const ctx = makeContext();
+    (ctx.globalArgs as { typeScope?: string }).typeScope = undefined;
+    await assertRejects(
+      () => run(ctx, { candidates, matches }),
+      Error,
+      "Set typeScope to the collective",
+    );
+    assertEquals(ctx.writes, []);
+  });
 });
