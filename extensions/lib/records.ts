@@ -288,8 +288,9 @@ export const AssessmentSchema = z.object({
   verdict: z.enum(VERDICTS),
   /**
    * What the verdict uses, when it uses something: an existing method, or
-   * for extend-our-extension the extension to add to, whose method is null
-   * (it doesn't exist yet), and whose type is null when none was looked at.
+   * for extend-our-extension the extension to change, at its closest home
+   * method, or with method null (the change adds one) when the builder named
+   * it with no home candidate; its type is then null when none was looked at.
    */
   chosen: z.object({
     extension: z.string(),

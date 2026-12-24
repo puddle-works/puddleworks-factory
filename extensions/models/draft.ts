@@ -2345,11 +2345,12 @@ function latestAgreed(
  * Where step 2's assessment says the change goes (#168): the extension, its
  * closest method (null to add one) and the checks that method failed. Null
  * when no assessment was named. One that isn't there, can't be read, or
- * isn't to extend this app is refused.
+ * isn't to extend `extension`, this app's whole package name, is refused.
  */
 async function assessedChange(
   context: MethodContext,
   args: { name: string; assessment?: string },
+  extension: string,
 ): Promise<ChangeAt | null> {
   if (args.assessment === undefined) return null;
   const instance = `${RESOURCE_PREFIX.assessment}${args.assessment}`;
@@ -2363,8 +2364,12 @@ async function assessedChange(
     );
   }
   const { verdict, chosen, candidates } = parsed.data;
-  const app = chosen?.extension.slice(chosen.extension.indexOf("/") + 1);
-  if (verdict !== "extend-our-extension" || !chosen || app !== args.name) {
+  // The whole name: the same app name in another collective is another
+  // extension.
+  if (
+    verdict !== "extend-our-extension" || !chosen ||
+    chosen.extension !== extension
+  ) {
     throw new Error(
       `${instance} is ${verdict}${
         chosen ? ` of ${chosen.extension}` : ""
@@ -4762,7 +4767,11 @@ export const model = {
               "without needsOutOfScope. Nothing was written.",
           );
         }
-        const where = await assessedChange(context, args);
+        const where = await assessedChange(
+          context,
+          args,
+          draft.data.modelType,
+        );
         keptId(id, "The outcome spec's request.id");
         const dir = requestDir(id);
         const to = now.specification.version;

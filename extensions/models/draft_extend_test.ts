@@ -1137,6 +1137,7 @@ async function assessB(
   as: string,
   extension = `@puddleworks/${NAME}`,
   failed: string[] = ["inputs", "output"],
+  ourCollectives: string[] = [],
 ) {
   const dir = await Deno.makeTempDir({ prefix: "factory-extend-assess-" });
   try {
@@ -1167,7 +1168,7 @@ async function assessB(
         delivery: "packaged_script",
         name: as,
       }),
-      ctx,
+      { ...ctx, globalArgs: { ...ctx.globalArgs, ourCollectives } },
     );
   } finally {
     await Deno.remove(dir, { recursive: true });
@@ -1216,6 +1217,33 @@ Deno.test("extend: an assessment that isn't there, or isn't to extend this app, 
       },
       Error,
       "@puddleworks/other-app",
+    );
+    // Review rev-pf-bc8cbc2 X1: the same name in another of our collectives
+    // is another extension.
+    await assessB(ctx, "twin", `@mesgme/${NAME}`, ["output"], ["@mesgme"]);
+    assertEquals(
+      (ctx.store.get("assessment-twin") as { verdict: string }).verdict,
+      "extend-our-extension",
+    );
+    await assertRejects(
+      async () => {
+        await run(ctx, { outcomeSpec: await requestB(), assessment: "twin" });
+      },
+      Error,
+      `@mesgme/${NAME}`,
+    );
+    // T4: an exact fit in this app is a recipe to write, not a change.
+    await assessB(ctx, "fits", `@puddleworks/${NAME}`, []);
+    assertEquals(
+      (ctx.store.get("assessment-fits") as { verdict: string }).verdict,
+      "recipe-in-our-extension",
+    );
+    await assertRejects(
+      async () => {
+        await run(ctx, { outcomeSpec: await requestB(), assessment: "fits" });
+      },
+      Error,
+      "recipe-in-our-extension",
     );
     assertEquals(await snapshot(dir), before);
     assertEquals(ctx.store.has(`requests-${NAME}`), false);

@@ -507,6 +507,24 @@ Deno.test("recipe in the repo: a later request's phrases come first, then every 
   assertEquals(found.blockers, []);
 });
 
+// Review rev-pf-bc8cbc2 T4: a phrase two other requests agreed is named for
+// the first of them, in the order the folders are read.
+Deno.test("recipe in the repo: a phrase two other requests agreed names the first", () => {
+  const outcome = (phrase: string) =>
+    JSON.stringify({
+      specification: { version: 1, recipe: { examples: [{ phrase }] } },
+    });
+  const found = assessRecipe(
+    repo({
+      "spec/requests/req-d/outcome-spec.v1.json": outcome("close lead 4"),
+      "spec/requests/req-c/outcome-spec.v1.json": outcome("close lead 4"),
+    }),
+    DRAFT,
+  );
+  assertEquals(found.from, { "close lead 4": "spec/requests/req-c" });
+  assertEquals(found.phrases.filter((p) => p === "close lead 4").length, 1);
+});
+
 Deno.test("recipe in the repo: building the first request again still checks a later request's phrases", () => {
   const outcome = (phrase: string) =>
     JSON.stringify({
