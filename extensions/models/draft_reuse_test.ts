@@ -234,6 +234,18 @@ Deno.test("reuse: records what stands in for the draft, and copies the outcome s
   });
 });
 
+Deno.test("reuse: the name latest, which swamp keeps, is refused and nothing is recorded", async () => {
+  await withExisting(async (w, ctx) => {
+    await assertRejects(
+      () => reuse(ctx, w, { name: "latest" }),
+      Error,
+      "swamp keeps for itself",
+    );
+    assertEquals([...ctx.store.keys()], []);
+    await assertRejects(() => Deno.stat(`${w.sp}/outcome-spec.v1.json`));
+  });
+});
+
 Deno.test("reuse: written once, in a scratch folder outside the checkout", async () => {
   await withExisting(async (w, ctx) => {
     await assertRejects(

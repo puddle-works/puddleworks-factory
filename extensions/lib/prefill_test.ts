@@ -107,6 +107,15 @@ Deno.test("prefill: a suggested name with a reserved prefix is flagged to change
   }
 });
 
+Deno.test("prefill: a suggested name of latest, which swamp keeps, is flagged", () => {
+  const outcome = structuredClone(OUTCOME);
+  outcome.request.title = "Latest";
+  const { spec, toDecide } = prefillAppSpec(outcome);
+  assertEquals(spec.name, "latest");
+  const name = toDecide.find((t) => t.startsWith("name:"))!;
+  assertStringIncludes(name, "swamp keeps for itself");
+});
+
 Deno.test("prefill: a suggested name a built-in recipe has is flagged to change", () => {
   const outcome = structuredClone(OUTCOME);
   outcome.request.title = "Git status";

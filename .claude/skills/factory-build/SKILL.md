@@ -85,14 +85,14 @@ Read these before step 1, from `factory-build.json` at the root of the swamp
 repo you run from (a key it leaves out keeps its default). An argument to
 `/factory-build` (`org=acme`) overrides both for that run. With no
 `factory-build.json`, the block below stops unless the arguments give `org` and
-`collective`: the defaults are Puddleworks' settings, and a first build for
-another team must not take them. `collective` has no default at all: a
-`factory-build.json` without it stops too.
+`collective`. `org`, `template` and `collective` have no default at all: a
+`factory-build.json` without any of them stops too, so no build is made in
+Puddleworks' organisation, from its template or under its collective.
 
 | Key          | Default                         | What it sets                                                  |
 | ------------ | ------------------------------- | ------------------------------------------------------------- |
-| `org`        | `puddle-works`                  | GitHub organisation or user that owns each app repo           |
-| `template`   | `puddle-works/puddle-template`  | Template repo each app repo is made from                      |
+| `org`        | none: required                  | GitHub organisation or user that owns each app repo           |
+| `template`   | none: required                  | Template repo each app repo is made from                      |
 | `secrets`    | `SWAMP_API_KEY`, `SWAMP_SIGNIN_TOKEN` | Org Actions secrets granted to a new repo; `[]` grants none |
 | `collective` | none: required                  | Collective the apps are published under (`typeScope`)         |
 | `engine`     | `steps`                         | `steps` follows the steps below; `stagecraft` drives a Stagecraft work item (see Driving Stagecraft) |
@@ -100,15 +100,15 @@ another team must not take them. `collective` has no default at all: a
 
 ```bash
 O='{}'   # the arguments given to /factory-build, e.g. O='{"org":"acme"}'
-D='{"org":"puddle-works","template":"puddle-works/puddle-template",
-    "secrets":["SWAMP_API_KEY","SWAMP_SIGNIN_TOKEN"],
+D='{"secrets":["SWAMP_API_KEY","SWAMP_SIGNIN_TOKEN"],
     "engine":"steps","reviewers":"subagent"}'
 F='{}'; if [ -f factory-build.json ]; then F=$(cat factory-build.json); fi
 S=$(jq -es --argjson a "$O" 'select(length == 2) |
     (.[1] | objects) as $o | .[0] * $o * $a |
     def ok($re): type == "string" and test($re);
-    select((.org | ok("^[A-Za-z0-9][A-Za-z0-9-]*$")) and
-      (.template | ok("^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+$")) and
+    select(((has("org") | not) or (.org | ok("^[A-Za-z0-9][A-Za-z0-9-]*$"))) and
+      ((has("template") | not) or
+        (.template | ok("^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+$"))) and
       ((has("collective") | not) or (.collective | ok("^@[a-z0-9-]+$"))) and
       (.engine | IN("steps", "stagecraft")) and
       (.reviewers | IN("subagent", "herdr")) and
@@ -120,6 +120,10 @@ S=$(jq -es --argjson a "$O" 'select(length == 2) |
   echo "no factory-build.json here: ask the user which GitHub organisation owns their app repos and which collective they publish under, and write both to factory-build.json (org= and collective= in the arguments do for one run)" >&2; exit 1; }
 jq -e 'has("collective")' <<<"$S" >/dev/null || {
   echo "factory-build.json has no collective: ask the user which collective they publish under and add \"collective\": \"@COLLECTIVE\" to factory-build.json (collective= in the arguments does for one run). There is no default." >&2; exit 1; }
+jq -e 'has("org")' <<<"$S" >/dev/null || {
+  echo "factory-build.json has no org: ask the user which GitHub organisation or user owns their app repos and add \"org\": \"ORG\" to factory-build.json (org= in the arguments does for one run). There is no default." >&2; exit 1; }
+jq -e 'has("template")' <<<"$S" >/dev/null || {
+  echo "factory-build.json has no template: ask the user which template repo (owner/name) their app repos are made from and add \"template\": \"OWNER/NAME\" to factory-build.json (template= in the arguments does for one run). There is no default." >&2; exit 1; }
 ORG=$(jq -r .org <<<"$S"); TEMPLATE=$(jq -r .template <<<"$S")
 SECRETS=$(jq -r '.secrets | join(" ")' <<<"$S"); COLLECTIVE=$(jq -r .collective <<<"$S")
 ENGINE=$(jq -r .engine <<<"$S"); REVIEWERS=$(jq -r .reviewers <<<"$S")
@@ -134,10 +138,12 @@ the arguments to be fixed. Don't carry on with the defaults.
 
 When it stops because there is no `factory-build.json`, ask the user with
 `AskUserQuestion` for the GitHub organisation (or user) that will own each app
-repo and the collective the apps are published under, offering no answer as
-the default. Write what they say to `factory-build.json` at the swamp repo
-root, `{"org": "ORG", "collective": "@COLLECTIVE"}`, adding `template` if
-their template repo is not the default, and run the block again.
+repo, the template repo each app repo is made from, and the collective the
+apps are published under, offering no answer as the default. Write what they
+say to `factory-build.json` at the swamp repo root,
+`{"org": "ORG", "template": "OWNER/NAME", "collective": "@COLLECTIVE"}`, and
+run the block again. The template must meet the requirements below; Factory
+doesn't pick one for them.
 
 The template must give each app a `Makefile` with `test`, `contracts-check`,
 `guardrails-check` and `publish` targets, and a `contracts.ts`.
@@ -252,6 +258,18 @@ swamp model get puddleworks-factory --json 2>&1 | jq -r '.type // .error'
 ```bash
 swamp model create @puddleworks/puddleworks-factory/draft puddleworks-factory --global-arg "typeScope=\\$COLLECTIVE" --json | jq -r .type
 ```
+
+Then check that the model publishes under the same collective as the settings.
+A model made before Factory 2026.12.24.1 may hold `typeScope` `@puddleworks`,
+the old default, even after `factory-build.json` names another collective:
+
+```bash
+T=$(swamp model get puddleworks-factory --json 2>/dev/null | jq -r '.globalArguments.typeScope // ""')
+[ "$T" = "$COLLECTIVE" ] || {
+  echo "the puddleworks-factory model publishes under ${T:-no collective}, but the settings say $COLLECTIVE: run swamp model edit puddleworks-factory and set typeScope: \"$COLLECTIVE\" under globalArguments, or fix collective in factory-build.json, whichever is wrong" >&2; exit 1; }
+```
+
+If it stops, show the user the message and wait until one of the two is fixed.
 
 Then check what a first build needs, so nothing is found missing partway
 through. Run the Settings block first, put the desk's absolute path in place of

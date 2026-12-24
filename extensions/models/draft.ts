@@ -88,6 +88,7 @@ import {
   reservedPrefix,
   RESOURCE_PREFIX,
   secretNameProblem,
+  SWAMP_RESERVED_NAME,
 } from "../lib/names.ts";
 import {
   assessVisibility,
@@ -1296,9 +1297,12 @@ export function renderDraft(
  * named for its user's collective, never the builder's (ADR 0009).
  */
 export const NEEDS_TYPESCOPE =
-  "Set typeScope to the collective your apps are published under: " +
-  "--global-arg 'typeScope=\\@your-collective' when you create the model, " +
-  "or add typeScope to an existing model's globalArguments. There is no default.";
+  "This model has no typeScope, the collective your apps are published " +
+  "under, so it can't run; there is no default. For a model that already " +
+  "exists, run swamp model edit <model name> and add typeScope: " +
+  '"@your-collective" under globalArguments (or add that line to the ' +
+  "model's YAML file under models/). For a new model, pass --global-arg " +
+  "'typeScope=\\@your-collective' to swamp model create.";
 
 /** The instance's typeScope; throws NEEDS_TYPESCOPE when it has none. */
 function scopeOf(typeScope: unknown): string {
@@ -2108,13 +2112,16 @@ function safeError(e: unknown): Error {
 
 /**
  * A method's execute, run with a guarded context, so what it logs, records
- * and throws keeps no secret.
+ * and throws keeps no secret. Every method first refuses an instance with no
+ * usable typeScope, before it reads, writes or calls anything: swamp checks
+ * the setting when a model is created, not when an upgraded one runs.
  */
 function method<A>(
   run: (args: A, context: MethodContext) => Promise<{ dataHandles: unknown[] }>,
 ) {
   return async (args: A, context: MethodContext) => {
     try {
+      scopeOf(context.globalArgs?.typeScope);
       return await run(args, guarded(context));
     } catch (e) {
       throw safeError(e);
@@ -3508,14 +3515,17 @@ export const model = {
     {
       toVersion: "2026.12.24.1",
       description:
-        "typeScope is required, with no default: an instance that never set " +
-        "it stops every method with a message saying what to set, rather " +
-        "than naming apps for @puddleworks. An instance upgraded from " +
-        "before 2026.12.09.1 gets no ourCollectives, where it was given " +
-        "@puddleworks and @mesgme (ADR 0009). render, prefill and reuse " +
-        "refuse the app name latest, which swamp keeps, before anything is " +
-        "written. The factory-build skill stops on a factory-build.json " +
-        "without collective. No data migration required: " +
+        "typeScope is required, with no default: every method of an " +
+        "instance without a usable typeScope stops before it reads, writes " +
+        "or calls anything, with a message saying how to add it (swamp " +
+        "model edit), rather than naming apps for @puddleworks. An instance " +
+        "upgraded from before 2026.12.09.1 gets no ourCollectives, where it " +
+        "was given @puddleworks and @mesgme (ADR 0009). render, prefill and " +
+        "reuse refuse the app name latest, which swamp keeps, before " +
+        "anything is written. The factory-build skill stops on a " +
+        "factory-build.json without org, template or collective, and on a " +
+        "model whose typeScope isn't the collective. No data migration " +
+        "required: " +
         "records written before are read as before.",
       upgradeAttributes: (old: Record<string, unknown>) => old,
     },
@@ -3690,8 +3700,7 @@ export const model = {
         // Ours are the collective this model publishes under, which the
         // README has each user set to their own, and any ourCollectives
         // names. Another team's are not (#186).
-        const { ourCollectives = [] } = context.globalArgs;
-        const typeScope = scopeOf(context.globalArgs.typeScope);
+        const { typeScope, ourCollectives = [] } = context.globalArgs;
         const assessment = assess(
           candidates,
           args.delivery,
@@ -3745,6 +3754,11 @@ export const model = {
           );
         }
         const { spec, toDecide, warnings } = prefillAppSpec(outcome);
+        // swamp keeps the name latest, so a draft could never be recorded
+        // under it; refuse before the starter spec is written.
+        if (spec.name === SWAMP_RESERVED_NAME) {
+          throw new Error(reservedNameProblem(spec.name, SWAMP_RESERVED_NAME));
+        }
         const record = checkedResource("prefill", {
           name: spec.name,
           specSource: source,
@@ -3778,7 +3792,7 @@ export const model = {
         "overwritten unless overwrite=true.",
       arguments: RenderArgsSchema,
       execute: method(async (args: RenderArgs, context: MethodContext) => {
-        const typeScope = scopeOf(context.globalArgs.typeScope);
+        const { typeScope } = context.globalArgs;
         const from = sourceLabel(args.spec);
         const root = args.targetDir.replace(/\/+$/, "");
         context.logger.info("Drafting from {source} into {targetDir}", {

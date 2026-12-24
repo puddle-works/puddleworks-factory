@@ -68,6 +68,26 @@ Deno.test("prefill: writes a starter app spec to out", async () => {
   });
 });
 
+Deno.test("prefill: a title that slugs to latest writes no file and no record", async () => {
+  await inTempDir(async (dir) => {
+    const outcome = JSON.parse(OUTCOME_TEXT);
+    outcome.request.title = "Latest";
+    const out = `${dir}/new/app-spec.json`;
+    const ctx = makeContext();
+    await assertRejects(
+      () =>
+        model.methods.prefill.execute(
+          args(out, { outcomeSpec: JSON.stringify(outcome) }),
+          ctx,
+        ),
+      Error,
+      "swamp keeps for itself",
+    );
+    assertEquals(ctx.writes, []);
+    assertEquals([...Deno.readDirSync(dir)], []);
+  });
+});
+
 Deno.test("prefill: an out with no directory writes only that file", async () => {
   await inTempDir(async (dir) => {
     const cwd = Deno.cwd();

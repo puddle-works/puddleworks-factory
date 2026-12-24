@@ -373,7 +373,7 @@ Deno.test("assess: typeScope is required, with no default", () => {
     assertEquals(r.success, false);
     const text = JSON.stringify(r.error?.issues);
     assertStringIncludes(text, "typeScope");
-    assertStringIncludes(text, "There is no default");
+    assertStringIncludes(text, "there is no default");
     assertEquals(text.includes("@puddleworks"), false);
   }
 });
@@ -385,7 +385,7 @@ Deno.test("assess: an instance without typeScope writes nothing and says what to
     await assertRejects(
       () => run(ctx, { candidates, matches }),
       Error,
-      "Set typeScope to the collective",
+      "This model has no typeScope",
     );
     assertEquals(ctx.writes, []);
   });

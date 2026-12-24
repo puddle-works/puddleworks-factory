@@ -1167,7 +1167,50 @@ Deno.test("render: a draft without typeScope is refused, never named @puddlework
   } catch (e) {
     err = e;
   }
-  assertStringIncludes(String((err as Error)?.message), "Set typeScope");
+  assertStringIncludes(
+    String((err as Error)?.message),
+    "This model has no typeScope",
+  );
+});
+
+// swamp checks required settings when a model is created, not when an
+// upgraded one runs: every method refuses an instance whose saved
+// typeScope is missing or unusable, before it reads, writes or calls anything.
+Deno.test("method: every method refuses an instance with no usable typeScope, touching nothing", async () => {
+  const calls: string[] = [];
+  const touch = (what: string) => () => {
+    calls.push(what);
+    throw new Error(`touched ${what}`);
+  };
+  const reads = stub(io, "readTextFile", touch("io.readTextFile"));
+  const fetches = stub(io, "fetch", touch("io.fetch"));
+  try {
+    const names = Object.keys(model.methods);
+    assertEquals(names.length, 12);
+    for (
+      const globalArgs of [{}, { typeScope: "puddleworks" }, {
+        typeScope: "@Bad",
+      }, { typeScope: "@acme/x" }]
+    ) {
+      for (const name of names) {
+        const ctx = new Proxy({ globalArgs }, {
+          get: (t, k) =>
+            k in t ? t[k as "globalArgs"] : touch(`ctx.${String(k)}`),
+        });
+        await assertRejects(
+          // deno-lint-ignore no-explicit-any
+          () => (model.methods as any)[name].execute({}, ctx),
+          Error,
+          "This model has no typeScope",
+          `${name} ${JSON.stringify(globalArgs)}`,
+        );
+      }
+    }
+    assertEquals(calls, []);
+  } finally {
+    reads.restore();
+    fetches.restore();
+  }
 });
 
 Deno.test("method: an instance without typeScope writes no file and no resource", async () => {
@@ -1179,7 +1222,7 @@ Deno.test("method: an instance without typeScope writes no file and no resource"
       async () =>
         model.methods.render.execute(await approved(renderArgs(dir)), ctx),
       Error,
-      "Set typeScope to the collective",
+      "This model has no typeScope",
     );
     assertEquals(ctx.writes, []);
     const names = [];

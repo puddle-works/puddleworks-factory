@@ -114,24 +114,31 @@ swamp model create @puddleworks/puddleworks-factory/draft puddleworks-factory --
 ```
 
 `typeScope` is the collective each app is published under: it starts the app's
-model type, manifest name and workflow name. It is required and has no default:
-a model without it stops every method with a message saying what to set, and
-`swamp extension push` refuses a package named for a collective you are not a
-member of. `assess` counts an extension as one of our own, to write a recipe in
-its repo or to extend it, when its collective is the model's `typeScope` or one
-the model's `ourCollectives` lists. `ourCollectives` defaults to none, so
-another team's extensions, Puddleworks' included, are external. To count another
-collective of yours, add
-`--global-arg 'ourCollectives:json=["@YOUR-OTHER-COLLECTIVE"]'` when you create
-the model.
+model type, manifest name and workflow name. It is required and has no default.
+swamp checks it only when you create a model, so Factory checks it again: every
+method of a model without a usable `typeScope` stops before it reads, writes or
+calls anything, with a message saying how to add it. `swamp extension push`
+refuses a package named for a collective you are not a member of. `assess`
+counts an extension as one of our own, to write a recipe in its repo or to
+extend it, when its collective is the model's `typeScope` or one the model's
+`ourCollectives` lists. `ourCollectives` defaults to none, so another team's
+extensions, Puddleworks' included, are external. To count another collective of
+yours, add `--global-arg 'ourCollectives:json=["@YOUR-OTHER-COLLECTIVE"]'` when
+you create the model.
 
 Until 2026.12.24.1, `typeScope` defaulted to `@puddleworks`, Puddleworks' own
 collective, and an instance made before 2026.12.09.1 was given `@puddleworks`
 and `@mesgme` as its own when it upgraded. If you upgrade from an earlier
-version and never set `typeScope`, add it to your model's definition: until you
-do, every method stops before writing anything. An instance that upgrades now
-gets no other collectives; one that was given `@puddleworks` and `@mesgme`
-before keeps them until you remove them from its definition
+version and never set `typeScope`, every method stops until you add it. Run
+`swamp model edit puddleworks-factory` (or your model's name) and add
+`typeScope: "@YOUR-COLLECTIVE"` under `globalArguments`, or add that line to the
+model's file, `models/@puddleworks/puddleworks-factory/draft/<name>.yaml`.
+(`--global-arg` only works when a model is created.) A model the
+`/factory-build` skill made before may hold `typeScope: "@puddleworks"`, the old
+default; the skill now stops when it differs from your `collective`, and you fix
+it the same way. An instance that upgrades now gets no other collectives; one
+that was given `@puddleworks` and `@mesgme` before keeps them until you remove
+them from its definition
 ([ADR 0009](https://github.com/puddle-works/puddleworks-factory/blob/main/docs/adr/0009-typescope-has-no-default.md)).
 
 ### Before your first build
@@ -141,12 +148,13 @@ it starts and stops, naming what is missing, rather than finding out partway
 through:
 
 - **`factory-build.json`** at the root of the swamp repo you run from, with at
-  least your GitHub organisation and your collective:
-  `{"org": "acme", "collective": "@acme"}`. `collective` has no default, so a
-  file without it stops too. Every other setting has a default (the table
-  below). Without the file the skill stops and asks you for both, because the
-  defaults are Puddleworks' settings and would set the run up for the wrong
-  organisation.
+  least your GitHub organisation, your template repo and your collective:
+  `{"org": "acme", "template": "acme/app-template", "collective": "@acme"}`.
+  None of the three has a default, so the skill stops and names the one that is
+  missing, rather than making your app repo in Puddleworks' organisation, from
+  its template, or publishing under its collective. The template must give each
+  app the `Makefile` targets and `contracts.ts` the skill names. The other
+  settings have defaults (the table below).
 - **A desk**: a swamp repo where `@puddleworks/recipes` is installed
   (`swamp extension pull @puddleworks/recipes` there), usually the one the
   router runs in. Step 2 uses it to find a recipe that already answers the
@@ -162,14 +170,15 @@ through:
 
 Run `/factory-build <path to the outcome spec>` in Claude Code. It uses these
 settings, read from `factory-build.json` at the root of the swamp repo you run
-from (a key you leave out keeps its default, except `collective`, which is
-required; an argument such as `org=acme` overrides for one run):
+from (a key you leave out keeps its default, except `org`, `template` and
+`collective`, which are required; an argument such as `org=acme` overrides for
+one run):
 
 | Key          | Default                                   | What it sets                                                                                                                                                                  |
 | ------------ | ----------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `org`        | `puddle-works`                            | GitHub organisation or user that owns each app repo                                                                                                                           |
-| `template`   | `puddle-works/puddle-template`            | Template repo each app repo is made from                                                                                                                                      |
-| `secrets`    | `["SWAMP_API_KEY", "SWAMP_SIGNIN_TOKEN"]` | Org Actions secrets granted to a new repo; `[]` grants none                                                                                                                   |
+| `org`        | none: required                            | GitHub organisation or user that owns each app repo                                                                                                                           |
+| `template`   | none: required                            | Template repo each app repo is made from                                                                                                                                      |
+| `secrets`    | `["SWAMP_API_KEY", "SWAMP_SIGNIN_TOKEN"]` | Your org's Actions secrets granted to a new repo (by name, from `org`); `[]` grants none                                                                                      |
 | `collective` | none: required                            | Collective the apps are published under                                                                                                                                       |
 | `engine`     | `steps`                                   | `steps` follows the skill's steps; `stagecraft` drives a Stagecraft work item (see ADR-002 above)                                                                             |
 | `reviewers`  | `subagent`                                | Who reviews in steps 6 and 10: `subagent` starts an `Agent` subagent; `herdr` starts a fresh read-only Herdr reviewer per round and records its verdict in the agent exchange |
