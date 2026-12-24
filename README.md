@@ -398,7 +398,11 @@ To check that it starts `git` and `swamp` as subprocesses, without a shell, and
 copies the checkout to a temporary directory. `committed` means a complete
 report for this exact content is already committed, and the build has no round
 yet. Once it has one, a committed report that no recorded round is of counts for
-nothing: it is not a round, a bump doesn't carry it over, and the count goes on.
+nothing: it is not a round, a bump doesn't carry it over, and the count goes on;
+`round` says so in its log. A build is the rounds since the last publish, of any
+kind, `carried` included. Rounds already on record still count as recorded, even
+a `committed` one recorded before 2026.11.13.1 with no review behind it (the
+bypass #155 closed): readiness passes its content and a bump can carry it over.
 
 For a round, write the review report from the publish dry run's skeleton, and
 map each acceptance criterion in the request's outcome spec
@@ -451,22 +455,32 @@ against it.
 
 Write the build result once the draft is pushed. Add `pullRequest` once the pull
 request is open, and `publishedVersion` with `publishedVisibility` once it is
-published. `publishedVisibility` is not how it was pushed: it is who can see the
-package once the publication step below has run, `public` after a public
-decision is carried out or for a package that was already public. Write the
-published result after that step. Then `buildRef` is the commit it was published
-from, not the branch, which can move or go once the pull request is merged. When
-the spec has a recipe, readiness has already sent each phrase through the recipe
-engine, in a throwaway swamp repo so your checkout stays as it is, and the
-result reports how each went. To do that it starts `swamp` as a subprocess,
-without a shell, and needs network access. It shows a phrase reaches the app,
-and that the method the recipe calls exists. It runs the app only if the
-manifest says `effects-read`, to block a recipe slower than 10 s; any other app
-isn't run, and the summary says its speed wasn't timed. Before timing, it sets
-up the instance the recipe uses, copying its settings from the app's own
-instance under `models/`. If the app has a required setting and no instance
-there gives it a value, the summary names that setting and says speed wasn't
-timed. If you have checked the answers too, pass your own, for example
+published. `result` asks the registry first, and records nothing when it doesn't
+stand behind the version
+([ADR 0022](https://github.com/puddle-works/puddleworks-factory/blob/main/docs/adr/0022-result-checks-the-registry.md)).
+For a public package the version must be in the registry's public list of
+versions, exactly. For a private one, which only its own collective can see,
+`swamp extension version`, signed in as you, must report a latest version at
+least as new. **For a private package, a version that was skipped below the
+latest isn't caught:** swamp reports only the latest, so the check can't see a
+gap under it. When the registry can't be reached or gives an answer that can't
+be read, `result` records nothing and says to run it again.
+`publishedVisibility` is not how it was pushed: it is who can see the package
+once the publication step below has run, `public` after a public decision is
+carried out or for a package that was already public. Write the published result
+after that step. Then `buildRef` is the commit it was published from, not the
+branch, which can move or go once the pull request is merged. When the spec has
+a recipe, readiness has already sent each phrase through the recipe engine, in a
+throwaway swamp repo so your checkout stays as it is, and the result reports how
+each went. To do that it starts `swamp` as a subprocess, without a shell, and
+needs network access. It shows a phrase reaches the app, and that the method the
+recipe calls exists. It runs the app only if the manifest says `effects-read`,
+to block a recipe slower than 10 s; any other app isn't run, and the summary
+says its speed wasn't timed. Before timing, it sets up the instance the recipe
+uses, copying its settings from the app's own instance under `models/`. If the
+app has a required setting and no instance there gives it a value, the summary
+names that setting and says speed wasn't timed. If you have checked the answers
+too, pass your own, for example
 `--input 'examples:json=[{"phrase":"which notes need a request","passed":true}]'`:
 
 ```bash
@@ -694,13 +708,17 @@ when it would turn to another request than the one being built. Both refuse a
 checkout that holds another later request never published, and a request given
 at another version or spec hash than the records hold: `extend` always, `revise`
 when it only turns to that request. `revise` also refuses a version below the
-one on record, which a checkout that holds an older version can't tell. `round`
-and `result` refuse, and `readiness` blocks, a checkout that doesn't hold the
-outcome spec of the later request being built, at the version and hash recorded,
-and one that holds a later request never published that isn't the one being
-built. What they can't tell, such as a patch built in a checkout that also holds
-the request last built, is for the builder to check: the factory-build skill
-says how.
+one on record, which a checkout that holds an older version can't tell. Given
+the spec on record there, the same version and hash, it is the same build:
+`revise` keeps what was recorded as published of it, and the draft's time, so
+the build doesn't read as open again. If a stopped run's change plan was deleted
+since, `revise` says which outcome spec to delete before running it again.
+`round` and `result` refuse, and `readiness` blocks, a checkout that doesn't
+hold the outcome spec of the later request being built, at the version and hash
+recorded, and one that holds a later request never published that isn't the one
+being built. What they can't tell, such as a patch built in a checkout that also
+holds the request last built, is for the builder to check: the factory-build
+skill says how.
 
 A move into the first request's folder that stopped part way, with some of its
 files in the folder and some still in `spec/`, is finished the next time

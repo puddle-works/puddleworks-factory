@@ -26,6 +26,10 @@ import {
   NAMES_FILE,
 } from "../lib/target_testing.ts";
 import type { SwampRun } from "../lib/recipe_check.ts";
+import { fakeRegistry, registrySwamp } from "../lib/registry_testing.ts";
+
+/** Every package published up to a far version: these tests are about something else (#161). */
+const ANY_REGISTRY = fakeRegistry({ latest: "9999.12.31.1" });
 
 const OUTCOME_TEXT = await Deno.readTextFile(
   new URL("../../docs/contracts/outcome-spec.v1.example.json", import.meta.url),
@@ -105,7 +109,7 @@ function makeContext() {
     readResource(name: string) {
       return Promise.resolve(structuredClone(store.get(name) ?? null));
     },
-    runSwamp: swamp,
+    runSwamp: registrySwamp(ANY_REGISTRY, swamp),
     store,
   };
 }

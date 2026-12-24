@@ -1514,7 +1514,13 @@ So it is `public` after a public publication, and for a package that was
 already public (a revision, or another request, of a public app): never record
 `private` for a package that is public. If `V` is `null`, swamp gave no answer
 about the package, and the result refuses it: run the publication workflow
-again first. The result's `buildRef` is the commit that was reviewed and
+again first. The result asks the registry before it records the version: a
+public package must list it, and for a private one `swamp extension version`
+must report a latest version at least as new (a version skipped below the
+latest isn't caught). If it says the registry doesn't list the version, or that
+the latest is older, the push didn't publish it: check the `make publish`
+output, and record nothing by hand. If it says the registry couldn't say, run
+the result's two commands again. The result's `buildRef` is the commit that was reviewed and
 published, not `draft/NAME`, which can move or go once the PR is merged. It
 names the app definition (`appDefinition`), and `SP/NAME.app-definition.json`
 is written beside it.
@@ -1834,9 +1840,16 @@ workflow, `repository` and `path` that package's repo and the recipe file,
 `buildRef` its published commit, `published` its version and visibility, and
 `examples` from running `match` and `execute` on each phrase in `DESK`, with
 both flags as in step 2, and `recipe` the matched recipe's `id` and `empty` from
-its tag with the phrases it answered. If that recipe's `empty` isn't the agreed
-`whenEmpty`, exactly, Capture won't release on it: say so, rather than editing
-either. Save it
+its tag with the phrases it answered. Capture releases only when
+`recipe.phrases` holds each agreed phrase, compared as plain strings. So fill
+`recipe.phrases` from the outcome spec, not from the tag, including a recipe
+whose tag has only a `pattern` and no phrase list: each agreed
+`recipe.examples[].phrase`, copied exactly as the outcome spec writes it, for
+which `match` in `DESK` returned `matched: true` with that recipe's `id`. Never
+add a phrase that wasn't checked; leave out one that didn't match. If you leave
+out any agreed phrase, tell the user Capture won't release on this result. If
+that recipe's `empty` isn't the agreed `whenEmpty`, exactly, Capture won't
+release on it: say so, rather than editing either. Save it
 as `SP/NAME.build-result.json` and record it, as step 13 says, as the outcome
 owner or a builder on the request. Then tell the user the recipe, the
 extension, and links to it on `https://swamp-club.com/extensions/EXTENSION`

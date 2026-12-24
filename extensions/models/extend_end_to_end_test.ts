@@ -36,6 +36,10 @@ import {
 } from "../lib/evidence_testing.ts";
 import { outcomeSpecHash } from "../lib/spec_source.ts";
 import type { SwampRun } from "../lib/recipe_check.ts";
+import { fakeRegistry, registrySwamp } from "../lib/registry_testing.ts";
+
+/** Every package published up to a far version: these tests are about something else (#161). */
+const ANY_REGISTRY = fakeRegistry({ latest: "9999.12.31.1" });
 
 const SPEC_PATH = new URL(
   "../../docs/contracts/app-spec.v1.example.json",
@@ -222,7 +226,7 @@ function contextOver(store: Store, dir: string) {
     readResource(name: string) {
       return Promise.resolve(structuredClone(store.get(name) ?? null));
     },
-    runSwamp: fakeSwamp(dir),
+    runSwamp: registrySwamp(ANY_REGISTRY, fakeSwamp(dir)),
     runTests: passingTests,
   };
 }

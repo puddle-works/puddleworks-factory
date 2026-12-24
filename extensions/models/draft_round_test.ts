@@ -32,6 +32,10 @@ import {
 } from "../lib/evidence_testing.ts";
 import type { SwampRun } from "../lib/recipe_check.ts";
 import { reportFile, type ReviewRound } from "../lib/rounds.ts";
+import { fakeRegistry, registrySwamp } from "../lib/registry_testing.ts";
+
+/** Every package published up to a far version: these tests are about something else (#161). */
+const ANY_REGISTRY = fakeRegistry({ latest: "9999.12.31.1" });
 
 const EXAMPLE_TEXT = await Deno.readTextFile(
   new URL("../../docs/contracts/app-spec.v1.example.json", import.meta.url),
@@ -140,7 +144,7 @@ function makeContext(registry: Registry) {
     readResource(name: string) {
       return Promise.resolve(structuredClone(store.get(name) ?? null));
     },
-    runSwamp: fakeSwamp(registry),
+    runSwamp: registrySwamp(ANY_REGISTRY, fakeSwamp(registry)),
     runTests: passingTests,
     store,
   };
@@ -800,5 +804,108 @@ Deno.test("round: a publish at a version no round reviewed still ends the build'
     await round(ctx);
     const next = record(ctx).latest;
     assertEquals([next.kind, next.round, next.base], ["review", 1, null]);
+  });
+});
+
+// #161: each part of the `counts` condition, which a committed or carried
+// report must meet once a build has a round.
+
+/** A complete, all-pass report written by hand for the content as it is now. */
+async function handReport(dir: string) {
+  await Deno.mkdir(`${dir}/swamp-extension-review`, { recursive: true });
+  await Deno.writeTextFile(
+    `${dir}/${reportFile(PKG, await shipped(dir))}`,
+    JSON.stringify({
+      extension: PKG,
+      version: await versionOf(dir),
+      reviewedAt: "2026-11-11T12:00:00Z",
+      dimensions: REVIEW_DIMENSIONS.map((id) => ({ id, verdict: "pass" })),
+    }),
+  );
+}
+
+Deno.test("round: a build that backs its change out to a bump carries the published review, though it has had a round", async () => {
+  await withDraft(async (w, ctx, registry) => {
+    const v0 = await versionOf(w.dir);
+    await round(ctx);
+    await publish(w, ctx, registry);
+    // The next build changes what ships and has its round 1.
+    await bump(w.dir, "2099.1.1.1", "\n    run: {},\n  ");
+    await w.commit("Release with a change");
+    await round(ctx);
+    assertEquals([record(ctx).latest.kind, record(ctx).latest.round], [
+      "review",
+      1,
+    ]);
+    // Then backs the change out: only the version differs from what was
+    // published, so the published review, a recorded round of the last
+    // build, is carried.
+    await Deno.writeTextFile(
+      `${w.dir}/extensions/models/app.ts`,
+      behavior("2099.1.1.1", [v0, "2099.1.1.1"]),
+    );
+    await w.commit("Back the change out");
+    await round(ctx);
+    assertEquals([record(ctx).latest.kind, record(ctx).latest.round], [
+      "carried",
+      0,
+    ]);
+  });
+});
+
+Deno.test("round: after a publish, a report committed before the next build's first round counts", async () => {
+  await withDraft(async (w, ctx, registry) => {
+    await round(ctx);
+    await publish(w, ctx, registry);
+    await bump(w.dir, "2099.1.1.1", "\n    run: {},\n  ");
+    await handReport(w.dir);
+    await w.commit("Release with a change, reviewed before any round");
+    await round(ctx);
+    assertEquals([record(ctx).latest.kind, record(ctx).latest.round], [
+      "committed",
+      0,
+    ]);
+  });
+});
+
+Deno.test("round: a build whose only round was carried is building, so a hand-committed report doesn't count", async () => {
+  await withDraft(async (w, ctx, registry) => {
+    await round(ctx);
+    await publish(w, ctx, registry);
+    await bump(w.dir, "2099.1.1.1");
+    await w.commit("Release 2099.1.1.1");
+    await round(ctx);
+    assertEquals(record(ctx).latest.kind, "carried");
+    await fix(w.dir, 1);
+    await handReport(w.dir);
+    await w.commit("fix 1, with a report nobody reviewed");
+    await round(ctx);
+    assertEquals([record(ctx).latest.kind, record(ctx).latest.round], [
+      "review",
+      1,
+    ]);
+  });
+});
+
+// #161: a committed report that `counts` passes over is logged, so the
+// caller sees why round starts a review instead of taking it.
+Deno.test("round: says in the log when a committed report for this content isn't counted", async () => {
+  await withDraft(async (w, ctx) => {
+    const logged: string[] = [];
+    (ctx.logger as { info: unknown }).info = (
+      msg: string,
+      props: Record<string, unknown> = {},
+    ) => logged.push(msg.replace(/\{(\w+)\}/g, (_, k) => String(props[k])));
+    await round(ctx);
+    await review(w.dir, ctx);
+    await fix(w.dir, 1);
+    await handReport(w.dir);
+    await w.commit("fix 1, with a report nobody reviewed");
+    await round(ctx);
+    assertEquals(record(ctx).latest.round, 2);
+    const line = logged.find((l) => l.includes("isn't counted"));
+    assertEquals(typeof line, "string", logged.join("\n"));
+    assertStringIncludes(line!, reportFile(PKG, await shipped(w.dir)));
+    assertStringIncludes(line!, "no recorded round");
   });
 });

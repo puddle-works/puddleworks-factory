@@ -18,6 +18,10 @@ import { io, model } from "./draft.ts";
 import { appCheckout, approved, cleanHistory } from "../lib/target_testing.ts";
 import { roundRecord } from "../lib/evidence_testing.ts";
 import { outcomeSpecHash } from "../lib/spec_source.ts";
+import { fakeRegistry, registrySwamp } from "../lib/registry_testing.ts";
+
+/** Every package published up to a far version: these tests are about something else (#161). */
+const ANY_REGISTRY = fakeRegistry({ latest: "9999.12.31.1" });
 
 const APP_SPEC = await Deno.readTextFile(
   new URL("../../docs/contracts/app-spec.v1.example.json", import.meta.url),
@@ -65,6 +69,7 @@ async function requestB(
 function makeContext() {
   const store = new Map<string, Record<string, unknown>>();
   return {
+    runSwamp: registrySwamp(ANY_REGISTRY),
     globalArgs: { typeScope: "@puddleworks" },
     readHistory: cleanHistory,
     logger: { debug: () => {}, info: () => {}, warning: () => {} },
