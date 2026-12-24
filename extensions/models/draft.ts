@@ -3350,7 +3350,7 @@ async function carriedReview(
  */
 export const model = {
   type: "@puddleworks/puddleworks-factory/draft",
-  version: "2026.12.24.5",
+  version: "2026.12.24.6",
   upgrades: [
     {
       toVersion: "2026.10.16.2",
@@ -3854,6 +3854,22 @@ export const model = {
         "method and failed checks go in the change plan, which also lists " +
         "what stays compatible and the app's invariants. No data migration " +
         "required: a recorded assessment's candidates read home as false.",
+      upgradeAttributes: (old: Record<string, unknown>) => old,
+    },
+    {
+      toVersion: "2026.12.24.6",
+      description:
+        "Two behaviour changes. result checks the registry before it " +
+        "records a publishedVersion (Y226, ADR 0022), and refuses, saying to " +
+        "run it again, when the registry can't be reached or its answer is " +
+        "unclear. readiness takes the tests' permissions from the first CI " +
+        "step that runs deno test on extensions/models when ci.yml gives no " +
+        "tests input, in every repo. Also: readiness runs for a reuse build " +
+        "from its reuse record (#197); revise keeps what was published on " +
+        "record (#144, #179); round logs a committed report it passes over " +
+        "(#161); extend names the assessment's whole package; readiness " +
+        "keeps no address (#157). No data migration required: records " +
+        "written before are read as before.",
       upgradeAttributes: (old: Record<string, unknown>) => old,
     },
   ],
