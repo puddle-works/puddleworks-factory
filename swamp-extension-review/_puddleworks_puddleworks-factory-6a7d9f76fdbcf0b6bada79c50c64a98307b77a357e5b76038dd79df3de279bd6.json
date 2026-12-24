@@ -1,0 +1,82 @@
+{
+  "extension": "@puddleworks/puddleworks-factory",
+  "version": "2026.12.24.8",
+  "reviewedAt": "2026-12-24T19:19:53Z",
+  "dimensions": [
+    {
+      "id": "credentials-secrets",
+      "verdict": "pass",
+      "note": "Reviewed range 187a66a..a798fb6418cb6121979f7348d089107fc3ce6eb8 (58d3d82 CI scripts pass typeScope, 115f956 bump to 2026.12.24.8, a798fb6 guard fixes; 10 files, +125/-14). The coordinator's git-history-secrets run 9dfaf26e on .7 main 187a66a found 0 findings over 466 commits (cited from the coordinator's report; not rerun by this reviewer, who stayed signed out). A match-only scan of the added lines of 187a66a..a798fb6 found 0 secret-shaped strings and 0 home paths, emails or host names. That scan covers only this delta (CI scripts, ADR text, tests and version strings), not history; the final git-history-secrets runs on the exact head before the MC. The CI scripts pass only a literal typeScope and print neither sign-in value."
+    },
+    {
+      "id": "logging-quality",
+      "verdict": "pass",
+      "note": "Carried forward from the 2026.12.24.7 review, verdict unchanged: the range changes no method, log or refusal text. NEEDS_TYPESCOPE (draft.ts:1379-1385), the text CI logged, is unchanged and names the fix (--global-arg 'typeScope=\\@your-collective')."
+    },
+    {
+      "id": "error-handling",
+      "verdict": "pass",
+      "note": "Carried forward, verdict unchanged: no method code changes in the range. The CI failures were Factory's own typeScope refusal working as designed: every method checks typeScope first (draft.ts:2348), so render refused before the branch check (target.ts:197) and stagecraft-drive.sh:170 failed at \"render's refusal\". Both scripts run under set -eu."
+    },
+    {
+      "id": "testing-completeness",
+      "verdict": "pass",
+      "note": "New guards in package_test.ts: DRAFT_CREATE/draftCreates (:1038-1045; behavior or model create of .../draft not followed by [\\w-], continuations joined) and QUOTED_SCOPE (:1051-1052; single- or double-quoted typeScope=\\@name), with a fixture test (:1055-1095); the CI-scripts test (:1132) uses QUOTED_SCOPE and needs two creates; the README/skill guard (:1097) filters with draftCreates. Round 1 (115f956), 13 script mutants against the CI-scripts test: the 187a66a scripts, no typeScope in either script, an empty value, an unescaped @, a mangled create and a new unguarded .sh all fail it; G1 (low) found: the unquoted form passed and the double-quoted form failed. Round 2 (a798fb6): G1 and follow-up F1 fixed; 8 matcher mutants, 7 killed (lookahead removed, behavior only, model only, no continuation join, old optional-quote regex, uppercase allowed, --input accepted), 1 expected survivor M6 (README/skill filter reverted to model create; no behavior create of the draft exists today), covered by probes; 7 probes on real files all right (a behavior create without typeScope in the README, and in the skill with a continuation, fails; unquoted typeScope in a script fails; double-quoted passes; a bare \\@ fails; a new split unguarded .sh fails). Known unguarded edge forms, none present: two spaces in 'swamp  behavior' in docs, a quoted typeScope on a later command of the same line, an escaped backslash before a newline, non-.sh scripts. Suite offline (unshare -rn with lo up, deno 2.9.9, deno test -A --permit-no-files as CI, committed deno.lock, signed out): a798fb6 1051 pass / 1 fail, 115f956 1050 / 1; the fail is draft_test.ts:1050, environmental (mapped root ignores chmod 0555). deno fmt --check and deno check clean on the changed files; lint unchanged from base. The tests' stand-in store still accepts 'latest'."
+    },
+    {
+      "id": "idempotency-resilience",
+      "verdict": "pass",
+      "note": "Carried forward from the 2026.12.24.7 review, verdict unchanged: the range adds no state, retries or method code."
+    },
+    {
+      "id": "api-contracts",
+      "verdict": "pass",
+      "note": "No method, argument or output contract changes in the range. The CI scripts now create the draft behavior with --global-arg 'typeScope=\\@puddleworks': inside single quotes sh keeps the backslash, and swamp's --global-arg parser reads \\@ as a literal @ (a bare @name would be read as a file), matching README.md:113, SKILL.md:259 and NEEDS_TYPESCOPE's advice. Not run end to end by this reviewer (swamp refuses to run signed out); the keeper's signed-in runs pass on 115f956 and fail on 187a66a."
+    },
+    {
+      "id": "resource-management",
+      "verdict": "pass",
+      "note": "Carried forward from the 2026.12.24.7 review, verdict unchanged: the range opens no new process, socket or file handle in shipped code."
+    },
+    {
+      "id": "published-surface-hygiene",
+      "verdict": "pass",
+      "note": "FB-009: ADR 0009's new consequence (:124-133) is true against the scripts, ci.yml's step order (the sandbox dry run stops the run before the Stagecraft drive) and package_test.ts (a quoted value is required; every draft create in the README and skill, model or behavior create, is checked). 'From 2026.12.24.1' matches 4c41ead's manifest version; 'every CI run' rests on CI logs this reviewer did not read. ADR 0022 and 0023 Status lines now say .6 and .7 were not published and .8 carries them; 'not published' was not checked against the registry (no provider calls). The README and skill are unchanged; their only draft creates (README.md:113, SKILL.md:259) pass typeScope. prose-term-lint run 551a313f at 187a66a: 1 known finding (SKILL.md:666 names puddle-tooling), cited from the coordinator's report and not rerun (signed out); the delta adds only ADR and test text, which the reviewer read in full. No new prose names a person or host."
+    },
+    {
+      "id": "schema-strictness",
+      "verdict": "pass",
+      "note": "Carried forward, verdict unchanged: no argument or setting schema changes in the range; typeScope stays required with no default and /^@[a-z0-9-]+$/ (draft.ts:1397-1398)."
+    },
+    {
+      "id": "lifetime-gc",
+      "verdict": "na",
+      "note": "Carried forward, verdict unchanged: the 187a66a..a798fb6 range does not touch this dimension's code paths."
+    },
+    {
+      "id": "crud-completeness",
+      "verdict": "na",
+      "note": "Carried forward, verdict unchanged: the 187a66a..a798fb6 range does not touch this dimension's code paths."
+    },
+    {
+      "id": "preflight-checks",
+      "verdict": "pass",
+      "note": "Every method still refuses an instance with no usable typeScope before it reads, writes or calls anything (draft.ts:2348). Factory's own CI now passes one, and package tests check both CI scripts and every draft create in the README and skill for a quoted typeScope."
+    },
+    {
+      "id": "instance-names",
+      "verdict": "pass",
+      "note": "Carried forward, verdict unchanged: no new writeResource or createFileWriter name in the range. The tests' stand-in store still accepts 'latest' (it does not refuse reserved names)."
+    },
+    {
+      "id": "data-access",
+      "verdict": "pass",
+      "note": "Carried forward, verdict unchanged: no shipped code changes what is read or fetched. .github/scripts are not in the package (manifest.yaml ships the models, workflows and the factory-build skill)."
+    },
+    {
+      "id": "version-upgrades",
+      "verdict": "pass",
+      "note": "115f956 bumps manifest.yaml, draft.ts and web.ts to 2026.12.24.8 and adds one identity upgrade to each (draft.ts:3921, web.ts:171, upgradeAttributes old => old); web_test asserts the new version, and package_test's 'each behavior is at the manifest's version, with an upgrade to it' passes. The draft description (supersedes the unpublished .6 and .7; CI's draft behavior has a typeScope; nothing a user runs changes) is true of the code: shipped files change only in version strings and the two entries. No setting or required argument added, so no stale-instance case. Real-swamp upgrade runs not repeated (signed out)."
+    }
+  ]
+}
