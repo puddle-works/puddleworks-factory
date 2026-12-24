@@ -527,6 +527,35 @@ Deno.test("recipe in the repo: building the first request again still checks a l
   assertEquals(found.from, { "start a lead": "spec/requests/req-b" });
 });
 
+// puddleworks-factory#158: with paths.base: manifest swamp reads a workflow
+// next to the manifest first, then in workflows/.
+Deno.test("recipe in the repo: a manifest with a manifest base lists its workflow by path or by name", () => {
+  const listing = (entry: string, base = "") =>
+    assessRecipe(
+      repo({
+        "manifest.yaml": MANIFEST.replace(
+          "  - workflow-my-app-recipe.yaml\n",
+          `  - ${entry}\n`,
+        ) + base,
+      }),
+      DRAFT,
+    ).blockers;
+  const base = "paths:\n  base: manifest\n";
+  const file = "workflow-my-app-recipe.yaml";
+  const unlisted = [`The manifest's workflows: doesn't list ${file}.`];
+  assertEquals(listing(`workflows/${file}`, base), []);
+  assertEquals(listing(`./workflows/${file}`, base), []);
+  assertEquals(listing(file, base), []);
+  assertEquals(listing(file), []);
+  // Without the base, swamp would look for workflows/workflows/….
+  assertEquals(listing(`workflows/${file}`), unlisted);
+  assertEquals(
+    listing(`workflows/${file}`, "paths:\n  base: typedDir\n"),
+    unlisted,
+  );
+  assertEquals(listing(`packs/${file}`, base), unlisted);
+});
+
 // The copy in spec/ hides emails, so a phrase holding one is only there in
 // hidden form: the app spec's own example carries the real one.
 Deno.test("recipe in the repo: a phrase whose email the copy hides isn't counted twice", () => {

@@ -252,8 +252,9 @@ definition:
         mode: interactive
         systemPrompt: |
           Check whether ORG/NAME exists (gh repo view). Record target with the
-          repo URL, the absolute path of its checkout, the branch draft/NAME
-          and whether the repo exists. Do not create a repo here. For a repo
+          repo URL, the absolute path of the worktree that has the branch
+          checked out (every later stage reads it, so never the repo's main
+          checkout), the branch draft/NAME and whether the repo exists. Do not create a repo here. For a repo
           that does not exist, show the person its name and the visibility it
           is created with (public for a new recipes pack, otherwise private)
           and ask for repo-creation. To change an app that is already built
@@ -406,12 +407,15 @@ definition:
 
     - id: create-repo
       tracker: { status: open }
-      description: Create the approved repo from the template, private, and clone it.
+      description: >-
+        Create the approved repo from the template and clone it: public for a
+        new recipes pack, otherwise private.
       work:
         mode: interactive
         systemPrompt: |
-          Create {{repository}} from the template, private, clone it to
-          {{checkout}} and grant the org secrets. Record repo-created.
+          Create {{repository}} from the template (public for a new recipes
+          pack, otherwise private), clone it to {{checkout}} and grant the org
+          secrets. Record repo-created.
         let:
           repository: evidence["target"].payload.repository
           checkout: evidence["target"].payload.checkout
@@ -1293,7 +1297,9 @@ definition:
           {{changeSummary}}
           Check it against the approved plan.
           This is review round {{roundNumber}} of 8, of the app checkout
-          {{checkout}}. {{scope}}
+          {{checkout}}. Before you read it, git -C {{checkout}} rev-parse HEAD
+          must print {{commit}}: if not, stop and say so, since its files are
+          not the ones to review. {{scope}}
           Check it against the spec too ({{spec}}, and every file in spec/ in
           the checkout): inputs and settings as the spec names them, nothing on
           its out-of-scope list, and no permissions or secrets the settings do

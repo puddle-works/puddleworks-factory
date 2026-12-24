@@ -484,16 +484,19 @@ export function publishedRecipes(
   return listed.length === 1 ? { recipe: listed[0] } : { recipes: listed };
 }
 
-/** The workflow files, as paths in the repo, that a manifest's text lists. */
+/**
+ * The files in `workflows/`, as paths in the repo, that a manifest's text
+ * lists. With `paths.base: manifest` swamp reads an entry next to the manifest
+ * first, so `workflows/NAME.yaml` is one of them too.
+ */
 export function listedWorkflows(manifest: string): string[] {
   const read = parsedOrNull(manifest);
-  const listed = isObj(read) && Array.isArray(read.workflows)
-    ? read.workflows
-    : [];
-  return listed
-    .filter((f): f is string =>
-      typeof f === "string" && /^[^/]+\.ya?ml$/.test(f)
-    )
+  if (!isObj(read) || !Array.isArray(read.workflows)) return [];
+  const fromManifest = isObj(read.paths) && read.paths.base === "manifest";
+  return read.workflows
+    .filter((f): f is string => typeof f === "string")
+    .map((f) => fromManifest ? f.replace(/^(\.\/)?(workflows\/)?/, "") : f)
+    .filter((f) => /^[^/]+\.ya?ml$/.test(f))
     .map((f) => `workflows/${f}`);
 }
 
@@ -701,14 +704,12 @@ export function assessRecipe(
     };
   }
 
-  const manifest = parsedOrNull(
-    files.find((f) => f.path === "manifest.yaml")?.text ?? "",
-  );
-  const listed = isObj(manifest) && Array.isArray(manifest.workflows)
-    ? manifest.workflows
-    : [];
+  const manifestText = files.find((f) => f.path === "manifest.yaml")?.text ??
+    "";
+  const manifest = parsedOrNull(manifestText);
+  const listed = listedWorkflows(manifestText);
   for (const file of shipped) {
-    if (!listed.includes(file)) {
+    if (!listed.includes(`workflows/${file}`)) {
       blockers.push(`The manifest's workflows: doesn't list ${file}.`);
     }
   }

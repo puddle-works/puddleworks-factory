@@ -1648,7 +1648,8 @@ record each product, `advance`. Copy the three `expected…` inputs from the las
 write's `expect:` line into every write except `record_outcome`,
 `record_checkpoint` and `record_usage`. Record a payload from a file in `SP`,
 never inline: `payload=@SP/FILE.json` is the one input where the leading `@` is
-meant, since swamp reads the payload from that file. `dispatch` prints the schema of
+meant, since swamp reads the payload from that file. Never add
+`--literal-inputs` to that command: it takes the `@` as text. `dispatch` prints the schema of
 each product the stage records; a payload that breaks it is kept as feedback,
 so fix it and record it again.
 

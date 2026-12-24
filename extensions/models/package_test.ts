@@ -873,6 +873,34 @@ Deno.test("package: the visibility stage's yes/no is named and explained for bot
   ) assertStringIncludes(flat, want);
 });
 
+// puddleworks-factory#158: a recipes pack is public from the start, which the
+// gate requires, so the prompt must not ask for a private one.
+Deno.test("package: create-repo makes a recipes pack public and any other repo private", async () => {
+  const { stage, prompt } = await stagecraft();
+  for (
+    const said of [prompt("create-repo"), stage("create-repo").description]
+  ) {
+    assertStringIncludes(
+      said.replace(/\s+/g, " "),
+      "public for a new recipes pack, otherwise private",
+    );
+  }
+});
+
+// puddleworks-factory#158: a review once read the app's main checkout, not the
+// build's worktree, and so stale files.
+Deno.test("package: the review is of the build's worktree, at the commit it names", async () => {
+  const { prompt } = await stagecraft();
+  assertStringIncludes(
+    prompt("target"),
+    "the absolute path of the worktree that has the branch checked out",
+  );
+  assertStringIncludes(
+    prompt("code-review"),
+    "git -C {{checkout}} rev-parse HEAD must print {{commit}}",
+  );
+});
+
 Deno.test("package: as an hc lead, the skill may hand separate work to a claude-worker", async () => {
   const flat = (await Deno.readTextFile(SKILL)).replace(/\s+/g, " ");
   assertStringIncludes(flat, "hc run --bg");
