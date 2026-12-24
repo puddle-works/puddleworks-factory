@@ -159,6 +159,62 @@ Deno.test("revision: the plan for another request says what it asks and what the
   assertStringIncludes(plan, "keep everything else as it is");
 });
 
+// puddleworks-factory#168: the plan says where the change goes, what it must
+// keep working, and what the app must never do, each with a test.
+Deno.test("revision: the plan for another request says where the change goes, what stays compatible and the invariants", () => {
+  const b = structuredClone(V1);
+  b.request.id = "req-b";
+  const app = {
+    purpose: "Count the stock.",
+    outOfScope: ["Sending orders", "Writing to the till"],
+    inputs: ["store", "week"],
+    settings: ["apiToken"],
+  };
+  const plan = extensionPlan("stock", app, b, {
+    extension: "@puddleworks/stock",
+    method: "count",
+    failed: ["wholeJob", "settings"],
+  });
+  const where = plan.slice(
+    plan.indexOf("## Where the change goes"),
+    plan.indexOf("## Compatibility"),
+  );
+  assertStringIncludes(where, "Closest method: @puddleworks/stock count");
+  assertStringIncludes(where, "- wholeJob: ");
+  assertStringIncludes(where, "- settings: ");
+  assertEquals(where.includes("- output: "), false, where);
+  assertStringIncludes(where, "A new method, or a broader count");
+  assertStringIncludes(where, "A new setting");
+  assertEquals(where.includes("A new input on"), false, where);
+  const compatible = plan.slice(
+    plan.indexOf("## Compatibility"),
+    plan.indexOf("## Invariants"),
+  );
+  for (const name of ["`store`", "`week`", "`apiToken`", "breaking"]) {
+    assertStringIncludes(compatible, name);
+  }
+  const invariants = plan.slice(plan.indexOf("## Invariants"));
+  assertStringIncludes(invariants, "- Never Sending orders");
+  assertStringIncludes(invariants, "- Never Writing to the till");
+  assertStringIncludes(invariants, "keep their names and behaviour");
+  assertStringIncludes(invariants, "a test");
+
+  // A new method: no closest one, so nothing failed.
+  const adds = extensionPlan("stock", app, b, {
+    extension: "@puddleworks/stock",
+    method: null,
+    failed: [],
+  });
+  assertStringIncludes(adds, "Closest method: none, so the change adds one");
+  assertStringIncludes(adds, "A new method");
+  // No assessment named, and an app with no inputs, settings or out of scope.
+  const bare = extensionPlan("stock", { purpose: "P", outOfScope: [] }, b);
+  assertStringIncludes(bare, "No assessment was named");
+  assertStringIncludes(bare, "No inputs.");
+  assertStringIncludes(bare, "No settings.");
+  assertStringIncludes(bare, "## Invariants");
+});
+
 Deno.test("revision: a request with no phrases or criteria says so in its plan", () => {
   const b = structuredClone(V1);
   b.specification.acceptanceCriteria = [];

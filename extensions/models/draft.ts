@@ -65,7 +65,12 @@ import {
   ExtensionNameSchema,
   MatchSchema,
 } from "../lib/assess.ts";
-import { changePlan, extensionPlan, specChanges } from "../lib/revision.ts";
+import {
+  type ChangeAt,
+  changePlan,
+  extensionPlan,
+  specChanges,
+} from "../lib/revision.ts";
 import {
   firstDirOf,
   FLAT_DIR,
@@ -1589,6 +1594,18 @@ const ExtendArgsSchema = z.object({
    * left is kept in the requests record.
    */
   leave: z.boolean().default(false),
+  /**
+   * What the request needs that is on the app's out-of-scope list today, as
+   * the builder judged it (#168). Any item stops extend: agree taking it off
+   * with the user first, then run extend again without it.
+   */
+  needsOutOfScope: z.array(z.string().min(1)).default([]),
+  /**
+   * The name step 2 recorded the request's assessment under (its `A`). Its
+   * closest method and failed checks go in the change plan; one that isn't
+   * there, or isn't to extend this app, is refused.
+   */
+  assessment: optional(z.string().regex(/^[a-z0-9][a-z0-9-]*$/)),
 });
 
 type ExtendArgs = z.infer<typeof ExtendArgsSchema>;
@@ -2322,6 +2339,47 @@ function latestAgreed(
     }
   }
   return best;
+}
+
+/**
+ * Where step 2's assessment says the change goes (#168): the extension, its
+ * closest method (null to add one) and the checks that method failed. Null
+ * when no assessment was named. One that isn't there, can't be read, or
+ * isn't to extend this app is refused.
+ */
+async function assessedChange(
+  context: MethodContext,
+  args: { name: string; assessment?: string },
+): Promise<ChangeAt | null> {
+  if (args.assessment === undefined) return null;
+  const instance = `${RESOURCE_PREFIX.assessment}${args.assessment}`;
+  const parsed = AssessmentSchema.safeParse(
+    await context.readResource?.(instance),
+  );
+  if (!parsed.success) {
+    throw new Error(
+      `No assessment can be read from ${instance}: run step 2's assess with ` +
+        `name=${args.assessment}, or leave assessment blank. Nothing was written.`,
+    );
+  }
+  const { verdict, chosen, candidates } = parsed.data;
+  const app = chosen?.extension.slice(chosen.extension.indexOf("/") + 1);
+  if (verdict !== "extend-our-extension" || !chosen || app !== args.name) {
+    throw new Error(
+      `${instance} is ${verdict}${
+        chosen ? ` of ${chosen.extension}` : ""
+      }, not to extend ${args.name}: name the assessment of this request ` +
+        "for this app. Nothing was written.",
+    );
+  }
+  const row = candidates.find((c) =>
+    c.extension === chosen.extension && c.method === chosen.method
+  );
+  return {
+    extension: chosen.extension,
+    method: chosen.method,
+    failed: chosen.method ? row?.failed ?? [] : [],
+  };
 }
 
 /** An app's requests record, or null when no later request has changed it. */
@@ -4649,6 +4707,11 @@ export const model = {
         "hold at another version or spec hash, a request id too long to name a folder " +
         "(120 characters as a name) or that the records would not keep as it is " +
         "given, and a first request whose folder is not named as its id is written. " +
+        "Stops, writing nothing, when needsOutOfScope lists anything the request " +
+        "needs that the app rules out. With assessment, the name step 2 recorded " +
+        "the request's assessment under, the plan names the closest method and the " +
+        "fit checks it failed; it also lists what must stay compatible and the " +
+        "app's invariants, each needing a test. " +
         "It never touches the app's code, " +
         "tests, manifest or docs: the builder works from the plan.",
       arguments: ExtendArgsSchema,
@@ -4677,6 +4740,16 @@ export const model = {
           io,
         );
         const id = now.request.id;
+        if (args.needsOutOfScope.length) {
+          throw new Error(
+            `Request ${id} needs what ${args.name} rules out today: ${
+              args.needsOutOfScope.map((o) => JSON.stringify(o)).join(", ")
+            }. Agree with the user taking each off spec/app-spec.json's ` +
+              "outOfScope, or narrowing the request, then run extend again " +
+              "without needsOutOfScope. Nothing was written.",
+          );
+        }
+        const where = await assessedChange(context, args);
         keptId(id, "The outcome spec's request.id");
         const dir = requestDir(id);
         const to = now.specification.version;
@@ -4798,12 +4871,21 @@ export const model = {
         if (!old || !files.some((f) => f.path === planPath)) {
           writes.push([
             planPath,
-            extensionPlan(args.name, {
-              purpose: checked.spec.specification.purpose,
-              outOfScope: checked.spec.specification.outOfScope,
-              // The plan goes in the app's repo, so it shows the request's
-              // text without people in it, as the copy beside it does.
-            }, withoutPeople(now)),
+            extensionPlan(
+              args.name,
+              {
+                purpose: checked.spec.specification.purpose,
+                outOfScope: checked.spec.specification.outOfScope,
+                inputs: checked.spec.specification.inputs.map((i) => i.name),
+                settings: (checked.spec.specification.settings ?? []).map((
+                  x,
+                ) => x.name),
+                // The plan goes in the app's repo, so it shows the request's
+                // text without people in it, as the copy beside it does.
+              },
+              withoutPeople(now),
+              where,
+            ),
           ]);
         }
         if (!old) {

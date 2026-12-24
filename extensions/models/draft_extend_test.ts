@@ -1106,3 +1106,128 @@ Deno.test("extend: a requests record that can't be read is refused, not taken as
     assertEquals(ctx.store.get(`requests-${NAME}`), { building: 7 });
   });
 });
+
+// puddleworks-factory#168 (Y212): something the request needs that is on the
+// app's out-of-scope list is agreed with the user first, so extend stops.
+Deno.test("extend: refuses a request that needs what the app rules out, names it, and writes nothing", async () => {
+  await withApp("flat", async (dir, ctx) => {
+    const before = await snapshot(dir);
+    const kept = structuredClone([...ctx.store]);
+    await assertRejects(
+      async () => {
+        await run(ctx, {
+          outcomeSpec: await requestB(),
+          needsOutOfScope: ["Placing orders", "Emailing suppliers"],
+        });
+      },
+      Error,
+      '"Placing orders", "Emailing suppliers"',
+    );
+    assertEquals(await snapshot(dir), before);
+    assertEquals([...ctx.store], kept);
+    // An empty list is no stop.
+    await run(ctx, { outcomeSpec: await requestB(), needsOutOfScope: [] });
+    assertEquals(requests(ctx).building, B_ID);
+  });
+});
+
+/** Record step 2's assessment of request B under `as`. */
+async function assessB(
+  ctx: Ctx,
+  as: string,
+  extension = `@puddleworks/${NAME}`,
+  failed: string[] = ["inputs", "output"],
+) {
+  const dir = await Deno.makeTempDir({ prefix: "factory-extend-assess-" });
+  try {
+    const checks = Object.fromEntries(
+      ["wholeJob", "readOnly", "inputs", "settings", "output"].map((
+        c,
+      ) => [c, !failed.includes(c)]),
+    );
+    await Deno.writeTextFile(
+      `${dir}/candidates.json`,
+      JSON.stringify([{
+        extension,
+        type: extension,
+        method: "list",
+        checks,
+        home: true,
+      }]),
+    );
+    await Deno.writeTextFile(
+      `${dir}/matches.json`,
+      JSON.stringify([{ phrase: "send this week's orders", recipe: null }]),
+    );
+    await model.methods.assess.execute(
+      model.methods.assess.arguments.parse({
+        outcomeSpec: await requestB(),
+        candidates: `${dir}/candidates.json`,
+        matches: `${dir}/matches.json`,
+        delivery: "packaged_script",
+        name: as,
+      }),
+      ctx,
+    );
+  } finally {
+    await Deno.remove(dir, { recursive: true });
+  }
+}
+
+// puddleworks-factory#168: the change plan says where the change goes, from
+// step 2's assessment when the builder names it.
+Deno.test("extend: with step 2's assessment, the plan names the closest method and the checks to fix", async () => {
+  await withApp("flat", async (dir, ctx) => {
+    await assessB(ctx, "send-orders");
+    await run(ctx, {
+      outcomeSpec: await requestB(),
+      assessment: "send-orders",
+    });
+    const plan = await Deno.readTextFile(`${dir}/${B_DIR}/change-plan.v1.md`);
+    assertStringIncludes(plan, "## Where the change goes");
+    assertStringIncludes(plan, `Closest method: @puddleworks/${NAME} list`);
+    assertStringIncludes(plan, "- inputs: ");
+    assertStringIncludes(plan, "- output: ");
+    assertEquals(plan.includes("- wholeJob: "), false, plan);
+    assertStringIncludes(plan, "A new input on list");
+    assertStringIncludes(plan, "A broader output from list");
+    assertStringIncludes(plan, "## Compatibility");
+    assertStringIncludes(plan, "## Invariants");
+  });
+});
+
+Deno.test("extend: an assessment that isn't there, or isn't to extend this app, is refused, and nothing is written", async () => {
+  await withApp("flat", async (dir, ctx) => {
+    const before = await snapshot(dir);
+    await assertRejects(
+      async () => {
+        await run(ctx, {
+          outcomeSpec: await requestB(),
+          assessment: "missing",
+        });
+      },
+      Error,
+      "assessment-missing",
+    );
+    await assessB(ctx, "other", "@puddleworks/other-app");
+    await assertRejects(
+      async () => {
+        await run(ctx, { outcomeSpec: await requestB(), assessment: "other" });
+      },
+      Error,
+      "@puddleworks/other-app",
+    );
+    assertEquals(await snapshot(dir), before);
+    assertEquals(ctx.store.has(`requests-${NAME}`), false);
+  });
+});
+
+Deno.test("extend: with no assessment named, the plan says to name the closest method by hand", async () => {
+  await withApp("flat", async (dir, ctx) => {
+    // Blank, as the workflow passes it, is none.
+    await run(ctx, { outcomeSpec: await requestB(), assessment: "" });
+    const plan = await Deno.readTextFile(`${dir}/${B_DIR}/change-plan.v1.md`);
+    assertStringIncludes(plan, "No assessment was named");
+    assertEquals(plan.includes("Closest method:"), false);
+  });
+});
