@@ -443,31 +443,38 @@ tests itself, with swamp's deno and the permission flags of `ci.yml`'s
 tests `extensions/models`), logs those flags, and gives up after five minutes,
 stopping every process still in the tests' process group, one that ignores the
 request to stop included. A process that left the group, such as one started
-with `setsid`, is not stopped. **With no `tests:` input, a step counts only if
-CI runs it as readiness does**: from the repo's root and in bash or sh. A step
-with its own `working-directory`, or under a job's or the workflow's
-`defaults.run.working-directory`, one whose `if:` is `false`, and one run in
-another shell (`shell: pwsh`, say, or a Windows runner's default) is passed
-over. Windows is recognised only from a `runs-on:` written out as a label or a
-list of labels: a runner picked by a matrix (`runs-on: ${{ matrix.os }}`) or by
-a runner group isn't read, so its shell is taken as bash. Variables set with
-`env:` aren't read either. Any other `if:` is taken as holding. When every such
-step is passed over, readiness runs the tests with no permissions and says which
-steps it passed over and why. The app's own model files must have nothing left
-from the skeleton: the sentence calling `run` a stub, `TODO(draft)`, or result
-`items` still typed `z.unknown()`. The README the skeleton writes, which ships
-in the package, names `CLAUDE.md` without linking to it, and leaves out a spec
-address only this machine or network can open (localhost, 0.x, a private or
-shared block such as 10.x or 100.64.x, a link-local address, the local-use NAT64
-block 64:ff9b:1::/48, a `.local` name or a name with no dot, also when written
-as IPv6, including behind the NAT64 prefix 64:ff9b::, or with a trailing dot),
-keeping the version and hash; `CLAUDE.md`, which doesn't ship, keeps the link.
-Once round 2 is recorded, anything that ships is frozen: a later change blocks
-until it is undone or the user grants another round. The summary fits on one
-screen: confirm publishing against it. The record hides email addresses in the
-criteria, the checks done by hand, the review's notes and the blockers. Only the
-agreed example phrases keep theirs, since the build result reports each phrase
-exactly.
+with `setsid`, is not stopped. **It passes on that command's `--no-config` or
+`--config <file>`** (also `-c <file>` and `--config=<file>`), so its deno reads
+the same config as CI's. A config option grouped with other short flags (`-qc`)
+or a config path the shell would expand is refused. It reads the command as `sh`
+does: only spaces, tabs and newlines separate words, so a no-break space or a
+byte-order mark stays part of its word (`-E=HOME` followed by a no-break space
+grants nothing for `HOME`)
+([ADR 0023](https://github.com/puddle-works/puddleworks-factory/blob/main/docs/adr/0023-readiness-reads-the-tests-command-as-sh-does.md)).
+**With no `tests:` input, a step counts only if CI runs it as readiness does**:
+from the repo's root and in bash or sh. A step with its own `working-directory`,
+or under a job's or the workflow's `defaults.run.working-directory`, one whose
+`if:` is `false`, and one run in another shell (`shell: pwsh`, say, or a Windows
+runner's default) is passed over. Windows is recognised only from a `runs-on:`
+written out as a label or a list of labels: a runner picked by a matrix
+(`runs-on: ${{ matrix.os }}`) or by a runner group isn't read, so its shell is
+taken as bash. Variables set with `env:` aren't read either. Any other `if:` is
+taken as holding. When every such step is passed over, readiness runs the tests
+with no permissions and says which steps it passed over and why. The app's own
+model files must have nothing left from the skeleton: the sentence calling `run`
+a stub, `TODO(draft)`, or result `items` still typed `z.unknown()`. The README
+the skeleton writes, which ships in the package, names `CLAUDE.md` without
+linking to it, and leaves out a spec address only this machine or network can
+open (localhost, 0.x, a private or shared block such as 10.x or 100.64.x, a
+link-local address, the local-use NAT64 block 64:ff9b:1::/48, a `.local` name or
+a name with no dot, also when written as IPv6, including behind the NAT64 prefix
+64:ff9b::, or with a trailing dot), keeping the version and hash; `CLAUDE.md`,
+which doesn't ship, keeps the link. Once round 2 is recorded, anything that
+ships is frozen: a later change blocks until it is undone or the user grants
+another round. The summary fits on one screen: confirm publishing against it.
+The record hides email addresses in the criteria, the checks done by hand, the
+review's notes and the blockers. Only the agreed example phrases keep theirs,
+since the build result reports each phrase exactly.
 
 Write the build result once the draft is pushed. Add `pullRequest` once the pull
 request is open, and `publishedVersion` with `publishedVisibility` once it is

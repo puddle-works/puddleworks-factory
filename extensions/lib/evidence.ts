@@ -43,6 +43,8 @@ export interface TestRun {
   note?: string;
   /** The deno permission flags the tests ran with, from ci.yml. */
   flags?: string[];
+  /** The config options (--no-config, --config) passed on from ci.yml. */
+  config?: string[];
 }
 
 /** Run the app's tests in dir and report each one. */
@@ -298,11 +300,12 @@ function shellCommands(
  */
 export function testPermissions(
   ciYml: string | null,
-): { flags: string[]; note?: string } | { error: string } {
+): { flags: string[]; config: string[]; note?: string } | { error: string } {
   const { command, from, passedOver } = testsCommand(ciYml);
   if (!command && passedOver.length) {
     return {
       flags: [],
+      config: [],
       note:
         `ci.yml gives no tests input, and readiness passed over each step that runs deno test on extensions/models, since CI doesn't run it as readiness does (from the repo root, in bash or sh): ${
           passedOver.join("; ")
@@ -338,12 +341,16 @@ export function testPermissions(
     return command
       ? {
         flags: [],
+        config: [],
         note:
           `${source} runs no deno test readiness can read, so readiness ran the tests with no permissions, not that command: ${command}`,
       }
-      : { flags: [] };
+      : { flags: [], config: [] };
   }
   const flags: string[] = [];
+  // Config options, passed on as written so readiness's deno reads the
+  // config CI's does (#147).
+  const configWords: string[] = [];
   let config = false, noConfig = false;
   const args = runs[0].slice(2);
   for (let i = 0; i < args.length && args[i].text !== "--"; i++) {
@@ -355,8 +362,27 @@ export function testPermissions(
     else if (GROUPED.test(w)) {
       return unsupported(`groups permission flags with others (${w})`);
     } else {
-      if (/^(--config(=|$)|-[a-zA-Z]*c)/.test(w)) config = true;
-      if (/^--no-config(=|$)/.test(w)) noConfig = true;
+      if (/^(--config(=|$)|-[a-zA-Z]*c)/.test(w)) {
+        config = true;
+        if (!/^(--config|-c)(=|$)/.test(w)) {
+          return unsupported(`groups the config option with others (${w})`);
+        }
+        const value = /=/.test(w) ? null : args[i + 1];
+        if (value === undefined || value?.text === "--") {
+          return unsupported(`names no config file after ${w}`);
+        }
+        const path = value ?? { text: w.slice(w.indexOf("=") + 1), expands };
+        if (path.expands) {
+          return unsupported(
+            `has a config path the shell could expand (${path.text})`,
+          );
+        }
+        configWords.push(w, ...(value ? [value.text] : []));
+      }
+      if (/^--no-config(=|$)/.test(w)) {
+        noConfig = true;
+        configWords.push(w);
+      }
       if (VALUE_OPTIONS.has(w) || /^-[a-zA-Z]*[cL]$/.test(w)) i++;
     }
   }
@@ -381,7 +407,7 @@ export function testPermissions(
       "takes a permission set but is not a single plain deno test command",
     );
   }
-  return { flags };
+  return { flags, config: configWords };
 }
 
 /**
@@ -413,6 +439,7 @@ export function realTests(
     const note = {
       ...(permissions.note ? { note: permissions.note } : {}),
       flags: permissions.flags,
+      config: permissions.config,
     };
     // The app's own tests, the same command and permissions its CI runs. No
     // shell is involved; the README says readiness runs them.
@@ -421,6 +448,7 @@ export function realTests(
       args: [
         "test",
         ...permissions.flags,
+        ...permissions.config,
         "--reporter=junit",
         "extensions/models/",
       ],

@@ -5777,7 +5777,9 @@ export const model = {
         const quality = await qualityOf(root, swamp);
         const tests = await (context.runTests ?? realTests(swamp))(root);
         context.logger.info("Ran the app's tests with {flags}", {
-          flags: tests.flags?.length ? tests.flags.join(" ") : "no permissions",
+          flags:
+            (tests.flags?.length ? tests.flags.join(" ") : "no permissions") +
+            (tests.config?.length ? `, and ${tests.config.join(" ")}` : ""),
         });
         // The criteria, map and phrases are the request's being built, from
         // its own folder: on a reuse path, the scratch folder outside the

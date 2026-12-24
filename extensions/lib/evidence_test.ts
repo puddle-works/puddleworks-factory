@@ -344,7 +344,7 @@ Deno.test("testPermissions: only the deno test command's own flags, in every for
     assertStringIncludes("note" in got ? got.note ?? "" : "", "no deno test");
     assertStringIncludes("note" in got ? got.note ?? "" : "", command);
   }
-  assertEquals(testPermissions(ci("")), { flags: [] });
+  assertEquals(testPermissions(ci("")), { flags: [], config: [] });
 });
 
 Deno.test("testPermissions: a permission set only from a single plain deno test command", () => {
@@ -412,7 +412,7 @@ Deno.test("testPermissions: reads quotes, escapes and redirections as the shell 
       ['deno test -R --filter "x" extensions/', ["-R"]],
       ['deno test --filter "a -A b" extensions/', []],
       ["deno test --filter 'a -A b' --reporter -A extensions/", []],
-      ["deno test --filter -A -qc -A extensions/", []],
+      ["deno test --filter -A -qL -A extensions/", []],
       ['deno test -R --filter "a && b; c | d # e" x/ # -A', ["-R"]],
       ["deno test -R=a#b x/", ["-R=a#b"]],
       // Quoted and escaped permission values, passed as the shell would.
@@ -481,6 +481,84 @@ Deno.test("testPermissions: a tests command it can't read as the shell would is 
   }
 });
 
+// #147: sh keeps a no-break space or a byte-order mark as part of a word, so
+// only space, tab and newline are trimmed from the command.
+Deno.test("testPermissions: a no-break space or byte-order mark stays in its word, as sh keeps it", () => {
+  // CI passes -E=HOME\u00a0, which leaves env HOME at prompt.
+  assertEquals(flagsOf(testsIs("deno test -P=ci -E=HOME\u00a0")), [
+    "-P=ci",
+    "-E=HOME\u00a0",
+  ]);
+  // -P\u00a0 isn't -P to deno, so no permission set is granted.
+  assertEquals(flagsOf(testsIs("deno test -P\u00a0")), []);
+  assertEquals(flagsOf(testsIs("deno test -R extensions/ -W\u00a0")), ["-R"]);
+  // \ufeffdeno is another command, so no deno test is read.
+  const bom = testPermissions(testsIs("\ufeffdeno test -A extensions/"));
+  assertEquals("flags" in bom && bom.flags, []);
+  assertStringIncludes(
+    "note" in bom ? bom.note ?? "" : "",
+    "runs no deno test",
+  );
+  // A step's run is read the same way.
+  assertEquals(
+    flagsOf(
+      `jobs:\n  t:\n    steps:\n      - run: ${
+        JSON.stringify("deno test -R extensions/models/ -E=HOME\u00a0")
+      }\n`,
+    ),
+    ["-R", "-E=HOME\u00a0"],
+  );
+  // Space, tab and newline around it are still trimmed.
+  assertEquals(flagsOf(testsIs(" \tdeno test -R x/ \n")), ["-R"]);
+});
+
+// #147: a config option CI's deno test gives is passed on, so readiness's
+// deno reads the config CI's does.
+Deno.test("testPermissions: --no-config and --config are passed on as written", () => {
+  const configOf = (command: string) => {
+    const got = testPermissions(testsIs(command));
+    if ("error" in got) throw new Error(got.error);
+    return { flags: got.flags, config: got.config };
+  };
+  assertEquals(configOf("deno test -R extensions/"), {
+    flags: ["-R"],
+    config: [],
+  });
+  assertEquals(configOf("deno test --no-config extensions/"), {
+    flags: [],
+    config: ["--no-config"],
+  });
+  assertEquals(configOf("deno test --config ci.json -R x/").config, [
+    "--config",
+    "ci.json",
+  ]);
+  assertEquals(configOf("deno test --config=ci.json x/").config, [
+    "--config=ci.json",
+  ]);
+  assertEquals(configOf("deno test -c ci.json x/").config, ["-c", "ci.json"]);
+  assertEquals(configOf("deno test -c=ci.json x/").config, ["-c=ci.json"]);
+  // Not a value deno takes as a config: --filter's value.
+  assertEquals(configOf("deno test --filter --no-config x/").config, []);
+  // A config option grouped with others, or a path the shell could expand,
+  // is refused rather than guessed at.
+  for (
+    const [command, why] of [
+      [
+        "deno test -qc ci.json x/",
+        "groups the config option with others (-qc)",
+      ],
+      ["deno test --config $CFG x/", "expands words"],
+      ["deno test --config ci$N.json x/", "expands words"],
+      ["deno test --config ~/ci.json x/", "config path the shell could expand"],
+      ["deno test -c ci*.json x/", "config path the shell could expand"],
+      ["deno test -c", "names no config file"],
+    ]
+  ) {
+    const got = testPermissions(testsIs(command));
+    assertStringIncludes("error" in got ? got.error : "", why, command);
+  }
+});
+
 Deno.test("realTests runs the app's tests with the permissions its ci.yml gives them", async () => {
   const dir = await Deno.makeTempDir();
   try {
@@ -530,6 +608,49 @@ Deno.test("realTests runs the app's tests with the permissions its ci.yml gives 
       name: "reads and writes a file",
       passed: false,
     }]);
+    // #147: with test.permissions in deno.json and no permission flag, CI's
+    // --no-config or --config runs the tests as sh does; readiness too.
+    await Deno.writeTextFile(
+      `${dir}/deno.json`,
+      JSON.stringify({ test: { permissions: { read: true } } }),
+    );
+    await Deno.writeTextFile(`${dir}/ci.json`, "{}");
+    await Deno.writeTextFile(
+      `${dir}/extensions/models/app_test.ts`,
+      `Deno.test("needs nothing", () => {});\n`,
+    );
+    for (
+      const tests of [
+        "deno test --no-config extensions/models/",
+        "deno test --config ci.json extensions/models/",
+      ]
+    ) {
+      await publishTests(tests);
+      const sh = await new Deno.Command("sh", {
+        args: ["-c", tests.replace("deno", JSON.stringify(Deno.execPath()))],
+        cwd: dir,
+        stdout: "null",
+        stderr: "null",
+      }).output();
+      assertEquals(sh.code, 0, tests);
+      const run = await realTests(swamp)(dir);
+      assertEquals(run.tests, [{ name: "needs nothing", passed: true }], tests);
+      assertEquals(run.config, tests.split(" ").slice(2, -1), tests);
+    }
+    // Without them, deno stops on the config's test permissions.
+    await publishTests("deno test extensions/models/");
+    assertEquals((await realTests(swamp)(dir)).tests, null);
+    await Deno.remove(`${dir}/deno.json`);
+    await Deno.writeTextFile(
+      `${dir}/extensions/models/app_test.ts`,
+      `Deno.test("reads and writes a file", async () => {
+  const f = await Deno.makeTempFile();
+  await Deno.writeTextFile(f, "x");
+  if (await Deno.readTextFile(f) !== "x") throw new Error("not read back");
+  await Deno.remove(f);
+});
+`,
+    );
     // A command it can't read is reported, and nothing runs.
     await publishTests("deno test -R a/ && deno test -A extensions/models/");
     const refused = await realTests(swamp)(dir);

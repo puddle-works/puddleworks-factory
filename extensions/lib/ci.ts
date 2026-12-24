@@ -52,6 +52,13 @@ export const withCiVisibility = (
     `$1$2${visibility}$2`,
   );
 
+/**
+ * A command with the space, tab and newline around it removed: only what sh
+ * splits words on. A no-break space or a byte-order mark stays, as sh keeps
+ * it as part of a word (#147).
+ */
+const shellTrim = (s: string): string => s.replace(/^[ \t\n]+|[ \t\n]+$/g, "");
+
 /** The command that tests the package, and where in ci.yml it came from. */
 export interface TestsCommand {
   /** The command, or empty when ci.yml gives none readiness can use. */
@@ -114,7 +121,7 @@ function notAsReadiness(
  * and listed when no step is left.
  */
 export function testsCommand(ciYml: string | null): TestsCommand {
-  const input = ciInput(ciYml, "tests").trim();
+  const input = shellTrim(ciInput(ciYml, "tests"));
   if (input) return { command: input, from: "input", passedOver: [] };
   let workflow: Record<string, unknown> | null;
   try {
@@ -133,7 +140,7 @@ export function testsCommand(ciYml: string | null): TestsCommand {
       ) continue;
       const why = notAsReadiness(step, job, workflow);
       if (!why) {
-        return { command: step.run.trim(), from: "step", passedOver: [] };
+        return { command: shellTrim(step.run), from: "step", passedOver: [] };
       }
       passedOver.push(`job ${name}'s step ${i + 1} ${why}`);
     }
