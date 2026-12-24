@@ -3146,7 +3146,7 @@ async function carriedReview(
  */
 export const model = {
   type: "@puddleworks/puddleworks-factory/draft",
-  version: "2026.12.24.3",
+  version: "2026.12.24.4",
   upgrades: [
     {
       toVersion: "2026.10.16.2",
@@ -3623,6 +3623,20 @@ export const model = {
         "address and the CLAUDE.md link (#219). The skill checks a new " +
         "repo's Initial commit for a real address (#230). No data migration " +
         "required: records written before are read as before.",
+      upgradeAttributes: (old: Record<string, unknown>) => old,
+    },
+    {
+      toVersion: "2026.12.24.4",
+      description:
+        "readiness runs the app's tests in their own process group, stops " +
+        "the whole group when they time out, and logs the flags it ran " +
+        "them with (#147). A test reaches step 4's no-worktree guard " +
+        "(#182). readiness finds the skeleton's stub sentence wherever the " +
+        "comment wraps, the shipped README leaves out more local spec " +
+        "addresses (IPv4 written as IPv6, ::, a trailing dot, a name with " +
+        "no dot, 100.64/10), and the skill's Initial-commit check hides " +
+        "only GitHub's no-reply addresses. No data migration required: " +
+        "records written before are read as before.",
       upgradeAttributes: (old: Record<string, unknown>) => old,
     },
   ],
