@@ -3880,7 +3880,8 @@ export const model = {
         "run it again, when the registry can't be reached or its answer is " +
         "unclear; it also refuses a version that isn't the build's own. readiness takes the tests' permissions from the first CI " +
         "step that runs deno test on extensions/models when ci.yml gives no " +
-        "tests input, in every repo. Also: readiness runs for a reuse build " +
+        "tests input, in every repo, passing over a step CI doesn't run from " +
+        "the repo root in bash or sh, and saying so. Also: readiness runs for a reuse build " +
         "from its reuse record (#197); revise keeps what was published on " +
         "record (#144, #179); round logs a committed report it passes over " +
         "(#161); extend names the assessment's whole package; readiness " +

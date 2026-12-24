@@ -48,7 +48,15 @@ definition took the review round as `kind: unrecorded`.
    and acceptance map are read from the scratch folder.
 6. **The tests run as the repo's own CI runs them.** Factory's template gives a
    `tests:` input in `ci.yml`; another repo may not. Then readiness takes the
-   permissions from the first step that runs `deno test` on `extensions/models`.
+   permissions from the first step that runs `deno test` on `extensions/models`
+   as readiness runs it: from the repo root, in bash or sh. A step with a
+   working-directory of its own or from its job's or the workflow's
+   `defaults.run`, under an `if:` that is `false` (the step's or its job's), or
+   in another shell (its own, its job's or the workflow's `defaults.run.shell`,
+   or pwsh on a Windows runner) is passed over. When none is left, readiness
+   runs the tests with no permissions and its note names each step passed over
+   and why. A refusal names the step, not the `tests:` input, when the command
+   came from one.
 
 ## Consequences
 
@@ -59,6 +67,11 @@ definition took the review round as `kind: unrecorded`.
   tell whether the branch touched it; fixing older problems is the user's call.
 - A reuse build is ready only when readiness says so, as for an app Factory
   built. There are no by-hand readiness checks left on this path.
+- **The step fallback reads `if:` only for a literal false.** A step whose
+  condition never holds on a pull request, such as
+  `github.event_name ==
+  'release'`, is still taken, and a matrix or `env:` the
+  step relies on isn't read.
 - Readiness runs only the tests under `extensions/models/`. A criterion checked
   by a test elsewhere in the repo needs a manual check in the acceptance map.
 - A repo with no tests under `extensions/models/` can't be ready.

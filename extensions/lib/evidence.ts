@@ -299,10 +299,22 @@ function shellCommands(
 export function testPermissions(
   ciYml: string | null,
 ): { flags: string[]; note?: string } | { error: string } {
-  const command = testsCommand(ciYml);
+  const { command, from, passedOver } = testsCommand(ciYml);
+  if (!command && passedOver.length) {
+    return {
+      flags: [],
+      note:
+        `ci.yml gives no tests input, and readiness passed over each step that runs deno test on extensions/models, since CI doesn't run it as readiness does (from the repo root, in bash or sh): ${
+          passedOver.join("; ")
+        }. So readiness ran the tests with no permissions.`,
+    };
+  }
+  const source = from === "step"
+    ? "ci.yml's step that runs deno test"
+    : "ci.yml's tests command";
   const unsupported = (why: string) => ({
     error:
-      `ci.yml's tests command ${why}, so readiness can't tell which deno permissions CI gives the tests: ${command}`,
+      `${source} ${why}, so readiness can't tell which deno permissions CI gives the tests: ${command}`,
   });
   const read = shellCommands(command);
   if (typeof read === "string") return unsupported(read);
@@ -327,7 +339,7 @@ export function testPermissions(
       ? {
         flags: [],
         note:
-          `ci.yml's tests command runs no deno test readiness can read, so readiness ran the tests with no permissions, not that command: ${command}`,
+          `${source} runs no deno test readiness can read, so readiness ran the tests with no permissions, not that command: ${command}`,
       }
       : { flags: [] };
   }

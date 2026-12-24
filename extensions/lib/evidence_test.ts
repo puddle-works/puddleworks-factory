@@ -181,6 +181,101 @@ Deno.test("testPermissions: with no tests input, the flags of the step that test
   );
 });
 
+// The step is used only if CI runs it as readiness does: from the repo root,
+// in bash or sh. A step that runs elsewhere, never runs or in another shell is
+// passed over, and readiness says so when no step is left.
+Deno.test("testPermissions: a step that runs elsewhere, never or in another shell is passed over, and said", () => {
+  const own = "run: deno test --allow-read=. extensions/models/";
+  const other = "run: deno test -R extensions/models/ tests/";
+  const job = (name: string, head: string, ...items: string[]) =>
+    `  ${name}:\n${head}    steps:\n${
+      items.map((i) => `      - ${i}\n`).join("")
+    }`;
+  /** A step with `field` set as well as run, in block style. */
+  const st = (field: string, run = own) => `${field}\n        ${run}`;
+  const wf = (top: string, ...jobs: string[]) =>
+    `${top}jobs:\n${jobs.join("")}`;
+  const passedOver = (yml: string, why: string) => {
+    const got = testPermissions(yml);
+    assertEquals("flags" in got && got.flags, []);
+    const note = "note" in got ? got.note ?? "" : "";
+    assertStringIncludes(note, "passed over");
+    assertStringIncludes(note, why);
+    assertStringIncludes(note, "no permissions");
+  };
+  // Job defaults: that job's steps run elsewhere; the next job's still count.
+  const wd = "    defaults:\n      run:\n        working-directory: app\n";
+  assertEquals(
+    flagsOf(wf("", job("a", wd, own), job("b", "", other))),
+    ["-R"],
+  );
+  passedOver(wf("", job("a", wd, own)), "working-directory");
+  // Workflow defaults: every step runs elsewhere.
+  passedOver(
+    wf("defaults:\n  run:\n    working-directory: app\n", job("a", "", own)),
+    "working-directory",
+  );
+  // A step or job that never runs.
+  for (const never of ["false", "${{ false }}", "'false'"]) {
+    passedOver(
+      wf("", job("a", "", st(`if: ${never}`))),
+      "never runs",
+    );
+    passedOver(wf("", job("a", `    if: ${never}\n`, own)), "never runs");
+  }
+  // A condition that can hold still runs.
+  assertEquals(
+    flagsOf(wf("", job("a", "", st("if: github.ref == 'refs/heads/main'")))),
+    ["--allow-read=."],
+  );
+  // Another shell, from the step, the job or the workflow, or Windows' pwsh.
+  passedOver(wf("", job("a", "", st("shell: pwsh"))), "pwsh");
+  passedOver(
+    wf("", job("a", "    defaults:\n      run:\n        shell: python\n", own)),
+    "python",
+  );
+  passedOver(
+    wf("defaults:\n  run:\n    shell: cmd\n", job("a", "", own)),
+    "cmd",
+  );
+  passedOver(wf("", job("a", "    runs-on: windows-latest\n", own)), "pwsh");
+  // bash and sh are read as readiness reads them, a step's own shell too.
+  assertEquals(
+    flagsOf(wf(
+      "defaults:\n  run:\n    shell: pwsh\n",
+      job("a", "    runs-on: windows-latest\n", st("shell: bash")),
+    )),
+    ["--allow-read=."],
+  );
+  assertEquals(
+    flagsOf(wf("", job("a", "", st('shell: "sh -e {0}"')))),
+    ["--allow-read=."],
+  );
+  // A tests input is used as it is: these are only the fallback's limits.
+  assertEquals(
+    flagsOf(
+      "defaults:\n  run:\n    working-directory: app\njobs:\n  publish:\n    with:\n      tests: deno test -R extensions/\n",
+    ),
+    ["-R"],
+  );
+  // A step that can't be read says it is the step, not the tests input.
+  const bad = testPermissions(
+    wf("", job("a", "", "run: deno test $FLAGS extensions/models/")),
+  );
+  assertEquals("error" in bad, true);
+  assertStringIncludes(
+    "error" in bad ? bad.error : "",
+    "ci.yml's step that runs deno test",
+  );
+  const badInput = testPermissions(
+    "jobs:\n  publish:\n    with:\n      tests: deno test $FLAGS x/\n",
+  );
+  assertStringIncludes(
+    "error" in badInput ? badInput.error : "",
+    "ci.yml's tests command",
+  );
+});
+
 Deno.test("testPermissions: only the deno test command's own flags, in every form deno takes (#147)", () => {
   const ci = (value: string) =>
     `jobs:\n  publish:\n    with:\n      tests: ${value}\n`;
