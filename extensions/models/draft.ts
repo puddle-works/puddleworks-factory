@@ -5155,7 +5155,10 @@ export const model = {
                   run,
                   ["diff", "--name-only", before.commit, commit],
                   root,
-                )).split("\n").filter((p) => p && !REVIEW_OUTPUT.test(p))
+                )).split("\n").filter((p) =>
+                  // A committed acceptance map is a change to review (#221).
+                  p && !p.startsWith("swamp-extension-review/")
+                )
                 : [],
             };
           }
@@ -5174,6 +5177,32 @@ export const model = {
             previous = text === null ? null : JSON.parse(text);
           } catch {
             previous = null;
+          }
+        }
+        // An earlier round's report is never committed, since the fixes
+        // change its content hash. Now previous holds it, so remove it here
+        // rather than leave it to the builder, who would remove it first
+        // (#221). A committed report stays.
+        if (round.kind === "review") {
+          const untracked = new Set(
+            (await git(
+              run,
+              [
+                "status",
+                "--porcelain",
+                "--untracked-files=all",
+                "swamp-extension-review/",
+              ],
+              root,
+            )).split("\n").filter((l) => l.startsWith("?? ")).map((l) =>
+              l.slice(3)
+            ),
+          );
+          for (const r of rounds) {
+            if (r.file !== round.file && untracked.has(r.file)) {
+              await Deno.remove(`${root}/${r.file}`);
+              untracked.delete(r.file);
+            }
           }
         }
         context.logger.info(

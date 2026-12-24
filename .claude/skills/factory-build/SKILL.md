@@ -1145,9 +1145,9 @@ jq -r '.kind + " " + (.round | tostring) + " " + .file' SP/review.json
 - `review N`: round `N` starts. The same content asked for again is the same
   round, and isn't counted twice.
 
-For a round, remove any report from an earlier round of this build that is not
-committed (`git -C W status --porcelain swamp-extension-review/`), then start the
-reviewer with the `Agent` tool, `subagent_type: "general-purpose"`. Never
+For a round, start the reviewer. Leave an earlier round's uncommitted report
+where it is: the round workflow reads it into `.previous`, then removes it.
+Start the reviewer with the `Agent` tool, `subagent_type: "general-purpose"`. Never
 `fork`: a fork carries this conversation, which is exactly what the reviewer
 must not see. Fill in `W`, `SPEC`, `RQ` and `SP`, and send this as the prompt
 (`RQ` is the round record's `specDir`). Whichever
