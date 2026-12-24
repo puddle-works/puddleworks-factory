@@ -278,6 +278,64 @@ Deno.test("round: every other dry-run warning, and a published version, is fixed
   });
 });
 
+// puddleworks-factory#221: round 1's report is never committed, since the
+// fixes change its content hash. round 2 reads it as previous before anything
+// removes it, then removes it itself, and an acceptance map committed with the
+// fixes counts as changed.
+Deno.test("round: round 2 keeps round 1's uncommitted report as previous, then removes it, and lists the acceptance map", async () => {
+  await withDraft(async (w, ctx) => {
+    await round(ctx);
+    const one = record(ctx).latest;
+    await review(w.dir, ctx);
+    const specDir = (ctx.store.get(`review-rounds-${NAME}`) as {
+      specDir: string;
+    }).specDir;
+    const map = `${specDir}/acceptance.json`.replace(`${w.dir}/`, "");
+    await Deno.mkdir(`${w.dir}/${specDir.replace(`${w.dir}/`, "")}`, {
+      recursive: true,
+    });
+    await Deno.writeTextFile(`${w.dir}/${map}`, '{"criteria":[]}\n');
+    await fix(w.dir, 1);
+    // The builder commits the fixes and the map, not round 1's report.
+    const report = await Deno.readTextFile(`${w.dir}/${one.file}`);
+    await Deno.remove(`${w.dir}/${one.file}`);
+    await w.commit("fix 1 with round 1's map");
+    await Deno.writeTextFile(`${w.dir}/${one.file}`, report);
+
+    await round(ctx);
+    const two = record(ctx).latest;
+    assertEquals(two.round, 2);
+    assertEquals(
+      (two.previous as { version: string; dimensions: unknown[] }).version,
+      one.version,
+    );
+    assertEquals(
+      (two.previous as { dimensions: unknown[] }).dimensions.length,
+      REVIEW_DIMENSIONS.length,
+    );
+    assertEquals(two.changed.sort(), [map, "README.md"].sort());
+    assertEquals(
+      await Deno.stat(`${w.dir}/${one.file}`).then(() => true, () => false),
+      false,
+      "round 1's uncommitted report is removed",
+    );
+    // A report that was committed is left alone.
+    await review(w.dir, ctx);
+    await w.commit("round 2's report");
+    await fix(w.dir, 2);
+    await w.commit("fix 2");
+    await round(ctx);
+    assertEquals(
+      await Deno.stat(`${w.dir}/${two.file}`).then(() => true, () => false),
+      true,
+    );
+    assertEquals(
+      (record(ctx).latest.previous as { version: string }).version,
+      two.version,
+    );
+  });
+});
+
 // puddleworks-factory#181: Claude runs up to eight rounds without asking.
 Deno.test("round: eight rounds without a yes, then each one more needs it", async () => {
   await withDraft(async (w, ctx) => {
