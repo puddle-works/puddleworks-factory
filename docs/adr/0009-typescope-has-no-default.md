@@ -21,9 +21,10 @@ ADR 0005 made `ourCollectives` default to none, but its upgrade gave every
 instance made before 2026.12.09.1 `@puddleworks` and `@mesgme`, so those
 instances still treated Mark's extensions as their own.
 
-swamp checks a required global argument only when a model is created. An
-instance saved without `typeScope` (`globalArguments: {}`) upgrades and runs
-every method with `typeScope` undefined.
+swamp accepts a model created or saved without a required global argument: it
+checks only a value that is present, at create and at method run. An instance
+saved without `typeScope` (`globalArguments: {}`) upgrades and runs every method
+with `typeScope` undefined.
 
 The packaged factory-build skill reads its settings from `factory-build.json`.
 With no file it already stopped and asked for the organisation and collective,
@@ -46,11 +47,11 @@ with nothing recorded.
 
 ## Decision
 
-1. **`typeScope` is required, with no default.** swamp refuses a new model
-   created without it. Because swamp doesn't check it again when an upgraded
-   model runs, every method first checks it in the shared method wrapper and
-   stops before it reads, writes or calls anything when it is missing or isn't
-   `@name`. The message says how to add it to an existing model:
+1. **`typeScope` is required, with no default.** swamp accepts a model created
+   or saved without `typeScope`, so every method checks it; swamp itself rejects
+   a malformed value. Every method first checks it in the shared method wrapper
+   and stops before it reads, writes or calls anything when it is missing or
+   isn't `@name`. The message says how to add it to an existing model:
    `swamp model edit <model name>` and `typeScope: "@your-collective"` under
    `globalArguments`, or that line in the model's YAML file under `models/`; and
    `--global-arg 'typeScope=\@your-collective'` only for a new model. The draft

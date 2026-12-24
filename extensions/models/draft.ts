@@ -2113,8 +2113,9 @@ function safeError(e: unknown): Error {
 /**
  * A method's execute, run with a guarded context, so what it logs, records
  * and throws keeps no secret. Every method first refuses an instance with no
- * usable typeScope, before it reads, writes or calls anything: swamp checks
- * the setting when a model is created, not when an upgraded one runs.
+ * usable typeScope, before it reads, writes or calls anything: swamp accepts
+ * a model created or saved without typeScope, so every method checks it;
+ * swamp itself rejects a malformed value.
  */
 function method<A>(
   run: (args: A, context: MethodContext) => Promise<{ dataHandles: unknown[] }>,
