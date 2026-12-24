@@ -323,6 +323,32 @@ Deno.test("readiness: what it did not read is logged as a warning", async () => 
   });
 });
 
+// #147 and review rev-pf-95b35d9 T3: readiness logs the permission flags it
+// ran the app's tests with, or that it gave them none.
+Deno.test("readiness: logs the flags it ran the app's tests with", async () => {
+  await withReviewedDraft(async (_dir, ctx) => {
+    const logged = async (flags: string[]) => {
+      const info: string[] = [];
+      await model.methods.readiness.execute(args(), {
+        ...ctx,
+        runTests: async (d: string) => ({ ...(await ctx.runTests(d)), flags }),
+        logger: {
+          ...ctx.logger,
+          info: (msg: string, props?: Record<string, unknown>) =>
+            info.push(`${msg} ${JSON.stringify(props ?? {})}`),
+        },
+      });
+      return info.filter((l) => l.startsWith("Ran the app's tests with"));
+    };
+    assertEquals(await logged(["-R", "--allow-run=git"]), [
+      'Ran the app\'s tests with {flags} {"flags":"-R --allow-run=git"}',
+    ]);
+    assertEquals(await logged([]), [
+      'Ran the app\'s tests with {flags} {"flags":"no permissions"}',
+    ]);
+  });
+});
+
 Deno.test("readiness: a change after the review, or a failing test, blocks", async () => {
   await withReviewedDraft(async (_dir, ctx) => {
     // The content now hashes differently from the one the report is named for.
