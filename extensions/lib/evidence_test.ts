@@ -239,6 +239,22 @@ Deno.test("testPermissions: a step that runs elsewhere, never or in another shel
     "cmd",
   );
   passedOver(wf("", job("a", "    runs-on: windows-latest\n", own)), "pwsh");
+  passedOver(
+    wf("", job("a", "    runs-on: [self-hosted, windows]\n", own)),
+    "pwsh",
+  );
+  // A step's own bash wins over its job's pwsh.
+  assertEquals(
+    flagsOf(wf(
+      "",
+      job(
+        "a",
+        "    defaults:\n      run:\n        shell: pwsh\n",
+        st("shell: bash"),
+      ),
+    )),
+    ["--allow-read=."],
+  );
   // bash and sh are read as readiness reads them, a step's own shell too.
   assertEquals(
     flagsOf(wf(

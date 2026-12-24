@@ -383,6 +383,29 @@ Deno.test("result: writes the build result from the reuse record", async () => {
   });
 });
 
+Deno.test("result: on the reuse path, a version that isn't the checkout's manifest version is refused", async () => {
+  await withExisting(async (w, ctx) => {
+    await reuse(ctx, w);
+    await Deno.writeTextFile(
+      `${w.sp}/acceptance.json`,
+      JSON.stringify({ criteria: [] }),
+    );
+    // An older version swamp would stand behind, so only the build's own
+    // version refuses it.
+    await assertRejects(
+      () =>
+        call(ctx, "result", {
+          buildRef: "reuse/stock-reorder",
+          publishedVersion: "2026.01.01.1",
+          publishedVisibility: "private",
+        }),
+      Error,
+      `publishedVersion 2026.01.01.1 is not the version this build is (${VERSION}, in ${w.dir}/manifest.yaml)`,
+    );
+    assertEquals(ctx.store.has(`build-result-${NAME}`), false);
+  });
+});
+
 Deno.test("result: on the reuse path, an after-publish check is read from the scratch folder's acceptance map", async () => {
   await withExisting(async (w, ctx) => {
     await reuse(ctx, w);

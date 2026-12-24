@@ -69,9 +69,12 @@ definition took the review round as `kind: unrecorded`.
   built. There are no by-hand readiness checks left on this path.
 - **The step fallback reads `if:` only for a literal false.** A step whose
   condition never holds on a pull request, such as
-  `github.event_name ==
-  'release'`, is still taken, and a matrix or `env:` the
+  `github.event_name == 'release'`, is still taken, and a matrix or `env:` the
   step relies on isn't read.
+- **Windows is known only from a literal `runs-on:`.** A label or a list of
+  labels naming Windows gives pwsh; a runner picked by a matrix
+  (`${{ matrix.os }}`) or by a runner group (`runs-on: { group: …, labels: … }`)
+  isn't read, so its shell is taken as bash.
 - Readiness runs only the tests under `extensions/models/`. A criterion checked
   by a test elsewhere in the repo needs a manual check in the acceptance map.
 - A repo with no tests under `extensions/models/` can't be ready.

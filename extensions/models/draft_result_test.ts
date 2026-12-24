@@ -603,6 +603,33 @@ Deno.test("result: what readiness listed for the published version holds, from b
   });
 });
 
+Deno.test("result: another version's after-publishing list from before the render doesn't hold this build", async () => {
+  await withDraft(async (dir, ctx) => {
+    using _registry = stubRegistry(
+      fakeRegistry({ public: { [PKG]: ["2026.10.26.1"] } }),
+    );
+    // Readiness checked 2026.10.25.1, listing AC9, before the build was
+    // rendered again as 2026.10.26.1: its list is that version's.
+    readinessListing(ctx, dir, ["AC9"], {
+      version: "2026.10.25.1",
+      minutes: -60,
+    });
+    const before = ctx.writes.length;
+    await model.methods.result.execute(
+      resultArgs({
+        publishedVersion: "2026.10.26.1",
+        publishedVisibility: "public",
+      }),
+      ctx,
+    );
+    assertEquals(ctx.writes.length, before + 1);
+    assertEquals(
+      (ctx.store.get(RESULT) as { published: unknown }).published,
+      { version: "2026.10.26.1", visibility: "public" },
+    );
+  });
+});
+
 Deno.test("result: a published version waits for the checks to run after publishing", async () => {
   await withDraft(async (dir, ctx) => {
     using _registry = stubRegistry(
@@ -712,6 +739,18 @@ Deno.test("result: with no readiness since the render, a version the manifest do
       ctx,
       () => publishAs(ctx, reg, "2026.10.26.1", "public"),
       "(none can be read)",
+    );
+  });
+});
+
+Deno.test("result: the build's version is matched whole, not as a prefix", async () => {
+  await withDraft(async (_dir, ctx) => {
+    // The manifest says 2026.10.26.1; 2026.10.26.10 is listed, but isn't it.
+    const reg = fakeRegistry({ public: { [PKG]: ["2026.10.26.10"] } });
+    await refused(
+      ctx,
+      () => publishAs(ctx, reg, "2026.10.26.10", "public"),
+      "publishedVersion 2026.10.26.10 is not the version this build is (2026.10.26.1, in ",
     );
   });
 });
