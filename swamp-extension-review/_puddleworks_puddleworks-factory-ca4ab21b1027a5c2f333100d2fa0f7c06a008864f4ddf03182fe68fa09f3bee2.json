@@ -1,0 +1,82 @@
+{
+  "extension": "@puddleworks/puddleworks-factory",
+  "version": "2026.12.24.1",
+  "reviewedAt": "2026-12-24T06:53:22Z",
+  "dimensions": [
+    {
+      "id": "credentials-secrets",
+      "verdict": "pass",
+      "note": "Carried forward from rev-pf-7684139 (2862b9c changes only prose in README.md, ADR 0009 and one doc comment in draft.ts; no code line changed): M1 fixed: SKILL.md's settings block (run here in bash) has no org or template default; files missing org, template or collective each stop naming the key, empty or null values stop, and a full file gives ORG=acme TEMPLATE=acme/t. Nothing resolves to puddle-works; secrets are names granted from orgs/ORG (SKILL.md:558). git-history-secrets not rerun: the 7684139 diff adds no secret-shaped line (0 hits for token/key prefixes, no 32+ char high-entropy run); run 696c74af-30f6-4fa3-8769-12af21f38896 at 0f2ea8c had 14 fake fixtures only. Throwaway homes scanned for both signed-in values: 0."
+    },
+    {
+      "id": "logging-quality",
+      "verdict": "pass",
+      "note": "Carried forward from rev-pf-7684139 (2862b9c changes only prose in README.md, ADR 0009 and one doc comment in draft.ts; no code line changed): No log lines added. NEEDS_TYPESCOPE now names swamp model edit, the YAML route and --global-arg for create; swamp model edit with EDITOR worked as described on real swamp, and assess then ran. Carried forward from rev-pf-0f2ea8c (unchanged by 7684139, which touches only draft.ts's method wrapper, NEEDS_TYPESCOPE, assess/render's scope lines, prefill's latest check and the upgrade text, plus SKILL.md, README, ADR 0009 and tests): refusal messages carry no @puddleworks."
+    },
+    {
+      "id": "error-handling",
+      "verdict": "pass",
+      "note": "Carried forward from rev-pf-7684139 (2862b9c changes only prose in README.md, ADR 0009 and one doc comment in draft.ts; no code line changed): H1 and L1 fixed: scopeOf runs first in the shared method() wrapper (draft.ts:2124). Real store, offline, canary PATH: an instance created at 2026.12.22.1 with globalArguments {} and upgraded to 2026.12.24.1 got the message from all 12 methods (13 runs), both with no draft and with a rendered draft present; checkouts byte-identical, store unchanged, 0 fake gh/swamp calls (round made no push --dry-run, publication no visibility call or fetch), no @undefined anywhere. assess with an unreachable https spec refused before the fetch."
+    },
+    {
+      "id": "testing-completeness",
+      "verdict": "pass",
+      "note": "Carried forward from rev-pf-7684139 (2862b9c changes only prose in README.md, ADR 0009 and one doc comment in draft.ts; no code line changed): 974 pass, 1 fails (the chmod test, root in the user namespace, as before); fmt and check clean; lint 102, unchanged since 817366c. New every-method test covers 12 methods x 4 saved values with a Proxy context and stubbed io. Reviewer mutants: 7/7 killed: M6 reuse refusal removed, M11 scopeOf regex dropped, M12a prefill flag ignores latest, M12b prefill method refusal removed (the three 0f2ea8c survivors, now killed), M13 wrapper guard removed, M14 wrapper guard moved after run, M15 prefill refusal moved after the write."
+    },
+    {
+      "id": "idempotency-resilience",
+      "verdict": "pass",
+      "note": "Carried forward from rev-pf-7684139 (2862b9c changes only prose in README.md, ADR 0009 and one doc comment in draft.ts; no code line changed): Carried forward from rev-pf-0f2ea8c (unchanged by 7684139, which touches only draft.ts's method wrapper, NEEDS_TYPESCOPE, assess/render's scope lines, prefill's latest check and the upgrade text, plus SKILL.md, README, ADR 0009 and tests): refusals leave state alone; rechecked here: every refusal left checkouts and store unchanged, and prefill's latest refusal wrote no out file and no record."
+    },
+    {
+      "id": "api-contracts",
+      "verdict": "pass",
+      "note": "Carried forward from rev-pf-7684139 (2862b9c changes only prose in README.md, ADR 0009 and one doc comment in draft.ts; no code line changed): The typeScope contract is enforced by every method (real store). M2: SKILL.md step 1 reads `swamp model get puddleworks-factory --json | jq -r '.globalArguments.typeScope // \"\"'`; real swamp's output has .globalArguments as the instance's saved values ({} gives '', after edit gives @acme), so the comparison with $COLLECTIVE works."
+    },
+    {
+      "id": "resource-management",
+      "verdict": "na",
+      "note": "Carried forward from rev-pf-7684139 (2862b9c changes only prose in README.md, ADR 0009 and one doc comment in draft.ts; no code line changed): Carried forward from rev-pf-0f2ea8c (unchanged by 7684139, which touches only draft.ts's method wrapper, NEEDS_TYPESCOPE, assess/render's scope lines, prefill's latest check and the upgrade text, plus SKILL.md, README, ADR 0009 and tests): the delta adds no files, processes, handles or external resources."
+    },
+    {
+      "id": "published-surface-hygiene",
+      "verdict": "pass",
+      "note": "N1 closed. 2862b9c rewords README.md:118-119, ADR 0009:24-27 and :50-52 and the method() doc comment at draft.ts:2116-2118 to 'swamp accepts a model created or saved without typeScope, so every method checks it; swamp itself rejects a malformed value'. True against real swamp 20261217.182908.0: model create without --global-arg succeeded with globalArguments {}; create with '\\@Bad' was refused; saved values puddleworks, '@Bad' and '' were refused by swamp's 'Global arguments validation failed' at method run. README:137 '(--global-arg only works when a model is created.)' is true: in this swamp's help only model create and behavior create take --global-arg; model edit, model method run and model validate do not. The diff has 0 non-comment lines in draft.ts; README changes beyond the sentence are fmt rewrapping only (word diff)."
+    },
+    {
+      "id": "schema-strictness",
+      "verdict": "pass",
+      "note": "Carried forward from rev-pf-7684139 (2862b9c changes only prose in README.md, ADR 0009 and one doc comment in draft.ts; no code line changed): Carried forward from rev-pf-0f2ea8c (unchanged by 7684139, which touches only draft.ts's method wrapper, NEEDS_TYPESCOPE, assess/render's scope lines, prefill's latest check and the upgrade text, plus SKILL.md, README, ADR 0009 and tests): GlobalArgsSchema.typeScope has no default and keeps ^@[a-z0-9-]+$; scopeOf repeats it in the wrapper."
+    },
+    {
+      "id": "lifetime-gc",
+      "verdict": "na",
+      "note": "Carried forward from rev-pf-7684139 (2862b9c changes only prose in README.md, ADR 0009 and one doc comment in draft.ts; no code line changed): Carried forward from rev-pf-0f2ea8c (unchanged by 7684139, which touches only draft.ts's method wrapper, NEEDS_TYPESCOPE, assess/render's scope lines, prefill's latest check and the upgrade text, plus SKILL.md, README, ADR 0009 and tests): resource lifetimes and garbage collection are unchanged."
+    },
+    {
+      "id": "crud-completeness",
+      "verdict": "na",
+      "note": "Carried forward from rev-pf-7684139 (2862b9c changes only prose in README.md, ADR 0009 and one doc comment in draft.ts; no code line changed): Carried forward from rev-pf-0f2ea8c (unchanged by 7684139, which touches only draft.ts's method wrapper, NEEDS_TYPESCOPE, assess/render's scope lines, prefill's latest check and the upgrade text, plus SKILL.md, README, ADR 0009 and tests): no resource kind and no create/update/delete path added."
+    },
+    {
+      "id": "preflight-checks",
+      "verdict": "pass",
+      "note": "Carried forward from rev-pf-7684139 (2862b9c changes only prose in README.md, ADR 0009 and one doc comment in draft.ts; no code line changed): Wrapper preflight runs before any read, write or call (real store; M13/M14 mutants killed). M2 fixed for the skill: step 1 stops on typeScope != $COLLECTIVE (block run against real JSON shape). ADR 0009 states that outside the skill an old explicit @puddleworks instance keeps naming @puddleworks until edited."
+    },
+    {
+      "id": "instance-names",
+      "verdict": "pass",
+      "note": "Carried forward from rev-pf-7684139 (2862b9c changes only prose in README.md, ADR 0009 and one doc comment in draft.ts; no code line changed): L3 fixed: prefill refuses a title that slugs to latest ('Latest', 'LATEST!') before writing (real store: no out file, no prefill-latest). Carried forward from rev-pf-0f2ea8c (unchanged by 7684139, which touches only draft.ts's method wrapper, NEEDS_TYPESCOPE, assess/render's scope lines, prefill's latest check and the upgrade text, plus SKILL.md, README, ADR 0009 and tests): render and reuse refuse latest; every other data name is prefixed; swamp reserves only latest."
+    },
+    {
+      "id": "data-access",
+      "verdict": "pass",
+      "note": "Carried forward from rev-pf-7684139 (2862b9c changes only prose in README.md, ADR 0009 and one doc comment in draft.ts; no code line changed): Carried forward from rev-pf-0f2ea8c (unchanged by 7684139, which touches only draft.ts's method wrapper, NEEDS_TYPESCOPE, assess/render's scope lines, prefill's latest check and the upgrade text, plus SKILL.md, README, ADR 0009 and tests): no change to what is read."
+    },
+    {
+      "id": "version-upgrades",
+      "verdict": "issue",
+      "note": "Carried forward from rev-pf-7684139 (2862b9c changes only prose in README.md, ADR 0009 and one doc comment in draft.ts; no code line changed): LOW L2, open and carried forward from rev-pf-0f2ea8c (not in this fix round): an instance that already went through the old 2026.12.09.1 upgrade keeps ourCollectives [@puddleworks, @mesgme] (draft.ts 2026.12.24.1 upgrade step is still a no-op; ADR 0009 and README say so honestly). Smallest fix: the 2026.12.24.1 step drops ourCollectives when it is exactly that pair. Otherwise fixed: the no-op step now leads to a clean refusal (real store: typeVersion rewritten to 2026.12.24.1, every method refused until swamp model edit added typeScope, then assess ran)."
+    }
+  ]
+}
