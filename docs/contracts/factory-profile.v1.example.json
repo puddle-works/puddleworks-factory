@@ -1,0 +1,49 @@
+{
+  "apiVersion": "puddleworks.dev/factory-profile/v1",
+  "kind": "FactoryProfile",
+  "extension": "@puddleworks/obsidian-puddle-scanner",
+  "home": {
+    "for": "Reading an Obsidian vault and listing what is in it, without changing it.",
+    "never": [
+      "Never create requests automatically",
+      "Never classify the matches with AI",
+      "Never edit the vault"
+    ]
+  },
+  "methods": [
+    {
+      "name": "run",
+      "model": "extensions/models/obsidian_puddle_scanner.ts",
+      "workflow": "workflows/workflow-obsidian-scan.yaml",
+      "readOnly": true,
+      "serves": ["8f0c6a52-3d1e-4b8a-9f62-0b7d4e6c2a11"]
+    }
+  ],
+  "newMethods": {
+    "model": "extensions/models/obsidian_puddle_scanner.ts",
+    "workflow": "workflows/",
+    "tests": "extensions/models/obsidian_puddle_scanner_test.ts"
+  },
+  "reuse": [
+    {
+      "path": "extensions/models/obsidian_puddle_scanner.ts",
+      "what": "The vault walk, which skips .obsidian/ and reads only Markdown files"
+    }
+  ],
+  "fixtures": [
+    {
+      "path": "extensions/models/fixtures/vault/",
+      "what": "A small vault with open and done tasks, nested folders and a .obsidian/ folder"
+    }
+  ],
+  "invariants": [
+    {
+      "id": "INV1",
+      "text": "No method writes to the vault: vaultPath is opened read-only"
+    },
+    {
+      "id": "INV2",
+      "text": "vaultPath is a setting, so a run's inputs never name another folder"
+    }
+  ]
+}

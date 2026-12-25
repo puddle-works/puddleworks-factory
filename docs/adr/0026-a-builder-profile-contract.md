@@ -1,0 +1,60 @@
+# ADR 0026: a contract for the builder profile, spec/factory.json
+
+## Status
+
+Accepted (2026-12-25), as the manager's AUTO-REC choices Y307 a and Y308 a on
+[puddleworks-factory#232](https://github.com/puddle-works/puddleworks-factory/issues/232).
+The owner can undo them with "Y307 b" or "Y308 b". This records the contract
+only; the methods that write, check and read the profile come later.
+
+## Context
+
+#168 planned a profile of builder knowledge in each app repo,
+`spec/factory.json`: what the extension is the home for, its methods, where new
+code goes, what to reuse, its fixtures and its invariants. ADR 0010 deferred it.
+Until it exists, a change plan names where new code goes and what to reuse by
+hand.
+
+#232 left two questions open:
+
+1. Does the profile's `home` replace the `home` judgment `assess` takes as an
+   input today, or only inform it?
+2. Does the profile need a contract in `extensions/contracts/`, like the app
+   spec?
+
+## Decision
+
+**The profile informs the builder (Y307 a).** `assess` keeps `home` as an input
+and doesn't read the profile. The builder judges a request against the profile's
+`home` and passes that judgment to `assess`, as today.
+
+**The profile has a contract (Y308 a)**, in the same style as the app spec and
+the app definition: `puddleworks.dev/factory-profile/v1`, kind `FactoryProfile`,
+a schema in `extensions/contracts/factory_profile_v1.ts` with
+`parseFactoryProfile`, which gives the profile or plain-language problems, an
+example in `docs/contracts/`, and `docs/contracts/factory-profile.md`.
+
+The shape follows #168: `extension`, `home` (`for` and `never`), `methods`
+(`name`, `model`, optional `workflow` and `recipe`, `readOnly`, `serves`),
+`newMethods` (`model`, `workflow`, `tests`), `reuse`, `fixtures` and
+`invariants`.
+
+- It holds nothing `spec/app-spec.json` says, so the two can't disagree.
+- Unknown fields are refused, not dropped, so a misspelt field or a copied app
+  spec fact is a problem rather than silently lost.
+- Every path must be inside the app repo: relative, never through `..`. The
+  profile is read from a repo that may come from anywhere, and later checks open
+  the paths it names.
+- Method names and invariant ids are unique, since a change plan and its tests
+  refer to them.
+
+## Consequences
+
+- The contract can be reviewed and settled before any method depends on it. The
+  methods that use it (a starter from `render` and `extend`, the readiness
+  check, the change plan) build on it later, on top of 2026.12.25.1.
+- Checks that need a checkout, such as whether each path exists and whether
+  every request of the app is served by some method, belong to readiness, not
+  the contract.
+- A later change to the shape is a new version, `factory-profile/v2`, as with
+  the other contracts.
