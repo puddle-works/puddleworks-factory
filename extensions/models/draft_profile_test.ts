@@ -15,6 +15,7 @@ import {
 } from "jsr:@std/assert@1.0.19";
 import { model } from "./draft.ts";
 import { parseFactoryProfile } from "../contracts/factory_profile_v1.ts";
+import { profileBlockers } from "../lib/profile.ts";
 import {
   appCheckout,
   approved,
@@ -187,6 +188,43 @@ Deno.test("profile: a usable profile is kept, and nothing is written or recorded
     assertEquals(stored(ctx), records);
     assertEquals(second.dataHandles, []);
     assertEquals(first.dataHandles.length > 0, true);
+    const said = ctx.said.join("\n");
+    assertStringIncludes(
+      said,
+      `${NAME} already has a usable ${PROFILE}, so profile kept it as it is`,
+    );
+    assertEquals(said.includes("readiness will name"), false);
+  });
+});
+
+// Y356 a (review H2): a usable profile that passes readiness but that the
+// draft record doesn't list, such as one the builder added by hand to an app
+// drafted before render wrote profiles, is kept, and the record stays as it
+// is.
+Deno.test("profile: a usable profile the draft record doesn't list is kept, and the record is left unlisted", async () => {
+  await withOlderApp(async (dir, ctx) => {
+    await run(ctx);
+    const draft = ctx.store.get(NAME)!;
+    draft.files = (draft.files as string[]).filter((f) => f !== PROFILE);
+    // Readiness's own check passes it, so this isn't Y355's case.
+    const files = [];
+    for (
+      const path of [PROFILE, "spec/app-spec.json", "spec/outcome-spec.v1.json"]
+    ) {
+      files.push({ path, text: await Deno.readTextFile(`${dir}/${path}`) });
+    }
+    assertEquals(await profileBlockers(dir, files), {
+      blockers: [],
+      missing: false,
+    });
+    const before = await snapshot(dir);
+    const records = stored(ctx);
+    ctx.said.length = 0;
+    const done = await run(ctx);
+    assertEquals(done.dataHandles, []);
+    assertEquals(await snapshot(dir), before);
+    assertEquals(stored(ctx), records);
+    assertEquals(listed(ctx), false);
     const said = ctx.said.join("\n");
     assertStringIncludes(
       said,
