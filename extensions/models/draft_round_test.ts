@@ -28,6 +28,7 @@ import {
   NAMES_FILE,
   readyInHand,
   tied,
+  tiedGit,
 } from "../lib/target_testing.ts";
 import {
   fakeType,
@@ -407,6 +408,26 @@ Deno.test("round: a checkout whose .git isn't a repo isn't read as the repo abov
       await Deno.remove(above.dir, { recursive: true });
     }
   });
+});
+
+// Follow-up stack review L1: what tiedGit doesn't answer itself goes to the
+// product's own local git, so a flow built on it reads a checkout as Factory
+// does, ceiling included, not with a plain git that would read the repo above.
+Deno.test("tiedGit: other git commands run as the product's local git", async () => {
+  const above = await gitCheckout(REPO, "factory-tied-above-");
+  const own = await gitCheckout(REPO, "factory-tied-own-");
+  try {
+    const inner = await folderIn(above.dir, own.dir);
+    await above.commit("above");
+    const out = await tiedGit({}).runGit(
+      ["rev-parse", "--show-toplevel"],
+      inner,
+    );
+    assertEquals(out.code === 0, false, out.stdout);
+  } finally {
+    await Deno.remove(above.dir, { recursive: true });
+    await Deno.remove(own.dir, { recursive: true });
+  }
 });
 
 // MC-PF3 T2: asking for the round in progress again leaves that round's own

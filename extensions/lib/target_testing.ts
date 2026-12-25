@@ -3,7 +3,7 @@
  *
  * @module
  */
-import { type GitRun, gitRunner } from "./git.ts";
+import { checkoutGit, type GitRun, gitRunner } from "./git.ts";
 import type { SwampRun } from "./recipe_check.ts";
 import { FAKE_HASH, fakeQuality } from "./evidence_testing.ts";
 
@@ -46,7 +46,11 @@ const NO_GLOBAL_GIT = (() => {
   return { HOME: home, XDG_CONFIG_HOME: home };
 })();
 
-/** The product's git runner, without the user's global config (#240). */
+/**
+ * A plain git runner without the user's global config (#240), for a test
+ * that passes its own runGit. It is not the product's git: Factory reads a
+ * checkout with `checkoutGit`, which clears git's environment itself.
+ */
 export const testGit: GitRun = gitRunner({ env: NO_GLOBAL_GIT });
 
 /** Run git in dir, failing the test when it fails. */
@@ -259,12 +263,13 @@ export const TIED_COMMIT = "c5aaad329c9ceb4edc0504a98ff5d6e5528ac8fd";
  * `ctx` whose git says each commit result resolves (#235) is TIED_COMMIT,
  * and that the checkout has no changes (Y344 a), for a test whose checkout
  * has no commits or not that one. Every other git command goes to the
- * context's own, or to git itself.
+ * context's own, or to the product's own local git, `checkoutGit`, for the
+ * folder it runs in.
  */
 export function tiedGit<C extends object>(
   ctx: C & { runGit?: GitRun },
 ): C & { runGit: GitRun } {
-  const git = ctx.runGit ?? testGit;
+  const git = ctx.runGit ?? ((args, cwd) => checkoutGit(cwd)(args, cwd));
   return {
     ...ctx,
     runGit: (args, cwd) =>
