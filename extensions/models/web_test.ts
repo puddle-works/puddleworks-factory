@@ -14,7 +14,8 @@ import { DRAFT_TYPE, predicate } from "../lib/viewer_serve.ts";
 
 Deno.test("web model: the type, its version and one method", () => {
   assertEquals(model.type, "@puddleworks/puddleworks-factory/web");
-  assertEquals(model.version, "2026.12.25.1");
+  assertEquals(model.version, "2026.12.25.2");
+  assertEquals(model.version, draftModel.version);
   assertEquals(Object.keys(model.methods), ["serve"]);
 });
 

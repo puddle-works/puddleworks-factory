@@ -11,6 +11,8 @@
  *
  * @module
  */
+import { z } from "npm:zod@4";
+import { parse as parseYaml } from "jsr:@std/yaml@1.0.12";
 import { testsCommand } from "./ci.ts";
 import type { SwampRun } from "./recipe_check.ts";
 
@@ -146,6 +148,48 @@ const decoder = new TextDecoder();
  */
 const PERMISSION =
   /^(-A|-[RWNESIP]+(=[\s\S]*)?|--(allow|deny|ignore)-[a-z-]+(=[\s\S]*)?|--permission-set(=[\s\S]*)?)$/;
+
+// Permission sets live in deno.json, which need not be part of the package.
+// A local contract may grant only explicit flags that its hash covers.
+const LOCAL_PERMISSION =
+  /^(-A|-[RWNESI]+(=[\s\S]*)?|--(allow|deny)-[a-z-]+(=[\s\S]*)?)$/;
+
+/** The packaged local test permissions of a non-GitHub app. */
+export async function localTestContract(
+  dir: string,
+): Promise<{ testPermissions: string[] } | { error: string }> {
+  let value: unknown;
+  let manifest: Record<string, unknown> | null;
+  try {
+    value = JSON.parse(await Deno.readTextFile(`${dir}/factory-test.json`));
+  } catch {
+    return { error: "factory-test.json is missing or unreadable JSON" };
+  }
+  try {
+    manifest = record(
+      parseYaml(await Deno.readTextFile(`${dir}/manifest.yaml`)),
+    );
+  } catch {
+    manifest = null;
+  }
+  if (
+    !Array.isArray(manifest?.additionalFiles) ||
+    !manifest.additionalFiles.includes("factory-test.json")
+  ) {
+    return {
+      error: "manifest.yaml must list factory-test.json in additionalFiles",
+    };
+  }
+  const config = z.strictObject({
+    testPermissions: z.array(z.string().regex(LOCAL_PERMISSION)),
+  }).safeParse(value);
+  if (!config.success) {
+    return {
+      error: "factory-test.json must contain a valid testPermissions array",
+    };
+  }
+  return config.data;
+}
 
 /** Short flags that group a permission with others, such as `-qR`. */
 const GROUPED = /^-[A-Za-z]*[ARWNESIP][A-Za-z]*(=|$)/;
@@ -422,7 +466,10 @@ export function testPermissions(
  */
 export function realTests(
   runSwamp: SwampRun,
-  { timeoutMs = 300_000 }: { timeoutMs?: number } = {},
+  { timeoutMs = 300_000, github = true }: {
+    timeoutMs?: number;
+    github?: boolean;
+  } = {},
 ): TestRunner {
   return async (dir) => {
     const doctor = await runSwamp(["doctor", "extensions", "--json"], dir);
@@ -433,13 +480,20 @@ export function realTests(
       deno = "";
     }
     if (!deno) return { tests: null, error: "swamp named no deno to run" };
-    let ci: string | null = null;
-    try {
-      ci = await Deno.readTextFile(`${dir}/.github/workflows/ci.yml`);
-    } catch {
-      ci = null;
+    let permissions: ReturnType<typeof testPermissions>;
+    if (github) {
+      let ci: string | null = null;
+      try {
+        ci = await Deno.readTextFile(`${dir}/.github/workflows/ci.yml`);
+      } catch {
+        ci = null;
+      }
+      permissions = testPermissions(ci);
+    } else {
+      const local = await localTestContract(dir);
+      if ("error" in local) return { tests: null, ...local };
+      permissions = { flags: local.testPermissions, config: [] };
     }
-    const permissions = testPermissions(ci);
     if ("error" in permissions) return { tests: null, ...permissions };
     const note = {
       ...(permissions.note ? { note: permissions.note } : {}),

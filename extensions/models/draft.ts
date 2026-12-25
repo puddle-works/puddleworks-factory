@@ -126,15 +126,32 @@ import {
   reportFile,
   type ReviewRound,
 } from "../lib/rounds.ts";
-import { git, type GitRun, gitRunner, gitStatus, realGit } from "../lib/git.ts";
+import {
+  checkPushRequest,
+  git,
+  type GitRun,
+  gitRunner,
+  gitStatus,
+  realGit,
+} from "../lib/git.ts";
 import {
   APP_DEFINITION_V1,
   type AppDefinition,
   parseAppDefinition,
 } from "../contracts/app_definition_v1.ts";
 import { appDefinitionBlockers } from "../lib/app_definition_check.ts";
-import { checkOutputPath, checkTarget } from "../lib/target.ts";
-import { qualityOf, realTests, type TestRunner } from "../lib/evidence.ts";
+import {
+  checkOutputPath,
+  checkTarget,
+  githubRepo,
+  repoIdentity,
+} from "../lib/target.ts";
+import {
+  localTestContract,
+  qualityOf,
+  realTests,
+  type TestRunner,
+} from "../lib/evidence.ts";
 import {
   DRAFT_LINE,
   isRecipeWorkflow,
@@ -911,7 +928,7 @@ ${recipe ? `labels:\n  - ${RECIPE_LABEL}\n` : ""}additionalFiles:
   - README.md
   - LICENSE
   - ${appDefinitionFile(n.app)}
-models:
+${githubRepo(opts.repository) ? "" : "  - factory-test.json\n"}models:
   - ${n.fileBase}.ts
 workflows:
   - workflow-${n.slug}.yaml
@@ -1070,7 +1087,7 @@ function userHowTo(method: DeliveryMethod): string {
   }
 }
 
-function renderReadme(input: AppSpec, n: Names): string {
+function renderReadme(input: AppSpec, n: Names, github: boolean): string {
   const spec = input.specification;
   const settings = spec.settings ?? [];
   const rows = spec.inputs.map((i) =>
@@ -1156,9 +1173,20 @@ $DENO check extensions/models/${n.fileBase}.ts
 $DENO test extensions/models/${n.fileBase}_test.ts
 \`\`\`
 
-CI (\`.github/workflows/ci.yml\`) runs the tests and a publish dry run. The
+${
+    github
+      ? `CI (\`.github/workflows/ci.yml\`) runs the tests and a publish dry run. The
 dry run needs two repository secrets, \`SWAMP_API_KEY\` and
-\`SWAMP_SIGNIN_TOKEN\`: \`swamp auth token create\` prints both.
+\`SWAMP_SIGNIN_TOKEN\`: \`swamp auth token create\` prints both.`
+      : `Factory reads test permissions from \`factory-test.json\`, which the
+manifest includes in the reviewed package. Add each required Deno permission
+flag to its \`testPermissions\` array and keep the test command above consistent.
+Use explicit permission flags: named permission sets come from an unreviewed
+config file and are not supported by the local contract.
+Accept a warning in source or \`quality.yaml\` only where Swamp permits it, so
+the publish dry run sees the same acceptance. Run the tests and publish dry run
+locally; this repository has no GitHub CI requirement.`
+  }
 `;
 }
 
@@ -1224,7 +1252,12 @@ A collective other than \`@puddleworks\` also needs an \`allow:\` entry in their
 `;
 }
 
-function renderClaude(input: AppSpec, n: Names, fit: RecipeFit): string {
+function renderClaude(
+  input: AppSpec,
+  n: Names,
+  fit: RecipeFit,
+  github: boolean,
+): string {
   const spec = input.specification;
   const settings = spec.settings ?? [];
   const inputs = spec.inputs.map((i) =>
@@ -1277,7 +1310,9 @@ settings above do not name.
    of the behaviour call \`run\` directly with working settings.
 3. If the tests need permissions (\`--allow-read\`, \`--allow-net\`, …), add the
    same flags to the "Test it" command in \`README.md\` and to the test commands
-   in \`.github/workflows/ci.yml\`, and, if the repo has a \`Makefile\`, to its
+   ${
+    github ? "in `.github/workflows/ci.yml`" : "in `factory-test.json`"
+  }, and, if the repo has a \`Makefile\`, to its
    \`test\` target.
 4. \`deno check\` and \`deno test\` must pass before review.
 
@@ -1347,6 +1382,7 @@ export function renderDraft(
   };
   const fit = recipeFit(input.specification);
   const recipeFits = !!fit && "pattern" in fit;
+  const github = githubRepo(opts.repository) !== null;
   return [
     {
       path: `extensions/models/${n.fileBase}.ts`,
@@ -1364,7 +1400,7 @@ export function renderDraft(
       path: "manifest.yaml",
       content: renderManifest(input, n, opts, recipeFits),
     },
-    { path: "README.md", content: renderReadme(input, n) },
+    { path: "README.md", content: renderReadme(input, n, github) },
     {
       path: appDefinitionFile(n.app),
       content: renderAppDefinition(input, n),
@@ -1376,14 +1412,20 @@ export function renderDraft(
     },
     {
       path: "CLAUDE.md",
-      content: renderClaude(input, n, fit),
+      content: renderClaude(input, n, fit, github),
       existing: "section",
     },
-    {
-      path: CI_FILE,
-      content: renderCi(opts),
-      existing: "keep",
-    },
+    ...(github
+      ? [{
+        path: CI_FILE,
+        content: renderCi(opts),
+        existing: "keep" as const,
+      }]
+      : [{
+        path: "factory-test.json",
+        content: JSON.stringify({ testPermissions: [] }, null, 2) + "\n",
+        existing: "keep" as const,
+      }]),
     {
       // Running the app for real (step 7 of the skill) creates its model
       // instance under models/, which may hold settings for this machine.
@@ -1512,11 +1554,29 @@ const RenderArgsSchema = z.object({
 
 type RenderArgs = z.infer<typeof RenderArgsSchema>;
 
+const PushCheckArgsSchema = z.object({
+  name: z.string().regex(/^[a-z0-9][a-z0-9-]*$/),
+  targetDir: optional(z.string().min(1)),
+  branch: z.string().min(1),
+  head: z.string().regex(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/),
+  destination: z.string().regex(/^https:\/\/[^\s]+$/),
+});
+
+type PushCheckArgs = z.infer<typeof PushCheckArgsSchema>;
+
+const PushCheckSchema = PushCheckArgsSchema.extend({
+  targetDir: z.string().min(1),
+  repository: z.string().min(1),
+  checkedAt: z.string(),
+});
+
 const ResultArgsSchema = z.object({
   /** The app spec's name, as drafted by `render` on this instance. */
   name: z.string().regex(/^[a-z0-9][a-z0-9-]*$/),
   /** https URL of the repository the draft was pushed to. Defaults to the draft's. */
   repository: optional(z.string().min(1)),
+  /** Another checkout of the approved repository, when the recorded one has moved. */
+  targetDir: optional(z.string().min(1)),
   /** Branch or commit the build is on, e.g. `draft/<name>`; once published, its commit. */
   buildRef: z.string().min(1),
   /** https URL of the pull request, once there is one. */
@@ -1591,8 +1651,8 @@ const VisibilityArgsSchema = z.object({
    * only at push (`.ifProvisionalEarned.percentage`); 0 when there are none.
    */
   provisionalQuality: z.number().int().min(0).max(100).default(0),
-  /** The app repo's visibility on GitHub. */
-  repoVisibility: z.enum(["public", "private"]),
+  /** The repo's visibility, or unknown when the host was not checked. */
+  repoVisibility: z.enum(["public", "private", "unknown"]),
   /**
    * What is decided for the package. Public, the default, also checks the
    * git history and the names.
@@ -2141,14 +2201,16 @@ async function publicFacts(
   root: string,
   args: {
     decision: "public" | "private";
-    repoVisibility: "public" | "private";
+    repoVisibility: "public" | "private" | "unknown";
     namesFile?: string;
   },
 ) {
   if (args.decision === "private") return {};
   const shipped = await shippedSkills(root);
   const history = await (context.readHistory ?? readHistory)(root, {
-    repoVisibility: args.repoVisibility,
+    // Unchecked (an Amp project) reads it all, as for a private repo: only a
+    // repo known to be public already has its default branch out.
+    repoVisibility: args.repoVisibility === "public" ? "public" : "private",
     // Any other skill that was committed goes public with the repo, shipped
     // or not; swamp's own are public text already.
     skip: (path) => {
@@ -2240,6 +2302,7 @@ const SCHEMAS: Record<string, z.ZodType> = {
   requests: RequestsSchema,
   publication: PublicationSchema,
   reuse: ReuseSchema,
+  pushCheck: PushCheckSchema,
 };
 
 /** The recipe workflows the manifest in a checkout lists. */
@@ -3666,6 +3729,51 @@ async function carriedReview(
   return null;
 }
 
+/** pushCheck's work: see its description. */
+async function checkPush(args: PushCheckArgs, context: MethodContext) {
+  const { build } = await anchorOf(context, args.name);
+  const root = (args.targetDir ?? build.draft.targetDir).replace(
+    /\/+$/,
+    "",
+  );
+  await checkDraftTarget(root, build.draft);
+  const repository = build.draft.repository;
+  if (repository === undefined) {
+    throw new Error("The draft has no approved repository.");
+  }
+  const destination = new URL(args.destination);
+  if (
+    destination.username || destination.password ||
+    repoIdentity(args.destination) !== repoIdentity(repository)
+  ) {
+    throw new Error(
+      "The push destination is not the approved repository.",
+    );
+  }
+  await checkPushRequest(context.runGit ?? realGit, root, args);
+  const record = {
+    ...args,
+    targetDir: root,
+    repository,
+    checkedAt: new Date().toISOString(),
+  };
+  if (JSON.stringify(safeData(record)) !== JSON.stringify(record)) {
+    throw new Error(
+      "The push request cannot be recorded exactly without exposing sensitive data.",
+    );
+  }
+  const handle = await context.writeResource(
+    "pushCheck",
+    `${RESOURCE_PREFIX.pushCheck}${args.name}`,
+    record,
+  );
+  context.logger.info(
+    "The push request for {name} matches the checkout, branch {branch} and head {head}",
+    { name: args.name, branch: args.branch, head: args.head },
+  );
+  return { dataHandles: [handle] };
+}
+
 /**
  * The `@puddleworks/puddleworks-factory/draft` model: `assess` decides whether
  * an existing extension already does the job, `prefill` starts an app spec
@@ -3678,7 +3786,7 @@ async function carriedReview(
  */
 export const model = {
   type: "@puddleworks/puddleworks-factory/draft",
-  version: "2026.12.25.1",
+  version: "2026.12.25.2",
   upgrades: [
     {
       toVersion: "2026.10.16.2",
@@ -4237,6 +4345,14 @@ export const model = {
         "valid as they are: no data migration required.",
       upgradeAttributes: (old: Record<string, unknown>) => old,
     },
+    {
+      toVersion: "2026.12.25.2",
+      description:
+        "Supports approved Amp project origins, checks the checkout again " +
+        "when recording a result, and records unchecked repo visibility. " +
+        "No data migration required.",
+      upgradeAttributes: (old: Record<string, unknown>) => old,
+    },
   ],
   globalArguments: GlobalArgsSchema,
   resources: {
@@ -4258,6 +4374,13 @@ export const model = {
       description:
         "The last first draft rendered for an app spec: which files were written where.",
       schema: DraftSchema,
+      lifetime: "infinite" as const,
+      garbageCollection: 20,
+    },
+    pushCheck: {
+      description:
+        "A read-only check of the requested checkout, branch, head and effective push destination. This does not approve or perform a push.",
+      schema: PushCheckSchema,
       lifetime: "infinite" as const,
       garbageCollection: 20,
     },
@@ -4367,6 +4490,28 @@ export const model = {
     },
   },
   methods: {
+    pushCheck: {
+      description:
+        "Check an exact proposed push against the draft's approved repository, the current checkout, branch, HEAD and Git's single effective origin push URL. Records the checked request; it neither approves nor performs a push, and must be repeated immediately before any separately authorized push.",
+      arguments: PushCheckArgsSchema,
+      execute: method(async (args: PushCheckArgs, context: MethodContext) => {
+        // No URL is logged: a configured push URL can hold a credential.
+        const where = { name: args.name, branch: args.branch, head: args.head };
+        context.logger.info(
+          "Checking the push request for {name}: branch {branch} at {head}",
+          where,
+        );
+        try {
+          return await checkPush(args, context);
+        } catch (e) {
+          context.logger.warning(
+            "The push request for {name} was refused; nothing was recorded",
+            where,
+          );
+          throw e;
+        }
+      }),
+    },
     assess: {
       description:
         "Before anything is built, decide from the candidate methods the builder found " +
@@ -4788,9 +4933,39 @@ export const model = {
           : checkedNow
           ? readiness.data?.examples
           : undefined;
-        const checkout = checkedNow
-          ? readiness.data!.targetDir
-          : built.targetDir;
+        const checkout = args.targetDir ??
+          (checkedNow ? readiness.data!.targetDir : built.targetDir);
+        // Recheck both the draft's approved repository and any result override
+        // against the checkout before reading from it or recording a result.
+        if (built.repository) await checkDraftTarget(checkout, built);
+        await checkTarget(checkout, repository);
+        // A replacement checkout is read in place of the one recorded. Its
+        // origin alone doesn't say what it holds: only a clean checkout of
+        // the commit this result names does (adb5274 review P1).
+        if (args.targetDir !== undefined) {
+          const run = context.runGit ?? realGit;
+          if (!/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(args.buildRef)) {
+            throw new Error(
+              `With targetDir, buildRef must be the full commit this result is for, not ${args.buildRef}: a branch can move. Nothing was recorded.`,
+            );
+          }
+          const head =
+            (await git(run, ["rev-parse", "--verify", "HEAD"], checkout))
+              .trim();
+          if (head !== args.buildRef) {
+            throw new Error(
+              `${checkout} has ${head} checked out, not ${args.buildRef}: check out the commit this result is for. Nothing was recorded.`,
+            );
+          }
+          const changed = await gitStatus(run, checkout);
+          if (changed.length) {
+            throw new Error(
+              `${checkout} has uncommitted changes, so its files are not ${args.buildRef}'s: ${
+                changed.slice(0, 5).map((e) => e.paths[0]).join(", ")
+              }${changed.length > 5 ? ", …" : ""}. Nothing was recorded.`,
+            );
+          }
+        }
         // A result is filed under the request being built, so the checkout
         // it is of must be that request's. A reuse build's spec is in its
         // scratch folder, not the checkout.
@@ -5892,9 +6067,19 @@ export const model = {
 
         // Everything publishing would stop on is fixed before the round, so
         // fixing it can't need another.
-        const ci = await exists(`${root}/.github/workflows/ci.yml`)
-          ? await Deno.readTextFile(`${root}/.github/workflows/ci.yml`)
-          : null;
+        let accepted: string[];
+        if (githubRepo(build.draft.repository ?? "")) {
+          const ci = await exists(`${root}/.github/workflows/ci.yml`)
+            ? await Deno.readTextFile(`${root}/.github/workflows/ci.yml`)
+            : null;
+          accepted = acceptedWarnings(ci);
+        } else {
+          const local = await localTestContract(root);
+          if ("error" in local) throw new Error(local.error);
+          // Non-GitHub apps use the acceptances understood by Swamp itself.
+          // Do not waive warning IDs only for this round's dry run.
+          accepted = [];
+        }
         const push = [
           "extension",
           "push",
@@ -5903,7 +6088,7 @@ export const model = {
           "--json",
         ];
         const pushed = await swamp(push, root);
-        const dry = readDryRun(pushed.stdout, acceptedWarnings(ci));
+        const dry = readDryRun(pushed.stdout, accepted);
         if (dry.blockers.length || !dry.contentHash) {
           // With no hash the push itself failed, and only swamp says why.
           const why = dry.contentHash
@@ -6171,7 +6356,9 @@ export const model = {
           targetDir: root,
         });
         const quality = await qualityOf(root, swamp);
-        const tests = await (context.runTests ?? realTests(swamp))(root);
+        const tests = await (context.runTests ?? realTests(swamp, {
+          github: githubRepo(build.draft.repository ?? "") !== null,
+        }))(root);
         context.logger.info("Ran the app's tests with {flags}", {
           flags:
             (tests.flags?.length ? tests.flags.join(" ") : "no permissions") +

@@ -244,6 +244,21 @@ to publication and the build result as `new-build-to-record` does, and
 `pr-and-push-refused` records both and stays at `pr`. The definition file now
 holds 21 saved scenarios, counted from the file.
 
+## Amendment: Amp projects
+
+[ADR 0026](0026-amp-repository-origins.md) lets a build use an existing Amp
+project:
+
+- `target` accepts an Amp project's URL, recorded as the person approved it.
+- `create-repo` is refused for one: Factory creates GitHub repos only.
+- `pr` records the exact push Factory's `pushCheck` matched, as `push-request`,
+  for a person to make by hand, and `approved` is refused for a non-GitHub
+  target. Such a build finishes with the skill's steps.
+
+Two saved scenarios show it, `amp-project-is-not-created` and
+`amp-push-is-held`. The definition file now holds 23 saved scenarios, counted
+from the file. They have not been run on this change yet.
+
 ## Consequences
 
 - Users pull `@swamp/stagecraft` alongside Factory, and the factory-build skill

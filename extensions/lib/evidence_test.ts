@@ -804,6 +804,68 @@ Deno.test("realTests kills a test's child that ignores SIGTERM when it times out
   }
 });
 
+Deno.test("realTests uses the required local contract for a non-GitHub app", async () => {
+  const dir = await Deno.makeTempDir();
+  try {
+    await Deno.mkdir(`${dir}/extensions/models`, { recursive: true });
+    await Deno.writeTextFile(
+      `${dir}/extensions/models/app_test.ts`,
+      `Deno.test("reads cwd", () => { Array.from(Deno.readDirSync(".")); });\n`,
+    );
+    const swamp: SwampRun = () =>
+      Promise.resolve({
+        code: 0,
+        stdout: JSON.stringify({ denoPath: Deno.execPath() }),
+        stderr: "",
+      });
+    const run = realTests(swamp, { github: false });
+    assertEquals((await run(dir)).tests, null);
+    await Deno.writeTextFile(`${dir}/manifest.yaml`, "additionalFiles: []\n");
+    await Deno.writeTextFile(
+      `${dir}/factory-test.json`,
+      '{"testPermissions":["--allow-read"]}',
+    );
+    assertStringIncludes((await run(dir)).error ?? "", "additionalFiles");
+    await Deno.writeTextFile(
+      `${dir}/manifest.yaml`,
+      "additionalFiles:\n  - factory-test.json\n",
+    );
+    for (
+      const invalid of [
+        "not json",
+        "{}",
+        '{"testPermissions":["-A"],"acceptedWarnings":["deno-command"]}',
+        '{"testPermissions":["--config=x"]}',
+        '{"testPermissions":["-P"]}',
+        '{"testPermissions":["--permission-set=tests"]}',
+        '{"testPermissions":["--ignore=tests"]}',
+      ]
+    ) {
+      await Deno.writeTextFile(`${dir}/factory-test.json`, invalid);
+      assertEquals((await run(dir)).tests, null);
+    }
+    await Deno.writeTextFile(
+      `${dir}/factory-test.json`,
+      JSON.stringify({
+        testPermissions: [],
+      }),
+    );
+    assertEquals((await run(dir)).tests, [{
+      name: "reads cwd",
+      passed: false,
+    }]);
+    await Deno.writeTextFile(
+      `${dir}/factory-test.json`,
+      JSON.stringify({
+        testPermissions: ["--allow-read"],
+      }),
+    );
+    assertEquals((await run(dir)).tests, [{ name: "reads cwd", passed: true }]);
+  } finally {
+    await Deno.remove(dir, { recursive: true });
+  }
+});
+
 // Prints the permissions deno gave it, for comparing two runs.
 const PROBE = `Deno.test("probe -A x", () => {
   const q = (d: Deno.PermissionDescriptor) => Deno.permissions.querySync(d).state;

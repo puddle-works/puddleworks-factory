@@ -27,6 +27,7 @@ export const RESOURCE_PREFIX = {
   requests: "requests-",
   publication: "publication-",
   reuse: "reuse-",
+  pushCheck: "push-check.",
 } as const;
 
 /**

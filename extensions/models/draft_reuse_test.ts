@@ -406,6 +406,53 @@ Deno.test("result: on the reuse path, a version that isn't the checkout's manife
   });
 });
 
+// A replacement checkout stands in for one that has gone, as after a merge.
+// adb5274 review P1: its origin alone doesn't say what it holds, so it must be
+// a clean checkout of the very commit the result names.
+Deno.test("result: a replacement checkout must match the reuse repository, at the commit named, clean", async () => {
+  await withExisting(async (w, ctx) => {
+    await reuse(ctx, w);
+    ctx.store.get(`reuse-${NAME}`)!.targetDir = `${w.dir}/removed`;
+    const head = (await gitIn(w.dir, "rev-parse", "HEAD")).trim();
+    const before = (await gitIn(w.dir, "rev-parse", "HEAD~1")).trim();
+    const refuses = async (args: Record<string, unknown>, says: string) => {
+      await assertRejects(() => call(ctx, "result", args), Error, says);
+      assertEquals(ctx.store.has(`build-result-${NAME}`), false);
+    };
+    // A branch can move: the commit must be named.
+    await refuses(
+      { buildRef: "reuse/stock-reorder", targetDir: w.dir },
+      "buildRef must be the full commit",
+    );
+    // Another commit than the one checked out.
+    await refuses(
+      { buildRef: before, targetDir: w.dir },
+      `has ${head} checked out, not ${before}`,
+    );
+    // The right commit, but files changed since.
+    await Deno.writeTextFile(`${w.dir}/README.md`, "# Stock, edited\n");
+    await refuses({ buildRef: head, targetDir: w.dir }, "uncommitted");
+    await gitIn(w.dir, "checkout", "--", "README.md");
+    await Deno.writeTextFile(`${w.dir}/workflows/extra.yaml`, "x: 1\n");
+    await refuses({ buildRef: head, targetDir: w.dir }, "uncommitted");
+    await Deno.remove(`${w.dir}/workflows/extra.yaml`);
+    // Another repo.
+    await gitIn(
+      w.dir,
+      "remote",
+      "set-url",
+      "origin",
+      "https://github.com/example/other",
+    );
+    await refuses({ buildRef: head, targetDir: w.dir }, "not example/stock");
+    await gitIn(w.dir, "remote", "set-url", "origin", REPO);
+    await call(ctx, "result", { buildRef: head, targetDir: w.dir });
+    const result = ctx.store.get(`build-result-${NAME}`)!;
+    assertEquals(result.repository, REPO);
+    assertEquals(result.buildRef, head);
+  });
+});
+
 Deno.test("result: on the reuse path, an after-publish check is read from the scratch folder's acceptance map", async () => {
   await withExisting(async (w, ctx) => {
     await reuse(ctx, w);

@@ -30,7 +30,12 @@ import { parseAppDefinition } from "../contracts/app_definition_v1.ts";
 import type { AppSpec } from "../contracts/app_spec_v1.ts";
 import { skeletonLeftovers } from "../lib/readiness.ts";
 import { scanFile } from "../lib/visibility.ts";
-import { appCheckout, approved } from "../lib/target_testing.ts";
+import {
+  appCheckout,
+  approved,
+  gitCheckout,
+  gitIn,
+} from "../lib/target_testing.ts";
 
 const EXAMPLE_TEXT = await Deno.readTextFile(
   new URL("../../docs/contracts/app-spec.v1.example.json", import.meta.url),
@@ -142,6 +147,22 @@ Deno.test("render: produces the extension, its tests, the workflow and the app d
     "obsidian-puddle-scanner.app-definition.json",
     "workflows/workflow-obsidian-scan.yaml",
   ]);
+});
+
+Deno.test("render: a non-GitHub app uses a local test contract instead of GitHub Actions", () => {
+  const files = new Map(
+    renderDraft(OBSIDIAN, {
+      ...FIXED,
+      repository: "https://ampcode.com/@puddleworks/behavior-upgrade-check",
+    }).map((file) => [file.path, file.content]),
+  );
+  assertEquals(files.has(".github/workflows/ci.yml"), false);
+  assertEquals(JSON.parse(files.get("factory-test.json")!), {
+    testPermissions: [],
+  });
+  assertStringIncludes(files.get("manifest.yaml")!, "  - factory-test.json");
+  assertStringIncludes(files.get("README.md")!, "factory-test.json");
+  assertStringIncludes(files.get("CLAUDE.md")!, "factory-test.json");
 });
 
 // ADR-004 item 1: a desk that pulls the package learns its settings from it.
@@ -1135,6 +1156,164 @@ const renderArgs = (
   spec = EXAMPLE_TEXT,
 ) => ({ spec, targetDir, repository: REPO, overwrite, visibility });
 
+Deno.test("pushCheck: binds the approved Amp checkout to the exact Git branch, head and effective destination", async () => {
+  const repository = "https://ampcode.com/@puddleworks/behavior-upgrade-check";
+  const { dir, commit } = await gitCheckout(
+    repository,
+    "push-check-",
+    "draft/test",
+  );
+  try {
+    const rendered = makeContext();
+    await model.methods.render.execute(
+      await approved({ ...renderArgs(dir), repository }),
+      rendered,
+    );
+    const draft = rendered.writes[0].data;
+    const head = await commit();
+    const context = {
+      ...makeContext(),
+      readResource: (name: string) =>
+        Promise.resolve(name === OBSIDIAN.name ? draft : null),
+    };
+    const request = {
+      name: OBSIDIAN.name,
+      targetDir: dir,
+      branch: "draft/test",
+      head,
+      destination: `${repository}.git`,
+    };
+    await model.methods.pushCheck.execute(request, context);
+    assertEquals(context.writes[0].specName, "pushCheck");
+    assertEquals(context.writes[0].data.destination, request.destination);
+    assertEquals(context.writes[0].data.head, head);
+    const count = context.writes.length;
+    await assertRejects(
+      () =>
+        model.methods.pushCheck.execute(
+          { ...request, head: "0".repeat(40) },
+          context,
+        ),
+      Error,
+      "HEAD",
+    );
+    await assertRejects(
+      () =>
+        model.methods.pushCheck.execute(
+          { ...request, branch: "draft/other" },
+          context,
+        ),
+      Error,
+      "branch",
+    );
+    await assertRejects(
+      () =>
+        model.methods.pushCheck.execute({
+          ...request,
+          destination: "https://ampcode.com/@puddleworks/other.git",
+        }, context),
+      Error,
+      "approved repository",
+    );
+    await gitIn(
+      dir,
+      "config",
+      "--add",
+      "remote.origin.pushurl",
+      "https://example.com/other.git",
+    );
+    await assertRejects(
+      () => model.methods.pushCheck.execute(request, context),
+      Error,
+      "push destination",
+    );
+    await gitIn(
+      dir,
+      "config",
+      "--add",
+      "remote.origin.pushurl",
+      request.destination,
+    );
+    await assertRejects(
+      () => model.methods.pushCheck.execute(request, context),
+      Error,
+      "push destination",
+    );
+    await gitIn(dir, "config", "--unset-all", "remote.origin.pushurl");
+    await gitIn(
+      dir,
+      "config",
+      "url.https://example.com/.pushInsteadOf",
+      "https://ampcode.com/",
+    );
+    await assertRejects(
+      () => model.methods.pushCheck.execute(request, context),
+      Error,
+      "push destination",
+    );
+    assertEquals(context.writes.length, count);
+  } finally {
+    await Deno.remove(dir, { recursive: true });
+  }
+});
+
+// adb5274 review P3: pushCheck says when it starts and how it ended, and
+// logs no URL, since a configured push URL can hold a credential.
+Deno.test("pushCheck: logs its start and its outcome, and no URL", async () => {
+  const repository = "https://ampcode.com/@puddleworks/behavior-upgrade-check";
+  const { dir, commit } = await gitCheckout(
+    repository,
+    "push-check-log-",
+    "draft/test",
+  );
+  try {
+    const rendered = makeContext();
+    await model.methods.render.execute(
+      await approved({ ...renderArgs(dir), repository }),
+      rendered,
+    );
+    const draft = rendered.writes[0].data;
+    const head = await commit();
+    const logs: string[] = [];
+    const log = (level: string) => (msg: string, props?: unknown) => {
+      logs.push(`${level} ${msg} ${JSON.stringify(props ?? {})}`);
+    };
+    const context = {
+      ...makeContext(),
+      logger: {
+        debug: log("debug"),
+        info: log("info"),
+        warning: log("warning"),
+      },
+      readResource: (name: string) =>
+        Promise.resolve(name === OBSIDIAN.name ? draft : null),
+    };
+    const request = {
+      name: OBSIDIAN.name,
+      targetDir: dir,
+      branch: "draft/test",
+      head,
+      destination: `${repository}.git`,
+    };
+    await model.methods.pushCheck.execute(request, context);
+    assertEquals(logs.length >= 2, true, logs.join("\n"));
+    assertStringIncludes(logs[0], "Checking the push request");
+    assertStringIncludes(logs.at(-1)!, "matches");
+    logs.length = 0;
+    await assertRejects(() =>
+      model.methods.pushCheck.execute(
+        { ...request, branch: "draft/other" },
+        context,
+      )
+    );
+    assertStringIncludes(logs[0], "Checking the push request");
+    assertStringIncludes(logs.at(-1)!, "refused");
+    assertEquals(logs.some((l) => l.includes("https://")), false);
+  } finally {
+    await Deno.remove(dir, { recursive: true });
+  }
+});
+
 Deno.test("method: a reserved app name writes no file and no resource", async () => {
   for (const prefix of RESERVED) {
     const dir = await appRepo();
@@ -1188,7 +1367,7 @@ Deno.test("method: every method refuses an instance with no usable typeScope, to
   const fetches = stub(io, "fetch", touch("io.fetch"));
   try {
     const names = Object.keys(model.methods);
-    assertEquals(names.length, 12);
+    assertEquals(names.length, 13);
     for (
       const globalArgs of [{}, { typeScope: "puddleworks" }, {
         typeScope: "@Bad",

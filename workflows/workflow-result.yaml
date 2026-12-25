@@ -28,6 +28,12 @@ inputs:
         https://github.com/example/my-app. Leave blank to use the one the
         draft was built with.
       default: ""
+    targetDir:
+      type: string
+      description: >-
+        Absolute path of another checkout of the approved repository, when the
+        recorded checkout has moved. Leave blank to use the recorded checkout.
+      default: ""
     buildRef:
       type: string
       description: >-
@@ -100,6 +106,7 @@ jobs:
           inputs:
             name: ${{ inputs.name }}
             repository: ${{ inputs.repository }}
+            targetDir: ${{ inputs.targetDir }}
             buildRef: ${{ inputs.buildRef }}
             pullRequest: ${{ inputs.pullRequest }}
             pushedCommit: ${{ inputs.pushedCommit }}
