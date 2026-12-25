@@ -18,6 +18,7 @@ import {
   appCheckout,
   approved,
   cleanHistory,
+  folderIn,
   gitIn,
   NAMES_FILE,
   PRIVATE_REASON,
@@ -239,6 +240,30 @@ Deno.test("visibility: GIT_DIR and GIT_WORK_TREE don't point the commit check at
     const data = ctx.store.get(`visibility-${NAME}`)!;
     assertEquals(emailsCheck(data).ok, true, emailsCheck(data).detail);
     assertEquals(JSON.stringify(data).includes("acme.io"), false);
+  });
+});
+
+// puddleworks-factory#237, as the stack's L1 test does for result: the
+// commits of a repo above a folder the recheck accepts aren't the build's.
+Deno.test("visibility: a checkout whose .git isn't a repo isn't read as the repo above", async () => {
+  await withDraft(async (dir, ctx) => {
+    const above = await Deno.makeTempDir({
+      prefix: "factory-visibility-above-",
+    });
+    try {
+      const sam = "Sam Jones <sam.jones@acme.io>";
+      await git(above, sam, "init", "-q");
+      const inner = await folderIn(above, dir);
+      await git(above, sam, "add", "-A");
+      await git(above, sam, "commit", "-q", "-m", "Above");
+      ctx.store.set(NAME, { ...ctx.store.get(NAME)!, targetDir: inner });
+      await model.methods.visibility.execute(args(), ctx);
+    } finally {
+      await Deno.remove(above, { recursive: true });
+    }
+    const data = ctx.store.get(`visibility-${NAME}`)!;
+    assertEquals(JSON.stringify(data).includes("acme.io"), false);
+    assertStringIncludes(emailsCheck(data).detail, "not a git repository");
   });
 });
 

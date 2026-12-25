@@ -22,6 +22,7 @@ import { REVIEW_DIMENSIONS } from "../lib/readiness.ts";
 import {
   approved,
   cleanHistory,
+  folderIn,
   gitCheckout,
   gitIn,
   NAMES_FILE,
@@ -388,6 +389,23 @@ Deno.test("round: GIT_DIR and GIT_WORK_TREE don't point it at another repo", asy
       await Deno.remove(other, { recursive: true });
     }
     assertEquals(record(ctx).latest.commit, head);
+  });
+});
+
+// puddleworks-factory#237, as the stack's L1 test does for result: a folder
+// the checkout recheck accepts, inside another repo, isn't read as that repo.
+Deno.test("round: a checkout whose .git isn't a repo isn't read as the repo above", async () => {
+  await withDraft(async ({ dir }, ctx) => {
+    const above = await gitCheckout(REPO, "factory-round-above-");
+    try {
+      const inner = await folderIn(above.dir, dir);
+      await above.commit("above");
+      ctx.store.set(NAME, { ...ctx.store.get(NAME)!, targetDir: inner });
+      await assertRejects(() => round(ctx), Error, "not a git repository");
+      assertEquals(record(ctx), undefined);
+    } finally {
+      await Deno.remove(above.dir, { recursive: true });
+    }
   });
 });
 

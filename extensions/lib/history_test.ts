@@ -10,7 +10,7 @@
  */
 import { assertEquals, assertStringIncludes } from "jsr:@std/assert@1.0.19";
 import { type History, readHistory } from "./history.ts";
-import { gitCheckout, gitIn, withOrigin } from "./target_testing.ts";
+import { folderIn, gitCheckout, gitIn, withOrigin } from "./target_testing.ts";
 
 const REPO = "https://github.com/example/tide-times";
 
@@ -282,6 +282,32 @@ Deno.test("history: git gets what reaching origin needs, and no other setting", 
       const gone of ["GIT_SSH_COMMAND", "GIT_ASKPASS", "FACTORY_UNRELATED"]
     ) {
       assertEquals(names.includes(gone), false, gone);
+    }
+  });
+});
+
+// The stack's L1 test does this for result: a folder whose .git isn't a repo,
+// inside another repo, isn't read as that repo.
+Deno.test("history: a checkout whose .git isn't a repo isn't read as the repo above", async () => {
+  await withRepo(async (dir, commit) => {
+    await commit("built");
+    const above = await gitCheckout(REPO, "factory-history-above-");
+    const origin = await withOrigin(above.dir, REPO);
+    try {
+      const inner = await folderIn(above.dir, dir);
+      await above.commit("above");
+      const h = await readHistory(inner, {
+        repoVisibility: "private",
+        skip: () => false,
+      });
+      assertEquals("error" in h, true, JSON.stringify(h).slice(0, 200));
+      assertStringIncludes(
+        (h as { error: string }).error,
+        "not a git repository",
+      );
+    } finally {
+      await Deno.remove(above.dir, { recursive: true });
+      await Deno.remove(origin, { recursive: true });
     }
   });
 });
