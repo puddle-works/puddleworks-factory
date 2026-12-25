@@ -779,7 +779,7 @@ message says in plain words and stop:
 | `is not a valid puddleworks.dev/app-spec/v1 spec`       | The spec breaks the contract; each rule listed | Fix the spec where it was written                       |
 | `is not JSON or YAML`                                   | The spec text does not parse                   | Fix the file, or quote the inline JSON                  |
 | `Could not read` / `returned 404` / `only fetched over` | The spec could not be read                     | Check the path or URL; URLs must be `https://`          |
-| `is a folder, not a spec file` / `isn't a regular file, so it can't be read as a spec` | `SPEC` is a folder or a named pipe, not the spec file | Pass the spec file's path |
+| `is a folder, not a spec file` / `isn't a regular file, so it can't be read as a spec` | `SPEC` is a folder, a named pipe or a symlink that loops, not the spec file | Pass the spec file's path |
 | `has no swamp workflow to draft`                        | Delivery is `external_app` or `manual_process` | Nothing to draft; this skill does not apply             |
 | `Refusing to overwrite files that already exist`        | A draft is already on this branch              | Re-run with `--input overwrite=true` if the user agrees |
 | `does not look like an app repo checkout`               | `targetDir` has no `.swamp.yaml`               | Point it at the app repo worktree from step 4           |
