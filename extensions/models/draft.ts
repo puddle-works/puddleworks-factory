@@ -2849,7 +2849,7 @@ function checkoutProblem(
  * Why the checkout's spec is not the version the draft record holds, for the
  * request the app was built for, or null when they agree. The build result
  * takes its source from the record, while readiness checks the criteria of
- * the highest agreed outcome spec in the request's folder, so a checkout
+ * the highest outcome spec in the request's folder, agreed or not, so a checkout
  * moved to another version by hand would be published as one version and
  * recorded as another, which Capture refuses only after the publish (#225).
  * A source on one side and none on the other is a mismatch too.
@@ -2908,6 +2908,14 @@ function sourceMismatch(
       ", and readiness would check its criteria, so the build result would " +
       `name a version this build is not of. ${way}, or remove ${held.path} ` +
       "if it was not agreed.";
+  }
+  // Readiness reads any copy with a numeric version, agreed or not (D1).
+  const read = "dir" in where ? latestOutcome(files, where.dir) : null;
+  if (read && read.version !== was) {
+    return `${name}'s draft record is at version ${was} of its spec, but ` +
+      `${read.path} is version ${read.version}, and readiness would check ` +
+      "its criteria, so the build result would name a version this build " +
+      `is not of. ${way}, or remove ${read.path} if it was not agreed.`;
   }
   return null;
 }

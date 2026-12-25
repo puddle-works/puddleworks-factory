@@ -698,6 +698,25 @@ Deno.test("readiness: the record must match the highest outcome spec, and a miss
       "spec/app-spec.json has no source",
     );
   });
+  // D (delta review D1): a hand-written outcome-spec.v2.json that isn't a
+  // valid outcome spec, with no agreement, is still the one readiness reads.
+  await withReviewedDraft(async (dir, ctx) => {
+    const bare = structuredClone(v2);
+    delete bare.agreement;
+    await setUp(dir, ctx, src(OUTCOME), src(OUTCOME), [OUTCOME, bare]);
+    const said = (await blockers(ctx)).join("\n");
+    assertStringIncludes(said, `${folder}/outcome-spec.v2.json`);
+    assertStringIncludes(said, "version 2");
+  });
+  // Delta review D2: the same version with another specHash.
+  await withReviewedDraft(async (dir, ctx) => {
+    const other = structuredClone(OUTCOME);
+    other.agreement.specHash = "9".repeat(64);
+    await setUp(dir, ctx, src(OUTCOME), src(OUTCOME), [other]);
+    const said = (await blockers(ctx)).join("\n");
+    assertStringIncludes(said, `${folder}/outcome-spec.v1.json`);
+    assertStringIncludes(said, "with another specHash");
+  });
   // C: a record with no source, the app spec at v2.
   await withReviewedDraft(async (dir, ctx) => {
     await setUp(dir, ctx, undefined, src(v2), [OUTCOME, v2]);

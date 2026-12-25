@@ -667,8 +667,9 @@ app was built for, `round` and `readiness` refuse a checkout that disagrees with
 the build's record about which version it is of, and say to run `revise`: when
 `spec/app-spec.json` names another version or spec hash, or names none while the
 record does (or the other way round), or when the newest outcome spec in the
-request's folder is another version than the record's. A later request has its
-own check, against the version its record holds.
+request's folder is another version than the record's, or the same version
+agreed with another spec hash. A later request has its own check, against the
+version its record holds.
 
 Another request that changes the same app is an extension of it. `extend` writes
 that request's outcome spec, with email addresses removed, and a change plan
