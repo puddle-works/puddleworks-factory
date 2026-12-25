@@ -2828,7 +2828,6 @@ Deno.test("package: with delivery push, step 12 lands only an acceptance-only co
     GIT_COMMITTER_NAME: "t",
     GIT_COMMITTER_EMAIL: "t@example.com",
     PATH: `${bin}:${Deno.env.get("PATH")}`,
-    REPO: "https://github.com/acme/app",
   };
   const dec = new TextDecoder();
   const git = async (cwd: string, ...args: string[]) =>
@@ -2904,9 +2903,17 @@ Deno.test("package: with delivery push, step 12 lands only an acceptance-only co
       await make(w);
       const head = await git(w, "rev-parse", "HEAD");
       const out = await new Deno.Command("bash", {
-        args: ["-c", block],
+        // The agent writes REPO in; nothing sets it in the shell.
+        args: [
+          "-c",
+          block.replace(
+            'case "REPO"',
+            `case "${repo ?? "https://github.com/acme/app"}"`,
+          ),
+        ],
         cwd: dir,
-        env: { ...env, REPO: repo ?? env.REPO },
+        clearEnv: true,
+        env,
         stdout: "null",
         stderr: "null",
       }).output();
@@ -2970,18 +2977,27 @@ Deno.test("package: the pr stage records a push or a pull request, and the gates
 // and checked with pushCheck against Git's effective push URL first.
 Deno.test("package: every push the skill makes is held to GitHub and checked with pushCheck first", async () => {
   const skill = await Deno.readTextFile(SKILL);
+  // REPO is a placeholder the agent writes in, as it does W and NAME: shell
+  // variables don't last between Bash calls (cbfc6d1 delta G1).
   const guard =
-    'case "$REPO" in https://github.com/*) ;; *) echo "not GitHub: a person pushes (step 5)" >&2; false ;; esac &&';
+    'case "REPO" in https://github.com/*) ;; *) echo "not GitHub: a person pushes (step 5)" >&2; false ;; esac &&';
+  assertEquals(
+    skill.includes("$REPO"),
+    false,
+    "no block reads a $REPO variable",
+  );
   for (
     const [repo, code] of [
       ["https://github.com/acme/app", 0],
       ["https://ampcode.com/@acme/app", 1],
-      ["", 1],
+      // Left unfilled, the placeholder stops the push.
+      ["REPO", 1],
     ] as const
   ) {
     const out = await new Deno.Command("bash", {
-      args: ["-c", `${guard} true`],
-      env: { REPO: repo },
+      args: ["-c", `${guard.replace('"REPO"', `"${repo}"`)} true`],
+      clearEnv: true,
+      env: { PATH: "/usr/bin:/bin" },
       stdout: "null",
       stderr: "null",
     }).output();

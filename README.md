@@ -656,8 +656,8 @@ swamp behavior run puddleworks-factory pushCheck \
 It checks that the checkout is on that branch at that commit, that Git would
 push it to that project, taking `pushurl` and URL rewrites into account, and
 that no push refspec or mirror setting could send it to another branch. It
-records the request but doesn't push. The person then pushes it themselves,
-naming the remote branch in full:
+records the request, keeping only the destination's host and path, but doesn't
+push. The person then pushes it themselves, naming the remote branch in full:
 `git push origin FULL_COMMIT:refs/heads/draft/behavior-upgrade-check`. A check
 made just before a push can't stop Git's settings changing afterwards, so run it
 each time. The skill runs the same check before every push it makes to a GitHub

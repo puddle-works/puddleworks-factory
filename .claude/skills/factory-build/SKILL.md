@@ -223,7 +223,7 @@ Below:
   must list `@puddleworks/recipes`.
 - `NAME` is the app name, `SPEC` is the app spec to build from, `REPO` is the
   app repo's https URL (`https://github.com/ORG/NAME`, or `$APPROVED_REPO` for
-  an Amp project), also set as the shell variable `REPO` in step 4, and `W` is the worktree step 4 prints for the build, usually
+  an Amp project), and `W` is the worktree step 4 prints for the build, usually
   `NAME-draft` beside `APP`; for an Amp project, its existing checkout.
 - `RQ` is the request's folder in the app's repo, `spec/requests/ID`, with
   `ID` the outcome spec's `request.id`. It holds that request's outcome spec,
@@ -571,7 +571,7 @@ The build checks it fully: a field left blank fails there with
 
 ## Step 4: Make the app repo and a branch in it
 
-**For an Amp project**, set `REPO=$APPROVED_REPO`, never the checkout's origin:
+**For an Amp project**, `REPO` is the value of `$APPROVED_REPO`, never the checkout's origin:
 Factory compares the approved URL with the actual origin, so taking one from
 the other would check nothing. Use the user's existing checkout as `W`. Check
 it is the checkout's real root, has `.swamp.yaml` and `draft/NAME` (or the
@@ -582,8 +582,7 @@ creation, org secrets and `gh` commands below, and don't change the origin.
 If the project or its checkout doesn't exist yet, stop and ask the user to
 create it: Factory doesn't create Amp projects. Then go on to step 5.
 
-For GitHub, set `REPO=https://github.com/ORG/NAME` in the shell, since every
-push block checks it, and check whether the repo exists:
+For GitHub, check whether the repo exists:
 
 ```bash
 gh repo view ORG/NAME --json visibility -q .visibility
@@ -790,15 +789,16 @@ spec), so review can tell generated code from written code:
 ```bash
 git -C W add -A
 git -C W commit -q -m "draft: generated skeleton for NAME"
-case "$REPO" in https://github.com/*) ;; *) echo "not GitHub: a person pushes (step 5)" >&2; false ;; esac &&
+case "REPO" in https://github.com/*) ;; *) echo "not GitHub: a person pushes (step 5)" >&2; false ;; esac &&
   [ "$(swamp behavior run puddleworks-factory pushCheck --input name=NAME --input branch=draft/NAME \
     --input head="$(git -C W rev-parse HEAD)" --input destination="$(git -C W remote get-url --push --all origin)" \
     --json | jq -r .status)" = succeeded ] &&
   git -C W push -u origin draft/NAME
 ```
 
-Every push block in this skill opens the same way: the `case` line stops it
-unless `REPO` is a GitHub repo, and `pushCheck` then checks the branch, the head
+Every push block in this skill opens the same way: the `case` line, with
+`REPO` written in as you write in `W` and `NAME`, stops it unless `REPO` is a
+GitHub repo, and `pushCheck` then checks the branch, the head
 and Git's effective push URL against the approved repo, and that no push
 refspec or mirror is set. A checkout whose origin is the approved repo but
 whose push goes somewhere else (a `pushurl` or a URL rewrite) pushes nothing.
@@ -817,7 +817,7 @@ included) with the approved project:
 ```bash
 H=$(git -C W rev-parse HEAD)
 swamp behavior run puddleworks-factory pushCheck --input name=NAME \
-  --input branch=draft/NAME --input head=$H --input destination=$REPO.git --json | jq -r .status
+  --input branch=draft/NAME --input head=$H --input destination=REPO.git --json | jq -r .status
 ```
 
 On `succeeded`, show the person the project, the branch, the full commit and
@@ -1174,7 +1174,7 @@ git -C W fetch -q origin
 git -C W reset -q --soft "$(git -C W merge-base HEAD origin/main)"
 git -C W commit -q -m "Build NAME"
 git -C W diff --stat "$OLD" HEAD
-case "$REPO" in https://github.com/*) ;; *) echo "not GitHub: a person pushes (step 5)" >&2; false ;; esac &&
+case "REPO" in https://github.com/*) ;; *) echo "not GitHub: a person pushes (step 5)" >&2; false ;; esac &&
   [ "$(swamp behavior run puddleworks-factory pushCheck --input name=NAME --input branch="$B" \
     --input head="$(git -C W rev-parse HEAD)" --input destination="$(git -C W remote get-url --push --all origin)" \
     --json | jq -r .status)" = succeeded ] &&
@@ -1473,7 +1473,7 @@ an Amp project, have the person push it as step 5 says, with `pushCheck` on
 this commit, and open no PR:
 
 ```bash
-case "$REPO" in https://github.com/*) ;; *) echo "not GitHub: a person pushes (step 5)" >&2; false ;; esac &&
+case "REPO" in https://github.com/*) ;; *) echo "not GitHub: a person pushes (step 5)" >&2; false ;; esac &&
   [ "$(swamp behavior run puddleworks-factory pushCheck --input name=NAME --input branch=draft/NAME \
     --input head="$(git -C W rev-parse HEAD)" --input destination="$(git -C W remote get-url --push --all origin)" \
     --json | jq -r .status)" = succeeded ] &&
@@ -1502,7 +1502,7 @@ that exact commit going to `main`. Only on their yes, fast-forward `main` to it:
 ```bash
 git -C W fetch -q origin main
 git -C W merge-base --is-ancestor origin/main HEAD   # main must be behind HEAD
-case "$REPO" in https://github.com/*) ;; *) echo "not GitHub: a person pushes (step 5)" >&2; false ;; esac &&
+case "REPO" in https://github.com/*) ;; *) echo "not GitHub: a person pushes (step 5)" >&2; false ;; esac &&
   [ "$(swamp behavior run puddleworks-factory pushCheck --input name=NAME --input branch=draft/NAME \
     --input head="$(git -C W rev-parse HEAD)" --input destination="$(git -C W remote get-url --push --all origin)" \
     --json | jq -r .status)" = succeeded ] &&
@@ -1678,7 +1678,7 @@ that brings other commits along) and changes nothing but `RQ/acceptance.json`
 (with `RQ` filled in):
 
 ```bash
-case "$REPO" in https://github.com/*) ;; *) echo "not GitHub: a person pushes (step 5)" >&2; false ;; esac &&
+case "REPO" in https://github.com/*) ;; *) echo "not GitHub: a person pushes (step 5)" >&2; false ;; esac &&
   git -C W fetch -q origin main &&
   git -C W merge-base --is-ancestor origin/main HEAD &&
   [ "$(git -C W rev-parse HEAD^)" = "$(git -C W rev-parse origin/main)" ] &&

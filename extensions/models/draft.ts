@@ -1585,6 +1585,8 @@ type PushCheckArgs = z.infer<typeof PushCheckArgsSchema>;
 const PushCheckSchema = PushCheckArgsSchema.extend({
   targetDir: z.string().min(1),
   repository: z.string().min(1),
+  /** The destination's host and path, such as github.com/owner/name: never the raw URL. */
+  destination: z.string().min(1),
   checkedAt: z.string(),
 });
 
@@ -3762,19 +3764,23 @@ async function checkPush(args: PushCheckArgs, context: MethodContext) {
   // An https URL must carry no login, and no URL a password; ssh and scp
   // forms name the git user.
   const url = URL.canParse(args.destination) ? new URL(args.destination) : null;
+  const destination = repoIdentity(args.destination);
   if (
     url?.password || (url?.protocol === "https:" && url.username) ||
-    repoIdentity(args.destination) !== repoIdentity(repository)
+    destination === null || destination !== repoIdentity(repository)
   ) {
     throw new Error(
       "The push destination is not the approved repository.",
     );
   }
   await checkPushRequest(context.runGit ?? realGit, root, args);
+  // Git compared the raw URL above; the record keeps only its identity, so
+  // an ssh user name is never mistaken for a secret, or recorded.
   const record = {
     ...args,
     targetDir: root,
     repository,
+    destination,
     checkedAt: new Date().toISOString(),
   };
   if (JSON.stringify(safeData(record)) !== JSON.stringify(record)) {

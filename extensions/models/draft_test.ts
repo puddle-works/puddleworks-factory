@@ -1185,7 +1185,12 @@ Deno.test("pushCheck: binds the approved Amp checkout to the exact Git branch, h
     };
     await model.methods.pushCheck.execute(request, context);
     assertEquals(context.writes[0].specName, "pushCheck");
-    assertEquals(context.writes[0].data.destination, request.destination);
+    // The record keeps the destination's identity, never a raw URL, which
+    // could carry a login (cbfc6d1 delta G2).
+    assertEquals(
+      context.writes[0].data.destination,
+      "ampcode.com/@puddleworks/behavior-upgrade-check",
+    );
     assertEquals(context.writes[0].data.head, head);
     const count = context.writes.length;
     await assertRejects(
@@ -1327,6 +1332,25 @@ Deno.test("pushCheck: refuses a GitHub checkout whose effective push URL is else
       ...request,
       destination: "git@github.com:example/obsidian-puddle-scanner.git",
     }, context);
+    // cbfc6d1 delta G2: ssh:// URLs, with or without a port, and a host in
+    // upper case, as an insteadOf rewrite gives them, are the same repo.
+    for (
+      const ssh of [
+        "ssh://git@github.com/example/obsidian-puddle-scanner.git",
+        "ssh://git@github.com:22/example/obsidian-puddle-scanner.git",
+        "https://GitHub.com/example/obsidian-puddle-scanner.git",
+      ]
+    ) {
+      await gitIn(dir, "config", "remote.origin.pushurl", ssh);
+      await model.methods.pushCheck.execute(
+        { ...request, destination: ssh },
+        context,
+      );
+      assertEquals(
+        context.writes.at(-1)!.data.destination,
+        "github.com/example/obsidian-puddle-scanner",
+      );
+    }
     // A login in an https push URL could be a token: never recorded.
     const login =
       "https://ghp_example@github.com/example/obsidian-puddle-scanner.git";
@@ -1356,7 +1380,7 @@ Deno.test("pushCheck: refuses a GitHub checkout whose effective push URL is else
       Error,
       "push destination",
     );
-    assertEquals(context.writes.length, 2);
+    assertEquals(context.writes.length, 5);
   } finally {
     await Deno.remove(dir, { recursive: true });
   }
