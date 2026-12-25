@@ -2,11 +2,12 @@
 
 ## Status
 
-Accepted (2026-12-25), for
-[puddleworks-factory#235](https://github.com/puddle-works/puddleworks-factory/issues/235).
-It takes the issue's first question as yes and keeps its second as settled. How
-the check is tied to the result's `buildRef` (the issue's third question,
-Q235-TIE) is decided separately. Numbered 0031 because #233 holds 0030.
+Proposed (2026-12-25), for
+[puddleworks-factory#235](https://github.com/puddle-works/puddleworks-factory/issues/235),
+until decision Y341 is answered or taken. It takes the issue's first question as
+yes and keeps its second as settled. How the check is tied to the result's
+`buildRef` (the issue's third question, Q235-TIE) is decided separately.
+Numbered 0031 because #233 holds 0030.
 
 ## Context
 
