@@ -67,9 +67,15 @@ function parent(path: string): string | null {
   return slash <= 0 ? "/" : path.slice(0, slash);
 }
 
-/** Whether `dir` holds the Factory's own manifest. */
+/**
+ * Whether `dir` holds the Factory's own manifest. A folder where the manifest
+ * would be is no manifest; checkTarget refuses one in the checkout itself.
+ */
 async function isFactory(dir: string): Promise<boolean> {
-  const manifest = await readText(`${dir}/manifest.yaml`);
+  const manifest = await readText(`${dir}/manifest.yaml`).catch((e) => {
+    if (e instanceof Deno.errors.IsADirectory) return null;
+    throw e;
+  });
   return manifest !== null &&
     new RegExp(`^name:\\s*["']?${FACTORY_PACKAGE}["']?\\s*$`, "m").test(
       manifest,
@@ -123,6 +129,15 @@ export async function checkTarget(
     throw new Error(
       `${root} goes through a symlink or '..' to ${real}. ` +
         "Pass the checkout's real path, so what is approved is what is written.",
+    );
+  }
+  // Said in plain words and with no machine path, before anything reads it
+  // (#236).
+  if ((await lstat(`${root}/manifest.yaml`))?.isDirectory) {
+    throw new Error(
+      "manifest.yaml is a folder in the checkout, where the app's manifest " +
+        "goes. Move it out of the way, then run this again. Nothing was " +
+        "written.",
     );
   }
   for (let dir: string | null = root; dir !== null; dir = parent(dir)) {

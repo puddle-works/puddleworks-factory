@@ -176,6 +176,48 @@ Deno.test("target: a checkout inside the Factory's checkout is refused", async (
   }
 });
 
+// #236: a folder where the manifest goes is refused in plain words, naming
+// the file and no machine path, and nothing is written.
+Deno.test("target: a folder at manifest.yaml is refused plainly, and nothing is written", async () => {
+  const dir = await appCheckout(REPO);
+  try {
+    await Deno.mkdir(`${dir}/manifest.yaml`);
+    await Deno.writeTextFile(`${dir}/manifest.yaml/kept.txt`, "kept\n");
+    const ctx = makeContext();
+    const before = await filesIn(dir);
+    const e = await assertRejects(() => render(dir, {}, ctx), Error);
+    assertEquals(
+      e.message,
+      "manifest.yaml is a folder in the checkout, where the app's manifest " +
+        "goes. Move it out of the way, then run this again. Nothing was " +
+        "written.",
+    );
+    assertEquals(e.message.includes(dir), false);
+    assertEquals(ctx.writes, []);
+    assertEquals(await filesIn(dir), before);
+    assertEquals((await Deno.stat(`${dir}/manifest.yaml`)).isDirectory, true);
+  } finally {
+    await Deno.remove(dir, { recursive: true });
+  }
+});
+
+// Above the checkout, a folder of that name is no Factory checkout either.
+Deno.test("target: a folder named manifest.yaml above the checkout doesn't stop render", async () => {
+  const outer = await Deno.realPath(
+    await Deno.makeTempDir({ prefix: "outer-" }),
+  );
+  try {
+    await Deno.mkdir(`${outer}/manifest.yaml`);
+    const nested = `${outer}/apps`;
+    await Deno.rename(await appCheckout(REPO), nested);
+    const ctx = makeContext();
+    await render(nested, {}, ctx);
+    assertEquals(ctx.writes, ["obsidian-puddle-scanner"]);
+  } finally {
+    await Deno.remove(outer, { recursive: true });
+  }
+});
+
 Deno.test("target: a checkout whose origin is the Factory's repo is refused", async () => {
   const dir = await appCheckout(
     "https://github.com/puddle-works/puddleworks-factory",
@@ -357,6 +399,22 @@ for (const [method, check] of Object.entries(CHECKS)) {
         config.replace("example/obsidian-puddle-scanner", "example/moved"),
       );
       await assertRejects(() => check(ctx), Error, "example/moved, not");
+      assertEquals(ctx.writes, []);
+    });
+  });
+
+  // #236: the draft's checkout is checked again, as it is now.
+  Deno.test(`target: ${method} refuses a draft's checkout whose manifest.yaml is now a folder`, async () => {
+    await withDraft(async (dir, ctx) => {
+      await Deno.remove(`${dir}/manifest.yaml`);
+      await Deno.mkdir(`${dir}/manifest.yaml`);
+      const e = await assertRejects(() => check(ctx), Error);
+      assertStringIncludes(
+        e.message,
+        "manifest.yaml is a folder in the checkout",
+      );
+      assertStringIncludes(e.message, "Nothing was written.");
+      assertEquals(e.message.includes(dir), false);
       assertEquals(ctx.writes, []);
     });
   });
