@@ -62,9 +62,9 @@ The shape follows #168: `extension`, `home` (`for` and `never`), `methods`
   refer to them.
 
 **`render` writes a starter (Y336 a).** Its one method serves the request of the
-newest outcome spec in the checkout, which the skill copies there before
-`render` runs; with none, it serves none. A profile already there is kept. The
-builder completes the starter, and readiness checks it.
+highest-version outcome spec in the checkout, which the skill copies there
+before `render` runs; with none, it serves none. A profile already there is
+kept. The builder completes the starter, and readiness checks it.
 
 **A missing profile blocks only where the draft wrote one (Y337 a).** The draft
 record's `files` says whether it did.
@@ -81,10 +81,11 @@ and says to complete the profile before planning, rather than plan from them.
 ## Consequences
 
 - The contract can be reviewed and settled before any method depends on it.
-- Every app `render` drafts now has a profile, and readiness blocks until the
-  builder completes it, such as adding a request the starter couldn't know to
-  `serves`. An older app gets one the first time `extend` changes it, with no
-  mass migration.
+- Every app `render` drafts now has a profile. Readiness blocks when the profile
+  is wrong, such as a request missing from `serves` that the starter couldn't
+  know, but it can't tell whether the builder completed it: an unfinished
+  starter that is otherwise right passes. An older app gets one the first time
+  `extend` changes it, with no mass migration.
 - `assess` is unchanged (Y307 a): the builder judges `home` against the
   candidate's profile when it has one.
 - Checks that need a checkout belong to readiness, not the contract. Readiness

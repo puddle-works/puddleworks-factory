@@ -2675,7 +2675,7 @@ async function profileFacts(
 }
 
 /**
- * The request of the newest outcome spec in a checkout's spec folders, as a
+ * The request of the highest-version outcome spec in a checkout's spec folders, as a
  * list for a starter profile's `serves`: none when there is no outcome spec
  * with a version and a request id (#232, Y336).
  */

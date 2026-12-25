@@ -736,12 +736,13 @@ recipe tag; leave them as they are.
 
 The draft also writes a starter builder profile, `spec/factory.json`, unless
 the checkout has one, which it keeps (puddleworks-factory#232). Its one method,
-`run`, serves the request of the newest outcome spec in `W`, step 3's copy, or
+`run`, serves the request of the highest-version outcome spec in `W`, step 3's copy, or
 none when there is none. Complete it during the build, as the Factory's
 `docs/contracts/factory-profile.md` says: each method you add, with the
 requests it serves; `readOnly` as the method really is; the helpers to reuse
 and the test fixtures; and an invariant for each rule a change must keep, each
-with a test. Readiness checks it: it must parse, every
+with a test. Readiness can't tell whether you completed it, only whether it
+is wrong: it must parse, every
 path it names must be in `W` without a symlink, and every request of the app
 must be in some method's `serves`, and no other. A profile that is a symlink,
 binary, over 512 KB or a folder, or an outcome spec whose `request.id` can't be
