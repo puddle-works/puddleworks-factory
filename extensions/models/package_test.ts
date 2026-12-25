@@ -797,38 +797,84 @@ Deno.test("package: with herdr, a Stagecraft plan review's verdict comes from th
     text.replace(/\s+/g, " "),
     "Start your reply with PASS or FAIL on a line of its own",
   );
-  const at = text.indexOf("```bash\nR=$(head -n 1 SP/plan-review.txt");
-  assertEquals(at >= 0, true, "a block that reads the verdict line");
+  // The block that reads the first line also writes the verdict file, in the
+  // same Bash call, so the lead never types the verdict (review F3).
+  const parse = text.indexOf("R=$(head -n 1 SP/plan-review.txt");
+  assertEquals(parse >= 0, true, "a block that reads the verdict line");
+  const at = text.lastIndexOf("```bash\n", parse);
   const block = text.slice(at + "```bash\n".length, text.indexOf("\n```", at));
+  assertEquals(/^R=(PASS|FAIL)/m.test(block), false, "no typed verdict");
   const dir = await Deno.makeTempDir();
   try {
     await Deno.mkdir(`${dir}/SP`);
+    const git = (cwd: string, ...args: string[]) =>
+      new Deno.Command("git", { args, cwd }).output();
+    let n = 0;
     const verdict = async (reply: string) => {
+      const x = `${dir}/x${++n}`;
+      await Deno.mkdir(x);
+      await git(x, "init", "-q");
       await Deno.writeTextFile(`${dir}/SP/plan-review.txt`, reply);
       const out = await new Deno.Command("bash", {
-        args: ["-c", `${block}\necho "R=$R"`],
+        args: ["-c", block],
         cwd: dir,
+        env: {
+          AGENT_EXCHANGE: x,
+          GIT_AUTHOR_NAME: "t",
+          GIT_AUTHOR_EMAIL: "t@example.com",
+          GIT_COMMITTER_NAME: "t",
+          GIT_COMMITTER_EMAIL: "t@example.com",
+        },
       }).output();
+      const file = `${x}/workspaces/factory/out/NAME/NAME-plan-r1-verdict.md`;
+      const written = await Deno.readTextFile(file).catch(() => null);
+      const log = new TextDecoder().decode(
+        (await git(x, "log", "--oneline")).stdout,
+      );
       return {
         code: out.code,
-        stdout: new TextDecoder().decode(out.stdout),
         stderr: new TextDecoder().decode(out.stderr),
+        first: written?.split("\n")[0] ?? null,
+        committed: log.trim().length > 0,
       };
     };
     const json = JSON.stringify({
       name: "plan-review",
       payload: { findings: [{ severity: "low", note: "a nit" }] },
     });
-    // A JSON-only reply, even with no critical or high finding, is no verdict.
-    const bare = await verdict(json + "\n");
-    assertEquals(bare.code === 0, false, "a JSON-only reply is refused");
-    assertEquals(bare.stdout.includes("R=PASS"), false);
-    assertStringIncludes(bare.stderr, "PASS or FAIL");
-    assertEquals((await verdict(`PASS\n${json}\n`)).stdout, "R=PASS\n");
-    assertEquals((await verdict(`FAIL\r\n${json}\n`)).stdout, "R=FAIL\n");
-    assertEquals((await verdict(`CONCERNS\n${json}\n`)).stdout, "R=FAIL\n");
-    // PASS further down is not a first line.
-    assertEquals((await verdict(`${json}\nPASS\n`)).code === 0, false);
+    for (
+      const [reply, want] of [
+        [`PASS\n${json}\n`, "verdict: PASS"],
+        [`FAIL\r\n${json}\n`, "verdict: FAIL"],
+        [`CONCERNS\n${json}\n`, "verdict: FAIL"],
+      ]
+    ) {
+      const got = await verdict(reply);
+      assertEquals(
+        [got.code, got.first, got.committed],
+        [0, want, true],
+        reply,
+      );
+    }
+    // No verdict line, or one that only looks like one: nothing is written,
+    // and the lead is told not to choose one.
+    for (
+      const reply of [
+        `${json}\n`,
+        `${json}\nPASS\n`,
+        `PASSED\n${json}\n`,
+        ` PASS\n${json}\n`,
+        `**PASS**\n${json}\n`,
+      ]
+    ) {
+      const got = await verdict(reply);
+      assertEquals([got.code === 0, got.first, got.committed], [
+        false,
+        null,
+        false,
+      ], JSON.stringify(reply));
+      assertStringIncludes(got.stderr, "PASS or FAIL");
+    }
   } finally {
     await Deno.remove(dir, { recursive: true });
   }

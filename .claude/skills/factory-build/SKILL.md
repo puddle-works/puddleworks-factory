@@ -1706,18 +1706,27 @@ critical or high. Then give the findings file as one JSON block.
 
 Write the reply to `SP/plan-review.txt`, record the JSON block as the
 `plan-review` artifact, and take the exchange verdict from the reply's first
-line, never from the findings yourself:
+line, never from the findings yourself. This block reads it and writes the
+verdict file in the same Bash call, as step 6's does but with no verdict to
+type; set `N` as step 6 says:
 
 ```bash
+N=1   # this plan review's number: 2 for the next, and so on
 R=$(head -n 1 SP/plan-review.txt | tr -d '\r' | sed 's/[[:space:]]*$//')
 case "$R" in
   PASS) ;;
   FAIL|CONCERNS) R=FAIL ;;
   *) echo "the reply's first line is not PASS or FAIL: ask a fresh reviewer again, and don't choose the verdict" >&2; exit 1 ;;
 esac
+X=${AGENT_EXCHANGE:-$HOME/git/agent-exchange}
+V=$X/workspaces/factory/out/NAME/NAME-plan-r$N-verdict.md
+[ -e "$V" ] && { echo "$V is an earlier review's verdict: use the next N" >&2; exit 1; }
+mkdir -p "$(dirname "$V")"
+{ echo "verdict: $R"; echo; echo "commit: C"; echo; cat SP/plan-review.txt; } > "$V"
+git -C "$X" add "$V" && git -C "$X" commit -q -m "factory: NAME plan verdict $N"
 ```
 
-Then write the verdict file with that `R`, as step 6 does.
+Then end the reviewer as step 6 does.
 
 ### Set up, once per swamp repo
 
