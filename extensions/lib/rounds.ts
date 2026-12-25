@@ -73,6 +73,8 @@ const record = (v: unknown): Record<string, unknown> | null =>
 export interface DryRun {
   /** Everything to fix before a round may start. */
   blockers: string[];
+  /** One of the blockers is that the version is already published. */
+  versionExists: boolean;
   contentHash: string | null;
   /** The skeleton the review report is written from, when push gave one. */
   skeleton: unknown;
@@ -103,14 +105,17 @@ export function readDryRun(stdout: string, accepted: string[] = []): DryRun {
   if (!raw) {
     return {
       blockers: ["The publish dry run gave no JSON to read."],
+      versionExists: false,
       contentHash: null,
       skeleton: null,
     };
   }
   const blockers: string[] = [];
+  let versionExists = false;
   const checks = Array.isArray(raw.registryChecks) ? raw.registryChecks : [];
   for (const c of checks.map(record)) {
     if (c?.status !== "failed") continue;
+    if (c.name === "version-exists") versionExists = true;
     blockers.push(
       c.name === "version-exists"
         ? `${c.message} Choose the next version (swamp extension version) ` +
@@ -136,7 +141,7 @@ export function readDryRun(stdout: string, accepted: string[] = []): DryRun {
     ? hash
     : null;
   if (!contentHash) blockers.push("The publish dry run gave no content hash.");
-  return { blockers, contentHash, skeleton: skeleton ?? null };
+  return { blockers, versionExists, contentHash, skeleton: skeleton ?? null };
 }
 
 /** The review report file push looks for, relative to the checkout. */
@@ -174,6 +179,38 @@ export function completeReportVersion(
     given.get(id) === "pass" || given.get(id) === "na"
   );
   return ok ? report.version : null;
+}
+
+/**
+ * After a publish, the published version's own round, when it still holds
+ * for the checkout as it is (#225 part 2, ADR 0029): the version is the one
+ * `result` recorded as published, a recorded round is of this exact content,
+ * so nothing that ships changed since, and every spec version the shipped
+ * recipe tags name is the one on record (Y335). Then the records can be
+ * brought back to ready at that version: round answers with this round, and
+ * readiness counts it. Null otherwise, or with `tagVersions` the versions
+ * that don't match, so round can say why.
+ */
+export function publishedRound(input: {
+  rounds: ReviewRound[];
+  published: string | null;
+  version: string;
+  contentHash: string;
+  /** The spec versions the shipped recipe tags name. */
+  tagVersions: number[];
+  /** The spec version the draft record is at. */
+  recorded: number | null;
+}): { round: ReviewRound } | { round: null; tagVersions: number[] } {
+  const none = { round: null, tagVersions: [] };
+  if (input.published === null || input.version !== input.published) {
+    return none;
+  }
+  const round = input.rounds.findLast((r) =>
+    r.version === input.version && r.contentHash === input.contentHash
+  );
+  if (!round) return none;
+  const other = input.tagVersions.filter((v) => v !== input.recorded);
+  return other.length ? { round: null, tagVersions: other } : { round };
 }
 
 /** What to do about a round asked for now. */
@@ -290,10 +327,21 @@ export function roundCheck(
   rounds: ReviewRound[],
   version: string | null,
   contentHash: string | null,
+  /** The published version's round, when it holds again (publishedRound). */
+  published?: ReviewRound | null,
 ): { line: string; blocker?: string; round?: ReviewRound } {
   const round = rounds.findLast((r) =>
     r.version === version && r.contentHash === contentHash
   );
+  if (
+    !round && published && published.version === version &&
+    published.contentHash === contentHash
+  ) {
+    return {
+      line: `the review of ${version} as published, since only spec/ changed`,
+      round: published,
+    };
+  }
   if (round) {
     const line = round.kind === "review"
       ? `round ${round.round} of ${ROUND_LIMIT}${

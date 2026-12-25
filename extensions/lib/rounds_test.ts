@@ -14,6 +14,7 @@ import {
   completeReportVersion,
   decideRound,
   onlyBumped,
+  publishedRound,
   readDryRun,
   reportFile,
   type ReviewRound,
@@ -265,6 +266,52 @@ Deno.test("rounds: before round 8 a change needs another round; after it, what s
       H1,
     ).line,
     "carried from 0.9, since only the version changed",
+  );
+});
+
+// puddleworks-factory#225 part 2 (ADR 0029): after a publish, its own round
+// holds again for the same content, when what ships names the spec version
+// on record (Y335).
+Deno.test("rounds: after a publish, its round holds again only for its content and the spec version its tags name", () => {
+  const rs = [round(1, H1), round(2, H2)];
+  const at = (over: Partial<Parameters<typeof publishedRound>[0]> = {}) =>
+    publishedRound({
+      rounds: rs,
+      published: "1.0",
+      version: "1.0",
+      contentHash: H2,
+      tagVersions: [2],
+      recorded: 2,
+      ...over,
+    });
+  assertEquals(at().round, rs[1]);
+  // No shipped tag names a version: nothing that ships says otherwise.
+  assertEquals(at({ tagVersions: [] }).round, rs[1]);
+  assertEquals(at({ published: null }).round, null);
+  assertEquals(at({ version: "1.1" }).round, null);
+  assertEquals(at({ contentHash: H3 }).round, null);
+  assertEquals(at({ tagVersions: [2, 1] }), { round: null, tagVersions: [1] });
+  assertEquals(at({ recorded: null }), { round: null, tagVersions: [2] });
+  // readiness counts it, and says so; any other content still needs a round.
+  assertEquals(
+    roundCheck([], "1.0", H2, rs[1]).line,
+    "the review of 1.0 as published, since only spec/ changed",
+  );
+  assertStringIncludes(
+    roundCheck([], "1.0", H3, rs[1]).blocker!,
+    "No review round is recorded",
+  );
+  // round needs to know being published is a blocker of its own.
+  assertEquals(readDryRun(dry()).versionExists, false);
+  assertEquals(
+    readDryRun(dry({
+      registryChecks: [{
+        name: "version-exists",
+        status: "failed",
+        message: "Version 1.0 already exists.",
+      }],
+    })).versionExists,
+    true,
   );
 });
 

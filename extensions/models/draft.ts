@@ -122,6 +122,7 @@ import {
   completeReportVersion,
   decideRound,
   onlyBumped,
+  publishedRound,
   readDryRun,
   reportFile,
   type ReviewRound,
@@ -2251,6 +2252,30 @@ async function listedRecipes(root: string): Promise<string[]> {
     if (isRecipeWorkflow(await read(file))) found.push(file);
   }
   return found;
+}
+
+/**
+ * The spec version each shipped recipe's tag names in its `source`, by file:
+ * what ships still says which version of the spec it was built for (Y335).
+ * A tag with no source, or no version in it, names none.
+ */
+async function shippedTagVersions(
+  root: string,
+): Promise<Array<{ file: string; version: number }>> {
+  const out: Array<{ file: string; version: number }> = [];
+  for (const file of await listedRecipes(root)) {
+    try {
+      const wf = parseYaml(await Deno.readTextFile(`${root}/${file}`)) as {
+        tags?: { puddlerouterRecipe?: unknown };
+      };
+      const tag = JSON.parse(String(wf?.tags?.puddlerouterRecipe));
+      const version = tag?.source?.version;
+      if (typeof version === "number") out.push({ file, version });
+    } catch {
+      // A tag that can't be read names no version; readiness says why.
+    }
+  }
+  return out;
 }
 
 /**
@@ -5904,18 +5929,6 @@ export const model = {
         ];
         const pushed = await swamp(push, root);
         const dry = readDryRun(pushed.stdout, acceptedWarnings(ci));
-        if (dry.blockers.length || !dry.contentHash) {
-          // With no hash the push itself failed, and only swamp says why.
-          const why = dry.contentHash
-            ? dry.blockers
-            : [...dry.blockers, failure(push, pushed)];
-          throw new Error(
-            "Fix what the publish dry run says before a review round, then " +
-              `commit and ask again: ${why.join(" | ")}`,
-          );
-        }
-        const contentHash = dry.contentHash;
-        const file = reportFile(pkg, contentHash);
         const recorded = await reviewRounds(
           context,
           build.record(RESOURCE_PREFIX.reviewRounds),
@@ -5923,6 +5936,50 @@ export const model = {
         const rounds = recorded?.rounds ?? [];
         const published = recorded?.published ?? null;
         const endedAfter = recorded?.endedAfter;
+        // After a publish, when only spec/ changed, the published version's
+        // own round answers, so the records can be brought back to ready at
+        // that version (#225 part 2, ADR 0029). Only when being published is
+        // the dry run's one blocker, and what ships names the spec version
+        // on record.
+        const tags = dry.contentHash && dry.versionExists &&
+            dry.blockers.length === 1
+          ? await shippedTagVersions(root)
+          : [];
+        const recordedAt = build.draft.source?.version ?? null;
+        const again = dry.contentHash && dry.versionExists &&
+            dry.blockers.length === 1
+          ? publishedRound({
+            rounds,
+            published,
+            version,
+            contentHash: dry.contentHash,
+            tagVersions: tags.map((t) => t.version),
+            recorded: recordedAt,
+          })
+          : null;
+        if ((dry.blockers.length && !again?.round) || !dry.contentHash) {
+          // With no hash the push itself failed, and only swamp says why.
+          const why = dry.contentHash
+            ? dry.blockers
+            : [...dry.blockers, failure(push, pushed)];
+          const stale = again && !again.round && again.tagVersions.length
+            ? [
+              `${version} is published with this content, but ${
+                tags.filter((t) => t.version !== recordedAt).map((t) =>
+                  `${t.file} names version ${t.version} of the spec`
+                ).join(", ")
+              }, and ${args.name} is recorded at ${
+                recordedAt === null ? "no version" : `version ${recordedAt}`
+              }: what ships must change, so it needs the next version.`,
+            ]
+            : [];
+          throw new Error(
+            "Fix what the publish dry run says before a review round, then " +
+              `commit and ask again: ${[...stale, ...why].join(" | ")}`,
+          );
+        }
+        const contentHash = dry.contentHash;
+        const file = reportFile(pkg, contentHash);
         const decision = decideRound({
           rounds,
           version,
@@ -5970,7 +6027,10 @@ export const model = {
             { file },
           );
         }
-        if (decision.kind === "same") {
+        if (again?.round) {
+          round = again.round;
+          fresh = false;
+        } else if (decision.kind === "same") {
           round = decision.round;
           fresh = false;
         } else if (
@@ -6217,11 +6277,27 @@ export const model = {
           recorded?.published ?? null,
           recorded?.endedAfter,
         );
+        // After a publish, the published version's round counts again when
+        // round would answer with it: the same content, and what ships names
+        // the spec version on record (#225 part 2, ADR 0029).
+        const version = await manifestVersionIn(root);
+        const hash = "error" in quality ? null : quality.contentHash;
+        const again = version && hash
+          ? publishedRound({
+            rounds: recorded?.rounds ?? [],
+            published: recorded?.published ?? null,
+            version,
+            contentHash: hash,
+            tagVersions: (await shippedTagVersions(root)).map((t) => t.version),
+            recorded: build.draft.source?.version ?? null,
+          }).round
+          : null;
         const readiness = assessReadiness({
           files: withSpec,
           specDir,
           ...(specProblem ? { specProblem } : {}),
           rounds,
+          publishedRound: again,
           recipe,
           review: reviewText === null
             ? null

@@ -100,7 +100,7 @@ steps do, and you don't need Stagecraft to build.
 | Workflow | `@puddleworks/puddleworks-factory-reuse`       | Runs `reuse`: for a recipe or workflow written into a repo Factory didn't build, records what stands in for a draft, so `visibility`, `round` and `result` work without one                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | Workflow | `@puddleworks/puddleworks-factory-plan-review` | Runs `planReview`: records a review of the build plan against the spec, with the plan's hash, so it stays with that version of the plan                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | Workflow | `@puddleworks/puddleworks-factory-readiness`   | Runs `readiness`: scores and tests the checkout itself, checks the review report is for its current content hash and that each acceptance criterion's tests passed, and writes a one-screen summary                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| Workflow | `@puddleworks/puddleworks-factory-round`       | Runs `round`: starts a review round once the publish dry run is clean but for the review, counts it against the limit of eight, and carries the last review over a change that only bumps the version                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| Workflow | `@puddleworks/puddleworks-factory-round`       | Runs `round`: starts a review round once the publish dry run is clean but for the review, counts it against the limit of eight, and carries the last review over a change that only bumps the version, and after a publish answers with the published version's round when only `spec/` changed                                                                                                                                                                                                                                                                                                                                             |
 | Workflow | `@puddleworks/puddleworks-factory-result`      | Runs `result`: writes a `build-result/v2` for the last draft of a spec, with what was published                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | Skill    | `factory-build`                                | Takes a spec to a published extension: check for reuse, agree the spec, make the app repo, generate, build test-first, check, settle visibility, publish on one yes                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 
@@ -394,19 +394,31 @@ asked only to publish. A ninth round fails until you agree and it is run with
 ([ADR 0006](https://github.com/puddle-works/puddleworks-factory/blob/main/docs/adr/0006-claude-runs-review-rounds.md)).
 The same content again is the same round. After a version is published, the next
 version is a new build: `result` with `publishedVersion` records the version on
-the rounds, and the count starts again after it. A change that only bumps the
-version (the manifest's `version:`, a behavior's `version:` and a no-op upgrade
-to it) is `carried`: `round` writes the last committed review to the new report
-path, once the content hash with the bump undone is the one that review was for.
-To check that it starts `git` and `swamp` as subprocesses, without a shell, and
-copies the checkout to a temporary directory. `committed` means a complete
-report for this exact content is already committed, and the build has no round
-yet. Once it has one, a committed report that no recorded round is of counts for
-nothing: it is not a round, a bump doesn't carry it over, and the count goes on;
-`round` says so in its log. A build is the rounds since the last publish, of any
-kind, `carried` included. Rounds already on record still count as recorded, even
-a `committed` one recorded before 2026.11.13.1 with no review behind it (the
-bypass #155 closed): readiness passes its content and a bump can carry it over.
+the rounds, and the count starts again after it. If that publish left the draft
+record behind the agreed spec, and only `spec/` changed since, the app can be
+made ready again at the published version: in the build's own checkout, delete
+the outcome spec `revise` names when it refuses, run `revise` again, commit
+`spec/`, and `round` answers with the published version's round instead of
+refusing, records nothing and counts nothing. readiness counts it, and `result`
+with `publishedVersion` set to that version writes the build result at the
+agreed spec version. That holds only while `version-exists` is the dry run's one
+blocker, and every shipped recipe tag names the spec version on record;
+otherwise `round` names the files that name another version and asks for the
+next version
+([ADR 0029](https://github.com/puddle-works/puddleworks-factory/blob/main/docs/adr/0029-back-to-ready-after-a-publish.md)).
+A change that only bumps the version (the manifest's `version:`, a behavior's
+`version:` and a no-op upgrade to it) is `carried`: `round` writes the last
+committed review to the new report path, once the content hash with the bump
+undone is the one that review was for. To check that it starts `git` and `swamp`
+as subprocesses, without a shell, and copies the checkout to a temporary
+directory. `committed` means a complete report for this exact content is already
+committed, and the build has no round yet. Once it has one, a committed report
+that no recorded round is of counts for nothing: it is not a round, a bump
+doesn't carry it over, and the count goes on; `round` says so in its log. A
+build is the rounds since the last publish, of any kind, `carried` included.
+Rounds already on record still count as recorded, even a `committed` one
+recorded before 2026.11.13.1 with no review behind it (the bypass #155 closed):
+readiness passes its content and a bump can carry it over.
 
 For a round, write the review report from the publish dry run's skeleton, and
 map each acceptance criterion in the request's outcome spec

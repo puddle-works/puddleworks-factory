@@ -145,6 +145,11 @@ export interface ReadinessFacts {
   tests: TestRun;
   /** Every review round the round method recorded for the app. */
   rounds: ReviewRound[];
+  /**
+   * After a publish, the published version's own round, when it holds again
+   * for this content (publishedRound, ADR 0029).
+   */
+  publishedRound?: ReviewRound | null;
   pullRequest?: string;
   /** The reviewed commit pushed to the default branch, when there is no PR. */
   pushedCommit?: string;
@@ -614,7 +619,12 @@ function summarise(
     }`,
   );
   if (facts.tests.note) lines.push(clip(`Tests: ${facts.tests.note}`, 200));
-  const round = roundCheck(facts.rounds, r.version, r.contentHash).line;
+  const round = roundCheck(
+    facts.rounds,
+    r.version,
+    r.contentHash,
+    facts.publishedRound,
+  ).line;
   if (r.review) {
     const c = r.review.counts;
     lines.push(
@@ -792,7 +802,7 @@ export function assessReadiness(facts: ReadinessFacts): Readiness {
   const review = checkReview(facts.review, pkg, version, hash, blockers);
   // Every review is a round the round method counted, so none goes past the
   // limit unseen, and nothing that ships changes after the last one.
-  const rounds = roundCheck(facts.rounds, version, hash);
+  const rounds = roundCheck(facts.rounds, version, hash, facts.publishedRound);
   if (rounds.blocker) blockers.push(rounds.blocker);
   const specDir = facts.specDir ?? FLAT_DIR;
   if (facts.specProblem) blockers.push(facts.specProblem);
