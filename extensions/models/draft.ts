@@ -1716,9 +1716,12 @@ async function tieProblem(
       .map((e) => e.slice(2))
       .filter((path) => !REVIEW_OUTPUT.test(path));
   } catch (e) {
-    return `git can't say what changed in ${where} (${
-      (e as Error).message
-    }): run result again. Nothing was recorded.`;
+    // git's last word, without the command and the checkout's path
+    // (review H1).
+    const said = (e as Error).message.replace(/^git .* failed in /s, "")
+      .replace(`${checkout}: `, "").replaceAll(checkout, "the checkout");
+    return `git can't say what changed in ${where} (${said}): run result ` +
+      "again. Nothing was recorded.";
   }
   if (changed.length) {
     return `The checkout readiness checked has changes buildRef doesn't hold: ${
@@ -1729,7 +1732,8 @@ async function tieProblem(
   }
   if (unchecked.length) {
     return "The checkout readiness checked has files git is told not to " +
-      `check: ${shown(unchecked)}. An edit to them wouldn't show: clear the ` +
+      `check: ${shown(unchecked)} (a sparse checkout marks the files it ` +
+      "leaves out this way too). An edit to them wouldn't show: clear the " +
       "flag with git update-index --no-assume-unchanged or " +
       "--no-skip-worktree, then run this again. Nothing was recorded.";
   }
