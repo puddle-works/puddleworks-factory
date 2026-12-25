@@ -396,6 +396,16 @@ commit straight after making the repo, offers to replace it before anything else
 is pushed, and names any address left, by domain, in the publish question. The
 text of a pull request and its CI logs are not read.
 
+The history check's fetch reads your global git config, so an `insteadOf` or
+credential helper set there still works. The other checks that read the checkout
+with `git` use only the checkout's own git config, not your global or system
+config, so a setting there can't hide a file from them or run a command. That
+means your `safe.directory` setting doesn't apply to them: if the checkout
+belongs to another user, git refuses to read it, and the check fails with git's
+advice to run `git config --global --add safe.directory`, which won't help. Run
+the Factory as the user who owns the checkout, or clone it again as yourself
+(ADR 0032).
+
 The manifest and `.github/workflows/ci.yml` must say what was decided before the
 review, since the review is of the content hash and the manifest's visibility is
 part of it

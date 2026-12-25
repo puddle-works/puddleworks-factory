@@ -72,7 +72,10 @@ const NETWORK = [
  * The whole environment git gets for the checkout at `root`, so git's
  * settings in this process, such as GIT_DIR or GIT_WORK_TREE, can't point it
  * at another repo (#237): PATH and HOME, a ceiling so no repo above `root` is
- * read, and, with `network`, what reaching origin needs.
+ * read, and, with `network`, what reaching origin needs. Without `network`
+ * git reads no global or system config either (Y351 a, ADR 0032), so none can
+ * hide a file from these reads or run a command of its own; the fetch keeps
+ * them, for an insteadOf or credential helper set there.
  */
 export function checkoutEnv(
   root: string,
@@ -83,6 +86,10 @@ export function checkoutEnv(
     HOME: Deno.env.get("HOME") ?? "/",
     GIT_CEILING_DIRECTORIES: root.replace(/\/[^/]*$/, "") || "/",
   };
+  if (!network) {
+    env.GIT_CONFIG_GLOBAL = "/dev/null";
+    env.GIT_CONFIG_NOSYSTEM = "1";
+  }
   for (const name of network ? NETWORK : []) {
     const value = Deno.env.get(name);
     if (value !== undefined) env[name] = value;

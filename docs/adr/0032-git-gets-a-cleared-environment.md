@@ -28,13 +28,19 @@ proxy or a CA certificate store given by environment variables.
 1. Every git the Factory runs to read a checkout gets a cleared environment:
    `PATH`, `HOME`, and `GIT_CEILING_DIRECTORIES` set to the checkout's parent,
    so no repo above it is read (`checkoutEnv` and `checkoutGit` in
-   `extensions/lib/git.ts`). That covers `round`, the commits `visibility` and
-   `readiness` check, `result`'s tie, and `result`'s check of a replacement
-   checkout (`targetDir`).
+   `extensions/lib/git.ts`). They also get `GIT_CONFIG_GLOBAL=/dev/null` and
+   `GIT_CONFIG_NOSYSTEM=1` (Y351 a), so git reads the checkout's own config and
+   no global, XDG or system config: none can hide a file from the clean check,
+   with `core.excludesFile`, or run a command while git only reads, with
+   `core.fsmonitor` or a `core.hooksPath` hook. That covers `round`, the commits
+   `visibility` and `readiness` check, `result`'s tie, and `result`'s check of a
+   replacement checkout (`targetDir`).
 2. The history check, which reaches origin, also gets these, each only when it
    is set: `SSH_AUTH_SOCK`; `HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY` and
    `ALL_PROXY`, in upper and lower case; `SSL_CERT_FILE` and `SSL_CERT_DIR`. It
-   keeps its own `GIT_TERMINAL_PROMPT=0` and `GIT_NO_REPLACE_OBJECTS=1`.
+   keeps its own `GIT_TERMINAL_PROMPT=0` and `GIT_NO_REPLACE_OBJECTS=1`, and it
+   reads global, XDG and system config as git does, so an `insteadOf` or
+   credential helper set there still reaches origin.
 3. No `GIT_*` variable from the environment reaches git, so `GIT_SSH_COMMAND`
    and `GIT_ASKPASS` are dropped too.
 4. `pushCheck` keeps the builder's environment, but refuses, before any git runs
@@ -69,8 +75,20 @@ proxy or a CA certificate store given by environment variables.
   git and records nothing, and another checks `GIT_SSH_COMMAND` and
   `GIT_ASKPASS` are still allowed.
 - Because `HOME` passes through, the user's global git config (`~/.gitconfig`)
-  still reaches every git in decision 1, the local reads as well as the history
-  check, so a credential helper or other setting there still applies.
+  still reaches the history check, so a credential helper or `insteadOf` set
+  there still works for the fetch. Global, XDG and system git config don't apply
+  to the local reads (decision 1). That includes `safe.directory`, which git
+  honours only in those files, never in the checkout's own config. So when the
+  checkout belongs to another user, git refuses to read it ("detected dubious
+  ownership in repository"). The Factory's check can then show only git's last
+  line, which is git's suggestion to run
+  `git config --global --add safe.directory` and the checkout's path; that
+  doesn't help here. Instead, run the Factory as the user who owns the checkout,
+  or make a fresh clone as yourself and point the Factory at it.
+- Tests plant a global config that hides an untracked file, sets
+  `core.fsmonitor` and sets `core.hooksPath`: the local reads' clean check still
+  sees the file and neither command runs, while the history check still follows
+  a global `insteadOf`.
 - ssh finds `~/.ssh` from the password database, not through `HOME`, so an ssh
   key or `~/.ssh/config` still works for the fetch whatever `HOME` is.
 - Someone who reaches origin only through `GIT_SSH_COMMAND` or `GIT_ASKPASS` in
