@@ -1564,10 +1564,22 @@ listed for that version, so an entry that is gone, says `false`, lacks `check`
 or `by`, or names another version still refuses. Once it is written, commit
 RQ/acceptance.json on draft/NAME and push it to the PR; `spec/` doesn't ship,
 so the published package is unchanged. With `DELIVERY` at `push` there is no
-PR: push `draft/NAME`, then fast-forward `main` to the new commit with step
-11's commands (`git -C W fetch -q origin main`, the `merge-base --is-ancestor`
-check, `git -C W push origin HEAD:main`), under step 11's rules: never force,
-and if `main` has moved on or the push is refused, stop and tell the user. A pass counts only for the version it
+PR: push `draft/NAME`, then fast-forward `main` to the new commit, but only if
+that commit sits directly on `origin/main` and changes nothing but
+`RQ/acceptance.json` (with `RQ` filled in):
+
+```bash
+git -C W fetch -q origin main &&
+  git -C W merge-base --is-ancestor origin/main HEAD &&
+  [ "$(git -C W rev-parse HEAD^)" = "$(git -C W rev-parse origin/main)" ] &&
+  [ "$(git -C W diff --name-only origin/main HEAD)" = "RQ/acceptance.json" ] &&
+  git -C W push origin HEAD:main
+```
+
+The user approved the published head, not anything after it, so if a check
+fails, push nothing to `main` and tell the user what else the commit holds or
+that `main` has moved on. Step 11's rules hold too: never force, and if the
+push is refused, stop and tell the user. A pass counts only for the version it
 names, so the next version's readiness lists the check again. On a fail, record nothing and tell the
 user: what was published doesn't meet that criterion, and fixing it is a new
 version.

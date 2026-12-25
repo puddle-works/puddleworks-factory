@@ -2727,7 +2727,28 @@ Deno.test("package: with delivery push, step 11 fast-forwards main and step 13 m
     p.replace(/\s+/g, " ")
   ).find((p) => p.includes("commit RQ/acceptance.json"));
   assertStringIncludes(publish ?? "", "`DELIVERY` at `push`");
-  assertStringIncludes(publish ?? "", "push origin HEAD:main");
+  // Review E1: the fast-forward checks it adds only the acceptance file.
+  const block =
+    (await section("Step 12")).split("```").find((b) =>
+      b.includes("HEAD^") && b.includes("push origin HEAD:main")
+    ) ?? "";
+  assertStringIncludes(
+    block,
+    'git -C W rev-parse HEAD^)" = "$(git -C W rev-parse origin/main)',
+  );
+  assertStringIncludes(
+    block,
+    'git -C W diff --name-only origin/main HEAD)" = "RQ/acceptance.json"',
+  );
+  const lines = block.split("\n").map((l) => l.trim()).filter((l) =>
+    l && l !== "bash"
+  );
+  assertEquals(lines.at(-1), "git -C W push origin HEAD:main");
+  assertEquals(
+    lines.slice(0, -1).every((l) => l.endsWith("&&")),
+    true,
+    "every check is chained to the push",
+  );
 });
 
 Deno.test("package: the pr stage records a push or a pull request, and the gates take either", async () => {
