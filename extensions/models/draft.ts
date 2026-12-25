@@ -1689,31 +1689,49 @@ async function tieProblem(
   };
   const head = await commit("HEAD");
   const ref = await commit(buildRef);
+  const where = "the checkout readiness checked";
   if (!ref) {
-    return `buildRef doesn't name a commit in ${checkout}, the checkout ` +
-      "readiness checked: give the commit that was published, or run " +
-      "readiness on its checkout, then run this again. Nothing was recorded.";
+    return `buildRef doesn't name a commit in ${where}: give the commit that ` +
+      "was published, or run readiness on its checkout, then run this again. " +
+      "Nothing was recorded.";
   }
   if (ref !== head) {
     return `buildRef is commit ${ref}, not ${head ?? "nothing"}, the HEAD of ` +
-      `${checkout} that readiness checked: run readiness on the commit that ` +
-      "was published, then run this again. Nothing was recorded.";
+      `${where}: run readiness on the commit that was published, then run ` +
+      "this again. Nothing was recorded.";
   }
+  // What a reviewer writes may be left uncommitted, as round allows.
+  const shown = (paths: string[]) =>
+    `${paths.slice(0, 5).join(", ")}${paths.length > 5 ? ", ..." : ""}`;
   let changed: string[];
+  let unchecked: string[];
   try {
     changed = (await gitStatus(run, checkout)).flatMap((e) => e.paths)
       .filter((path) => !REVIEW_OUTPUT.test(path));
+    // git status trusts these flags, so an edit under one isn't listed
+    // (review G1): a lowercase tag is assume-unchanged, S skip-worktree.
+    unchecked = (await git(run, ["ls-files", "-v", "-z"], checkout))
+      .split("\0")
+      .filter((e) => /^([a-z]|S) /.test(e))
+      .map((e) => e.slice(2))
+      .filter((path) => !REVIEW_OUTPUT.test(path));
   } catch (e) {
-    return `${(e as Error).message}, so ${checkout} can't be checked for ` +
-      "changes: run result again. Nothing was recorded.";
+    return `git can't say what changed in ${where} (${
+      (e as Error).message
+    }): run result again. Nothing was recorded.`;
   }
   if (changed.length) {
-    return `${checkout} has changes buildRef doesn't hold: ${
-      changed.slice(0, 5).join(", ")
-    }${changed.length > 5 ? ", ..." : ""}. What was recorded as published ` +
-      "must be the commit readiness checked: commit them and run readiness " +
-      "on that commit, or undo them, then run this again. Nothing was " +
-      "recorded.";
+    return `The checkout readiness checked has changes buildRef doesn't hold: ${
+      shown(changed)
+    }. What was recorded as published must be the commit readiness checked: ` +
+      "commit them and run readiness on that commit, or undo them, then run " +
+      "this again. Nothing was recorded.";
+  }
+  if (unchecked.length) {
+    return "The checkout readiness checked has files git is told not to " +
+      `check: ${shown(unchecked)}. An edit to them wouldn't show: clear the ` +
+      "flag with git update-index --no-assume-unchanged or " +
+      "--no-skip-worktree, then run this again. Nothing was recorded.";
   }
   const quality = await qualityOf(checkout, swamp);
   if ("error" in quality) {
@@ -1721,7 +1739,7 @@ async function tieProblem(
       "checked: run result again. Nothing was recorded.";
   }
   if (quality.contentHash !== contentHash) {
-    return `swamp scores ${checkout} as content ${
+    return `swamp scores ${where} as content ${
       quality.contentHash.slice(0, 12)
     }, not ${contentHash.slice(0, 12)}, the content readiness checked: the ` +
       "checkout changed since, so run readiness on the commit that was " +

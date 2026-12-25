@@ -29,6 +29,7 @@ import {
   tied,
 } from "../lib/target_testing.ts";
 import { FAKE_HASH, fakeQuality } from "../lib/evidence_testing.ts";
+import { gitRunner as tieRunnerOf } from "../lib/git.ts";
 import type { SwampRun } from "../lib/recipe_check.ts";
 
 const EXAMPLE_TEXT = await Deno.readTextFile(
@@ -767,6 +768,12 @@ Deno.test("result: with publishedVersion, a readiness check with no content hash
 // The checkout readiness checked must be at buildRef, and swamp must score it
 // with the content hash readiness recorded.
 
+/** git as the tie runs it for `dir`, for a test that changes one answer. */
+const tieRunner = (dir: string) =>
+  tieRunnerOf({
+    env: { GIT_CEILING_DIRECTORIES: dir.replace(/\/[^/]*$/, "") || "/" },
+  });
+
 /** Commit everything in `dir`, and give the new HEAD. */
 async function commitAll(dir: string, message: string): Promise<string> {
   await gitIn(dir, "config", "user.email", "test@example.com");
@@ -819,7 +826,7 @@ Deno.test("result: with publishedVersion, a buildRef that isn't the checked chec
     const e = await refused(
       ctx,
       () => model.methods.result.execute(publishedArgs(first), t.ctx),
-      `buildRef is commit ${first}, not ${head}, the HEAD of ${dir} that readiness checked`,
+      `buildRef is commit ${first}, not ${head}, the HEAD of the checkout readiness checked`,
     );
     assertStringIncludes(e.message, "run readiness");
     // A name for no commit, or one that looks like an option, is refused.
@@ -827,7 +834,7 @@ Deno.test("result: with publishedVersion, a buildRef that isn't the checked chec
       await refused(
         ctx,
         () => model.methods.result.execute(publishedArgs(ref), t.ctx),
-        `buildRef doesn't name a commit in ${dir}`,
+        "buildRef doesn't name a commit in the checkout readiness checked",
       );
     }
     // Nothing was scored: the commit is checked first.
@@ -846,9 +853,9 @@ Deno.test("result: with publishedVersion, a checkout whose content hash isn't th
     const e = await refused(
       ctx,
       () => model.methods.result.execute(publishedArgs(head), t.ctx),
-      `swamp scores ${dir} as content ${FAKE_HASH.slice(0, 12)}, not ${
-        "ef".repeat(6)
-      }, the content readiness checked`,
+      `swamp scores the checkout readiness checked as content ${
+        FAKE_HASH.slice(0, 12)
+      }, not ${"ef".repeat(6)}, the content readiness checked`,
     );
     assertStringIncludes(e.message, "run readiness");
     assertEquals(t.quality, [dir]);
@@ -905,7 +912,7 @@ Deno.test("result: with publishedVersion, a checkout with changes buildRef doesn
     const e = await refused(
       ctx,
       () => model.methods.result.execute(publishedArgs(head), t.ctx),
-      `${dir} has changes buildRef doesn't hold: manifest.yaml`,
+      "The checkout readiness checked has changes buildRef doesn't hold: manifest.yaml",
     );
     assertStringIncludes(e.message, "commit them");
     // A file git doesn't track yet counts too.
@@ -914,9 +921,76 @@ Deno.test("result: with publishedVersion, a checkout with changes buildRef doesn
     await refused(
       ctx,
       () => model.methods.result.execute(publishedArgs(head), t.ctx),
-      `${dir} has changes buildRef doesn't hold: extensions/extra.ts`,
+      "The checkout readiness checked has changes buildRef doesn't hold: extensions/extra.ts",
     );
     // Nothing was scored: the checkout is checked first.
+    assertEquals(t.quality, []);
+    // Nor is the path to the checkout what the message starts with.
+    assertEquals(e.message.startsWith(dir), false);
+  });
+});
+
+// Review G1: git status doesn't list an edit to a file git is told to leave
+// unchecked, so those flags count as changes too.
+Deno.test("result: with publishedVersion, an edit git is told not to look at is refused", async () => {
+  await withDraft(async (dir, ctx) => {
+    using _registry = stubRegistry(
+      fakeRegistry({ public: { [PKG]: ["2026.10.26.1"] } }),
+    );
+    const head = await commitAll(dir, "built");
+    readinessListing(ctx, dir, []);
+    const t = untied(ctx);
+    for (const flag of ["--assume-unchanged", "--skip-worktree"]) {
+      await gitIn(dir, "checkout", "--", "manifest.yaml");
+      await Deno.writeTextFile(`${dir}/manifest.yaml`, "# edited\n", {
+        append: true,
+      });
+      await gitIn(dir, "update-index", flag, "manifest.yaml");
+      assertEquals(await gitIn(dir, "status", "--porcelain"), "", flag);
+      await refused(
+        ctx,
+        () => model.methods.result.execute(publishedArgs(head), t.ctx),
+        "The checkout readiness checked has files git is told not to check: manifest.yaml",
+      );
+      await gitIn(
+        dir,
+        "update-index",
+        flag.replace("--", "--no-"),
+        "manifest.yaml",
+      );
+    }
+    assertEquals(t.quality, []);
+  });
+});
+
+// Review G3: git failing to say what changed isn't a clean checkout.
+Deno.test("result: with publishedVersion, a git status that fails is refused", async () => {
+  await withDraft(async (dir, ctx) => {
+    using _registry = stubRegistry(
+      fakeRegistry({ public: { [PKG]: ["2026.10.26.1"] } }),
+    );
+    const head = await commitAll(dir, "built");
+    readinessListing(ctx, dir, []);
+    const t = untied(ctx);
+    const git = tieRunner(dir);
+    const e = await refused(
+      ctx,
+      () =>
+        model.methods.result.execute(publishedArgs(head), {
+          ...t.ctx,
+          runGit: (args, cwd) =>
+            args[0] === "status"
+              ? Promise.resolve({
+                code: 128,
+                stdout: "",
+                stderr: "fatal: index broken",
+              })
+              : git(args, cwd),
+        }),
+      "can't say what changed in the checkout readiness checked",
+    );
+    assertStringIncludes(e.message, "fatal: index broken");
+    assertStringIncludes(e.message, "run result again");
     assertEquals(t.quality, []);
   });
 });
@@ -926,6 +1000,8 @@ Deno.test("result: with publishedVersion, what a reviewer writes may be left unc
     using _registry = stubRegistry(
       fakeRegistry({ public: { [PKG]: ["2026.10.26.1"] } }),
     );
+    await Deno.mkdir(`${dir}/swamp-extension-review`, { recursive: true });
+    await Deno.writeTextFile(`${dir}/swamp-extension-review/old.json`, "{}");
     const head = await commitAll(dir, "built");
     // The after-publishing entries, written before they are committed.
     await Deno.mkdir(`${dir}/spec`, { recursive: true });
@@ -933,8 +1009,15 @@ Deno.test("result: with publishedVersion, what a reviewer writes may be left unc
       `${dir}/spec/acceptance.json`,
       JSON.stringify({ criteria: [] }),
     );
-    await Deno.mkdir(`${dir}/swamp-extension-review`, { recursive: true });
     await Deno.writeTextFile(`${dir}/swamp-extension-review/r.json`, "{}");
+    // A report git is told not to look at may change too.
+    await gitIn(
+      dir,
+      "update-index",
+      "--skip-worktree",
+      "swamp-extension-review/old.json",
+    );
+    await Deno.writeTextFile(`${dir}/swamp-extension-review/old.json`, "[]");
     readinessListing(ctx, dir, []);
     const t = untied(ctx);
     await model.methods.result.execute(publishedArgs(head), t.ctx);
@@ -967,7 +1050,7 @@ Deno.test("result: with publishedVersion, the tie is read in the checkout readin
       await refused(
         ctx,
         () => model.methods.result.execute(publishedArgs(drafted), t.ctx),
-        `buildRef is commit ${drafted}, not ${head}, the HEAD of ${copy}`,
+        `buildRef is commit ${drafted}, not ${head}, the HEAD of the checkout readiness checked`,
       );
       await model.methods.result.execute(publishedArgs(head), t.ctx);
       assertEquals(ctx.store.has(RESULT), true);
@@ -994,7 +1077,7 @@ Deno.test("result: with publishedVersion, git isn't read from a repo above the c
       await refused(
         ctx,
         () => model.methods.result.execute(publishedArgs(ref), t.ctx),
-        `buildRef doesn't name a commit in ${inner}`,
+        "buildRef doesn't name a commit in the checkout readiness checked",
       );
     }
     assertEquals(t.quality, []);
@@ -1017,7 +1100,7 @@ Deno.test("result: with publishedVersion, GIT_DIR and GIT_WORK_TREE don't point 
       await refused(
         ctx,
         () => model.methods.result.execute(publishedArgs(other), t.ctx),
-        `buildRef doesn't name a commit in ${dir}`,
+        "buildRef doesn't name a commit in the checkout readiness checked",
       );
       await model.methods.result.execute(publishedArgs(head), t.ctx);
       assertEquals(t.quality, [dir]);
