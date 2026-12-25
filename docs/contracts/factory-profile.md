@@ -24,10 +24,11 @@ judge a request against the profile's `home` once the change plan reads the
 profile; `assess` takes `home` as an input, as today
 ([ADR 0026](../adr/0026-a-builder-profile-contract.md)).
 
-This version is the contract alone. Writing a starter profile in `render` and
-`extend`, checking it in `readiness`, and reading it in the change plan come
-later (puddleworks-factory#232). Until then no Factory method reads or writes
-`spec/factory.json`.
+`readiness` checks a profile that is in the checkout (see **The check**), and a
+reuse build lists it as not applicable. Writing a starter profile in `render`
+and `extend`, deciding whether a missing one blocks, and reading it in the
+change plan come later (puddleworks-factory#232). Until then no Factory method
+writes `spec/factory.json`, and an app without one isn't blocked for it.
 
 ## Shape
 
@@ -73,6 +74,9 @@ field, or a fact copied from the app spec, shows up as a problem.
 `parseFactoryProfile` reads parsed JSON and gives the profile, or a list of
 problems in plain language, each naming where it is, such as
 `methods.0.model: must be a path inside the app repo: relative, with no .. and no backslash, no drive letter, not the repo root, no leading -, no NUL and no spaces at either end`.
-It checks the profile's own shape only. Whether each path exists in the
-checkout, and whether every request of the app is in some method's `serves`,
-needs the checkout, and comes with the readiness check.
+It checks the profile's own shape only. Readiness also checks it against the
+checkout: every path it names must be there, reached without a symlink, and a
+path ending in `/` must be a folder. Every request of the app (each outcome
+spec's `request.id` and each id in `spec/app-spec.json`'s `requests`) must be in
+some method's `serves`, and `serves` must name no other. Each problem starts
+`spec/factory.json` and blocks.

@@ -157,6 +157,33 @@ Deno.test("readiness: an absolute review path is read as given", async () => {
   });
 });
 
+// #232: a builder profile in the checkout is checked, and a broken one blocks.
+Deno.test("readiness: a spec/factory.json naming a file that isn't there blocks, naming it", async () => {
+  await withReviewedDraft(async (dir, ctx) => {
+    const profile = JSON.parse(
+      await Deno.readTextFile(
+        new URL(
+          "../../docs/contracts/factory-profile.v1.example.json",
+          import.meta.url,
+        ),
+      ),
+    );
+    await Deno.mkdir(`${dir}/spec`, { recursive: true });
+    await Deno.writeTextFile(
+      `${dir}/spec/factory.json`,
+      JSON.stringify(profile),
+    );
+    await model.methods.readiness.execute(args(), ctx);
+    const data = ctx.store.get(`readiness-${NAME}`)!;
+    assertEquals(data.ready, false);
+    const said = (data.blockers as string[]).join("\n");
+    assertStringIncludes(
+      said,
+      "spec/factory.json: fixtures.0.path names extensions/models/fixtures/vault/, which is not in the checkout",
+    );
+  });
+});
+
 Deno.test("readiness: a review report that is not there blocks", async () => {
   await withReviewedDraft(async (_dir, ctx) => {
     await model.methods.readiness.execute(

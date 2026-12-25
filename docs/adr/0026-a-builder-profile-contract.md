@@ -4,8 +4,9 @@
 
 Accepted (2026-12-25), as the manager's AUTO-REC choices Y307 a and Y308 a on
 [puddleworks-factory#232](https://github.com/puddle-works/puddleworks-factory/issues/232).
-The owner can undo them with "Y307 b" or "Y308 b". This records the contract
-only; the methods that write, check and read the profile come later.
+The owner can undo them with "Y307 b" or "Y308 b". This records the contract and
+readiness's check of a profile that is there; writing a starter and reading the
+profile in the change plan come later.
 
 ## Context
 
@@ -62,10 +63,16 @@ The shape follows #168: `extension`, `home` (`for` and `never`), `methods`
 ## Consequences
 
 - The contract can be reviewed and settled before any method depends on it. The
-  methods that use it (a starter from `render` and `extend`, the readiness
-  check, the change plan) build on it later, on top of 2026.12.25.1.
-- Checks that need a checkout, such as whether each path exists and whether
-  every request of the app is served by some method, belong to readiness, not
-  the contract.
+  starter from `render` and `extend` and the change plan build on it later, on
+  top of 2026.12.25.1.
+- Checks that need a checkout belong to readiness, not the contract. Readiness
+  checks a profile that is in the checkout: every path it names is there,
+  reached without a symlink (so it can't lead out of the repo), and a path
+  ending in `/` is a folder. Every request of the app, each outcome spec's
+  `request.id` and each id in the app spec's `requests`, is in some method's
+  `serves`, and `serves` names no other. Each problem names `spec/factory.json`
+  and blocks. Whether a missing profile blocks is decided with the starter;
+  until then it doesn't. A reuse build lists the profile as not applicable,
+  since Factory didn't build that repo.
 - A later change to the shape is a new version, `factory-profile/v2`, as with
   the other contracts.
