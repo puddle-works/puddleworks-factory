@@ -1,0 +1,82 @@
+{
+  "extension": "@puddleworks/puddleworks-factory",
+  "version": "2026.12.26.1",
+  "reviewedAt": "2026-12-25T23:10:09Z",
+  "dimensions": [
+    {
+      "id": "credentials-secrets",
+      "verdict": "pass",
+      "note": "Release head 4eeb6a4cc670e3c63ecd575da2c8c1b3d14de669, content hash 0d246b40..., reproduced in two signed-in clones by the coordinator. The coordinator's signed-in git-history-secrets run on this head: clean, 619 commits, 0 findings (cited from the coordinator's report, not rerun; this reviewer stayed signed out). Match-only scans of the added lines of 2eec4af..cf3adf1, cf3adf1..ea123b6, be9733c..7f62609 and 7f62609..4eeb6a4 found 0 key, PEM, token or home-path shapes. pushCheck's Y350 c refusal names the variable, never its value (a path). The clean check's refusal keeps git's reason without the checkout path (#239). profile's app-spec refusal names spec/app-spec.json by its path in the checkout, not the absolute path (#234 H3, fixed). checkoutEnv passes no GIT_* variable and, for the history check, only SSH_AUTH_SOCK, proxy and CA variables, never their values in output."
+    },
+    {
+      "id": "logging-quality",
+      "verdict": "pass",
+      "note": "profile logs its start, an adoption, a written starter and a kept profile, and says when readiness would still block a kept one (draft.ts:6228-6322). Refusals name the fix in plain words: manifest.yaml is a folder / isn't a regular file / can't be read, each with 'Nothing was written' (target.ts:87-110); 'appeared while profile was running; nothing was written, run profile again'; pushCheck's 'Unset it and run pushCheck again. Nothing was recorded.' Known out of scope: the dubious-ownership refusal shows only git's last line, whose advice (git config --global --add safe.directory) doesn't help; README, ADR 0032 and now the upgrade note say what to do instead. Reviews: per-head #238 (5674432, 9c45258), #240 a03d266, #237/#239 (c2a88cc, cbd94d8, a6105c9, a7374e6), #234 (0ffa21a, ab953b1); stack reviews cf3adf1, ea123b6, 7f62609; head check of 4eeb6a4 (7f62609 plus the V1 release-note sentence, draft.ts only, +7/-2)."
+    },
+    {
+      "id": "error-handling",
+      "verdict": "pass",
+      "note": "Every new refusal fails before any write. #238: manifest.yaml that isn't a readable regular file, and a spec argument that is a folder, pipe or symlink loop, are refused plainly; pipes are refused without blocking (settlesWithin tests). #237/#239: a failed git status keeps git's whole reason. Y350 c: pushCheck refuses before any git runs while GIT_DIR, GIT_WORK_TREE, GIT_COMMON_DIR, GIT_INDEX_FILE, GIT_OBJECT_DIRECTORY or GIT_NAMESPACE is set (mutant C10 caught by 6 tests). #234: profile rechecks the checkout first (mutant E2 caught), writes through checkOutputPath (E4 caught) with createNew so it never replaces a profile that appeared since the check (E3 caught, Y361 a), and refuses an unusable profile with readiness's reason."
+    },
+    {
+      "id": "testing-completeness",
+      "verdict": "pass",
+      "note": "Full suite at 7f62609, offline (unshare -rn), deno 2.9.7, deno test -A --permit-no-files as CI: 1203 passed, 2 failed, both environmental (no zsh on the reviewer's machine; a file-permission test run as mapped root); 0 tests ignored. 4eeb6a4 changes only an upgrade description string: fmt clean, lint 117 (113 plus #234's 4 accepted no-import-prefix), and the version tests pass there. Combination mutants at cf3adf1/ea123b6: cleared env, ceiling, global-config cut, history env, gitIn/testGit isolation, folderIn and the pushCheck refusal are each caught; the one cf3adf1 survivor (tiedGit fallback) was fixed in 7466086 and its mutant is now caught; profile mutants E2-E4 caught. Under a planted throwaway HOME (two github.com insteadOf keys, core.hooksPath, core.excludesFile) the suite went from 22 failures and 587 hook runs at 2eec4af to 4 failures and 221 hook runs; the end-to-end, profile and readiness files passed 104/0 three times with 0 hooks fired. Known, out of scope: #241 U1-U4 (history_test.ts:153 and package_test.ts:852 fail under such a HOME; package_test runs the user's global hooks; an inherited GIT_CONFIG_GLOBAL; plus, if the owner takes Y366, the history check's local reads), and #242. The general stand-in store still accepts 'latest'; profile's own adopt test (draft_profile_test.ts:558) uses a store that refuses it, as swamp does."
+    },
+    {
+      "id": "idempotency-resilience",
+      "verdict": "pass",
+      "note": "profile run again on an app whose profile it wrote keeps it and writes and records nothing (Y355/Y356 a tested). A profile that appears mid-run is left as it is and the method says to run again (Y361 a, createNew). The Y350 c revert route `git revert 6f11e07 40b65bf` applies cleanly on ea123b6 and its suite passes (recorded on #237); 40b65bf alone conflicts with 6f11e07, which is why both are named."
+    },
+    {
+      "id": "api-contracts",
+      "verdict": "pass",
+      "note": "New method `profile` (ProfileArgsSchema: name, optional targetDir, adopt default false) and workflow @puddleworks/puddleworks-factory-profile, listed in manifest.yaml and the README package table; ADR 0034 matches the code on Y352-Y358 a and Y361 a. pushCheck's contract gains the Y350 c refusal; its arguments are unchanged. The history check keeps global config so insteadOf and credential helpers still reach origin; the local reads drop it. No contract document or build-result shape changed. Not run against real swamp (signed out). The coordinator's signed-in dry run on this head: the only warning is the missing review report, 4 accepted deno-command warnings, failures [] (cited, not rerun)."
+    },
+    {
+      "id": "resource-management",
+      "verdict": "pass",
+      "note": "New git calls go through gitRunner/checkoutGit with stdin null, a timeout and a cleared environment; history.ts's git now also uses clearEnv. #238's pipe checks use lstat and never open a pipe for reading, and its tests' settlesWithin opens and closes a pipe left waiting so the suite can't hang. Test temp homes (NO_GLOBAL_GIT, withGlobalConfig) are removed; the throwaway TMPDIR was empty after full runs. The per-head reviews found no leaked process or handle."
+    },
+    {
+      "id": "published-surface-hygiene",
+      "verdict": "pass",
+      "note": "FB-009: README, the factory-build skill and ADRs 0032 and 0034 were checked against the code at cf3adf1, ea123b6 and 7f62609 and agree. Fixed in the stack: the history check still runs a global core.hooksPath hook or core.fsmonitor command (L3, 250ff4d); profile's failure table lists #238's manifest refusals and ADR 0034 credits #236's and #238's checks (M1, be9733c); the upgrade note names the safe.directory cost and #238's above-the-checkout refusal (V1, 4eeb6a4). ADRs 0032 and 0034 say they ship in 2026.12.26.1; the README names no release. There is no ADR 0033 and nothing references one. prose-term-lint on this head: only the known SKILL.md:708 hit, in a file that isn't packaged (cited from the coordinator, not rerun). Decisions are recorded as the ADRs give them: Y350 c and Y352-Y358 a are early AUTO-REC choices taken for the owner, each undone with its 'b'; Y351 a is the owner's own; Y361 a was taken on time. No new prose names a person, host or home path."
+    },
+    {
+      "id": "schema-strictness",
+      "verdict": "pass",
+      "note": "The only schema added in non-test code is ProfileArgsSchema: name pinned to /^[a-z0-9][a-z0-9-]*$/, optional targetDir, adopt a boolean defaulting to false. No stored resource schema and no instance setting changed, so swamp's injected settings meet no new strict schema; typeScope stays required with no default. pushCheck's argument schema is unchanged."
+    },
+    {
+      "id": "lifetime-gc",
+      "verdict": "na",
+      "note": "No records expire and nothing is collected in this release. profile writes one file in the app's checkout and updates the existing draft record."
+    },
+    {
+      "id": "crud-completeness",
+      "verdict": "na",
+      "note": "No new record type. profile only adds spec/factory.json to an existing draft record's files (as extend does) or writes an adopted draft record; there are no list or delete operations to complete."
+    },
+    {
+      "id": "preflight-checks",
+      "verdict": "pass",
+      "note": "Every method still refuses a missing typeScope first. profile runs #220's checkout recheck and #236/#238's manifest checks (checkDraftTarget -> checkTarget -> refuseManifestProblem) before reading or writing, and on the adopt path refuses the manifest before adoptedDraft reads it (draft.ts:3786). pushCheck refuses the six repo-selecting GIT_* variables before any git runs. render and extend refuse a spec that isn't a file before reading it. No setting was made required, so the stale-instance case doesn't arise."
+    },
+    {
+      "id": "instance-names",
+      "verdict": "pass",
+      "note": "No new data name: profile writes the existing 'draft' resource under the app's name. An app named 'latest', swamp's reserved name, is refused before anything is written on profile's adopt path (draft_profile_test.ts:558, with a store that refuses it, as swamp does), as for extend and reuse. The general stand-in store in other tests still accepts 'latest', unchanged from 2026.12.25.2."
+    },
+    {
+      "id": "data-access",
+      "verdict": "pass",
+      "note": "Every local git read (round, visibility's commits, readiness, result's tie and replacement-checkout check) gets only PATH, HOME, a ceiling at the checkout's parent and no global or system config (Y351 a), so GIT_DIR/GIT_WORK_TREE in the environment can't point it at another repo and a global core.excludesFile, core.fsmonitor or core.hooksPath can't hide a file or run a command there (mutants C1-C3 caught). The history check keeps global config and the listed network variables; a global hook or fsmonitor still runs there, as now documented. pushCheck keeps the builder's environment on purpose, because git applies it to the real push, and refuses the six repo-selecting variables. Known, out of scope: #241's Y366 question of giving the history check's local reads the cleared config."
+    },
+    {
+      "id": "version-upgrades",
+      "verdict": "pass",
+      "note": "manifest.yaml:3, the draft model's version (draft.ts:4241), the web model's version (web.ts:29), web_test.ts:17 and both models' last upgrade entries (draft.ts:4817, web.ts:192) say 2026.12.26.1; a tree search finds no missed site, and the other hits are correct history. Both new entries are identity upgrades (old => old). 'No data migration required' holds by schema comparison with 2eec4af: the draft model has the same 13 resources and no stored schema changed. The draft entry lists #238, #240, #237 with #239, #234, L1, L3 and M1 accurately, and with V1 the safe.directory cost and #238's above-the-checkout refusal. package_test's 'each behavior is at the manifest's version, with an upgrade to it' and web_test's version test pass at 4eeb6a4. release-fingerprint did not run on this head because of the GUARD-NEST limit (Y324 open); the coordinator's two signed-in clones giving the same content hash 0d246b40... stand in for it. Real-swamp upgrade runs were not made (reviewer signed out)."
+    }
+  ]
+}
