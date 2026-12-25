@@ -713,7 +713,11 @@ with a test. Readiness checks it: it must parse, every
 path it names must be in `W` without a symlink, and every request of the app
 must be in some method's `serves`, and no other. A profile that is a symlink,
 binary, over 512 KB or a folder, or an outcome spec whose `request.id` can't be
-read, blocks too. Each problem starts `spec/factory.json` and blocks. An app with no profile isn't blocked for it.
+read, blocks too. Each problem starts `spec/factory.json` and blocks. A missing profile blocks
+when the draft record lists `spec/factory.json`, as it does for every app the
+draft wrote one for (`is missing, but this app's draft wrote one`). An app
+drafted before has none in its record and isn't blocked for it; readiness's
+summary says `Builder profile: none`.
 
 A recipe calls one method and has 10 s to answer (the router gives up at 15 s).
 Keep one method that does all the entry point's steps by calling the code

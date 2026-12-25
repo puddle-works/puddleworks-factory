@@ -82,7 +82,7 @@ async function blockers(fs: Files, make?: (root: string) => Promise<void>) {
   const root = await checkout();
   try {
     await make?.(root);
-    return await profileBlockers(root, fs);
+    return (await profileBlockers(root, fs)).blockers;
   } finally {
     await Deno.remove(root, { recursive: true });
   }
@@ -321,4 +321,32 @@ Deno.test("profile check: an outcome spec with an empty request.id is named", as
   assertEquals(await blockers(fs), [
     `${PROFILE_FILE}: can't tell which request spec/requests/e/outcome-spec.v1.json is.`,
   ]);
+});
+
+// Y337: a missing profile blocks only an app whose draft wrote one.
+Deno.test("profile check: a missing profile blocks only when the draft wrote one, and says it is missing", async () => {
+  const root = await checkout();
+  try {
+    const old = await profileBlockers(root, files(undefined));
+    assertEquals(old, { blockers: [], missing: true });
+    const drafted = await profileBlockers(root, files(undefined), {
+      required: true,
+    });
+    assertEquals(drafted.missing, true);
+    assertEquals(drafted.blockers.length, 1);
+    assertStringIncludes(
+      drafted.blockers[0],
+      `${PROFILE_FILE} is missing, but this app's draft wrote one`,
+    );
+    // There, it is checked as usual whichever the draft did.
+    assertEquals(
+      await profileBlockers(root, files(EXAMPLE), { required: true }),
+      {
+        blockers: [],
+        missing: false,
+      },
+    );
+  } finally {
+    await Deno.remove(root, { recursive: true });
+  }
 });

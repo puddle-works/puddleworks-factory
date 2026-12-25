@@ -184,6 +184,33 @@ Deno.test("readiness: a spec/factory.json naming a file that isn't there blocks,
   });
 });
 
+// Y337: render wrote a profile, so readiness blocks when it is gone; an app
+// whose draft wrote none passes, and the summary says it has none.
+Deno.test("readiness: a missing spec/factory.json blocks only an app whose draft wrote one", async () => {
+  await withReviewedDraft(async (dir, ctx) => {
+    await Deno.remove(`${dir}/spec/factory.json`);
+    await model.methods.readiness.execute(args(), ctx);
+    const gone = ctx.store.get(`readiness-${NAME}`)!;
+    assertEquals(gone.ready, false);
+    assertStringIncludes(
+      (gone.blockers as string[]).join("\n"),
+      "spec/factory.json is missing, but this app's draft wrote one",
+    );
+    // A draft from before render wrote profiles lists none.
+    const draft = ctx.store.get(NAME)!;
+    draft.files = (draft.files as string[]).filter((f) =>
+      f !== "spec/factory.json"
+    );
+    await model.methods.readiness.execute(args(), ctx);
+    const old = ctx.store.get(`readiness-${NAME}`)!;
+    assertEquals(old.ready, true, String(old.summary));
+    assertStringIncludes(
+      String(old.summary),
+      "Builder profile: none, since this app's draft didn't write one",
+    );
+  });
+});
+
 Deno.test("readiness: a review report that is not there blocks", async () => {
   await withReviewedDraft(async (_dir, ctx) => {
     await model.methods.readiness.execute(

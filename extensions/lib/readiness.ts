@@ -111,6 +111,8 @@ export interface ReadinessFacts {
   appDefinition?: string[];
   /** What is wrong with the app's builder profile, spec/factory.json (#232). */
   profile?: string[];
+  /** True when the app has no profile and its draft wrote none (Y337). */
+  noProfile?: boolean;
   /** The review report from the publish dry run, or null when it could not be read. */
   review: { path: string; text: string } | null;
   /**
@@ -680,6 +682,12 @@ function summarise(
     );
   }
   if (r.recipe) lines.push(clip(`Recipe: ${r.recipe}`, 400));
+  if (facts.noProfile) {
+    lines.push(
+      "Builder profile: none, since this app's draft didn't write one; " +
+        "extend writes a starter",
+    );
+  }
   if (r.notApplicable) {
     lines.push(
       `Not applicable, since Factory didn't build this repo: ${
