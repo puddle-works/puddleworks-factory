@@ -137,12 +137,18 @@ function mapStrings(value: unknown, change: (s: string) => string): unknown {
 }
 
 /**
- * Leading and trailing whitespace as jq's `\s` takes it, which step 3 of the
- * factory-build skill trims with: U+0085 counts and U+FEFF doesn't, unlike
+ * Whitespace as jq's `\s` takes it, which step 3 of the factory-build skill
+ * trims and tests names with: U+0085 counts and U+FEFF doesn't, unlike
  * JavaScript's own `\s` and `trim()`.
  */
-const JQ_SPACE =
-  /^[\t-\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+|[\t-\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+$/g;
+const JQ_WHITESPACE =
+  "[\\t-\\r \\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]";
+const JQ_SPACE = new RegExp(`^${JQ_WHITESPACE}+|${JQ_WHITESPACE}+$`, "g");
+const HAS_JQ_SPACE = new RegExp(JQ_WHITESPACE);
+
+/** A name trimmed as step 3's jq trims it; none is "". */
+const trimmed = (name: string | null | undefined) =>
+  (name ?? "").replace(JQ_SPACE, "");
 
 /** What the copy for an app's repo says in place of the request's own words. */
 export const ON_PAGE = "(on the request's page)";
@@ -165,9 +171,9 @@ export const ON_PAGE = "(on the request's page)";
  */
 export function withoutPeople(spec: OutcomeSpec): OutcomeSpec {
   const people = [
-    ...spec.participants.map((p) => [p.name.trim(), roleName(p.role)]),
-    [spec.agreement.agreedBy.name.trim(), "Owner"],
-  ].filter(([name]) => /\s/.test(name));
+    ...spec.participants.map((p) => [trimmed(p.name), roleName(p.role)]),
+    [trimmed(spec.agreement.agreedBy.name), "Owner"],
+  ].filter(([name]) => HAS_JQ_SPACE.test(name));
   const named = mapStrings(
     spec,
     (text) =>
@@ -180,15 +186,15 @@ export function withoutPeople(spec: OutcomeSpec): OutcomeSpec {
   }) as OutcomeSpec;
   // Whoever asked an open question is named by role, as the people list
   // names them, and anyone else as "Participant" (#233, ADR 0030).
-  // Trimmed as step 3's jq trims, so both name an asker alike.
-  const trim = (name: string | null | undefined) =>
-    (name ?? "").replace(JQ_SPACE, "");
+  // Trimmed as step 3's jq trims, so both name an asker alike. When two
+  // people share a name, the first wins: participants in listed order, then
+  // the agreeing person.
   const roles = [
-    ...spec.participants.map((p) => [trim(p.name), roleName(p.role)]),
-    [trim(spec.agreement.agreedBy.name), "Owner"],
+    ...spec.participants.map((p) => [trimmed(p.name), roleName(p.role)]),
+    [trimmed(spec.agreement.agreedBy.name), "Owner"],
   ];
   const roleOf = (name: string | null | undefined) =>
-    roles.find(([n]) => n === trim(name))?.[1] ?? "Participant";
+    roles.find(([n]) => n === trimmed(name))?.[1] ?? "Participant";
   return {
     ...hidden,
     // The request's own words, how the requester works today included, stay

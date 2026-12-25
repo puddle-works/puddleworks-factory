@@ -50,7 +50,10 @@ The copy keeps what Factory reads and leaves the request's own words on its page
   the name, trimmed, is a participant's, "Owner" when it is the agreeing
   person's, and "Participant" otherwise. The question itself is copied as
   before. Both names are trimmed of the whitespace jq's `\s` matches, so the two
-  copies agree, and an asker with no name is "Participant".
+  copies agree, and an asker with no name is "Participant". When two people
+  share a name, the first match wins: participants in listed order, then the
+  agreeing person. A participant's full name in text is trimmed and found the
+  same way before it is replaced.
 - Everything else is as before. `withoutPeople` and step 3's jq change together,
   and a test checks that they give the same copy.
 
