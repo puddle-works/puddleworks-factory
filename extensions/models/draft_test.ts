@@ -146,6 +146,16 @@ Deno.test("render: produces the extension, its tests, the workflow and the app d
   ]);
 });
 
+// #232: the app's CLAUDE.md section points to the profile, not repeating it.
+Deno.test("render: the CLAUDE.md section points the builder to spec/factory.json", () => {
+  const claude = fileMap(OBSIDIAN).get("CLAUDE.md")!.replace(/\s+/g, " ");
+  assertStringIncludes(claude, "## Builder profile");
+  assertStringIncludes(
+    claude,
+    "`spec/factory.json` is this app's builder profile",
+  );
+});
+
 // #232, Y336: a starter builder profile, for the builder to complete. It
 // serves the request ids render is given, and none when it is given none.
 Deno.test("render: writes a starter spec/factory.json that parses, kept when there is one", () => {
