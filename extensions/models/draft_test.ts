@@ -36,6 +36,7 @@ import {
   approved,
   gitCheckout,
   gitIn,
+  testGit,
 } from "../lib/target_testing.ts";
 
 const EXAMPLE_TEXT = await Deno.readTextFile(
@@ -1293,6 +1294,7 @@ Deno.test("pushCheck: binds the approved Amp checkout to the exact Git branch, h
     const head = await commit();
     const context = {
       ...makeContext(),
+      runGit: testGit,
       readResource: (name: string) =>
         Promise.resolve(name === OBSIDIAN.name ? draft : null),
     };
@@ -1430,6 +1432,7 @@ Deno.test("pushCheck: refuses a GitHub checkout whose effective push URL is else
     const head = await commit();
     const context = {
       ...makeContext(),
+      runGit: testGit,
       readResource: (name: string) =>
         Promise.resolve(name === OBSIDIAN.name ? draft : null),
     };
@@ -1529,6 +1532,7 @@ Deno.test("pushCheck: logs its start and its outcome, and no URL", async () => {
     };
     const context = {
       ...makeContext(),
+      runGit: testGit,
       logger: {
         debug: log("debug"),
         info: log("info"),
