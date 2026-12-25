@@ -9,6 +9,73 @@
 import type { OutcomeSpec } from "../contracts/outcome_spec_v1.ts";
 import { requestDir } from "./requests.ts";
 import { FIT_CHECK_TEXT, FIT_CHECKS } from "./assess.ts";
+import type { FactoryProfile } from "../contracts/factory_profile_v1.ts";
+
+/**
+ * The app's builder profile as extend found it (#232, Y338): one that was
+ * there and parses, a starter extend has just written, or one that was there
+ * and doesn't parse.
+ */
+export type PlanProfile =
+  | { kind: "kept"; profile: FactoryProfile }
+  | { kind: "starter"; profile: FactoryProfile }
+  | { kind: "broken" };
+
+/** The change plan's section on the builder profile. */
+function profileSection(found: PlanProfile, id: string): string[] {
+  const head = ["## The builder profile", ""];
+  if (found.kind === "broken") {
+    return [
+      ...head,
+      "spec/factory.json doesn't parse as a builder profile, so this plan " +
+      "quotes nothing from it. Fix it first; readiness names what is wrong.",
+      "",
+    ];
+  }
+  const p = found.profile;
+  if (found.kind === "starter") {
+    return [
+      ...head,
+      "extend wrote a starter spec/factory.json: complete it before planning, " +
+      "as the Factory's docs/contracts/factory-profile.md says, then plan " +
+      "where the change goes from it. Nothing in it has been checked against " +
+      "the code yet:",
+      "",
+      `- home.for (unfinished): ${p.home.for}`,
+      ...p.methods.map((m) =>
+        `- method ${m.name} (unfinished): ${m.model}, serves ${
+          m.serves.join(", ") || "no request"
+        }`
+      ),
+      `- newMethods.model (unfinished): ${p.newMethods.model}`,
+      `- newMethods.workflow (unfinished): ${p.newMethods.workflow}`,
+      `- newMethods.tests (unfinished): ${p.newMethods.tests}`,
+      "- reuse and fixtures (unfinished): none listed yet",
+      ...p.invariants.map((i) => `- ${i.id} (unfinished): ${i.text}`),
+      "",
+    ];
+  }
+  return [
+    ...head,
+    "From spec/factory.json:",
+    "",
+    `- New methods' model: ${p.newMethods.model}`,
+    `- New methods' workflow: ${p.newMethods.workflow}`,
+    `- New methods' tests: ${p.newMethods.tests}`,
+    ...(p.reuse.length
+      ? p.reuse.map((r) => `- Reuse ${r.path}: ${r.what}`)
+      : ["- Nothing to reuse is listed."]),
+    ...p.fixtures.map((f) => `- Fixture ${f.path}: ${f.what}`),
+    "",
+    "Its invariants, each of which keeps its test:",
+    "",
+    ...bullets(p.invariants.map((i) => `${i.id}: ${i.text}`), "None listed."),
+    "",
+    `Add request ${id} to the serves of each method that does what it asks, ` +
+    "and any new method, reuse, fixture or invariant, in spec/factory.json.",
+    "",
+  ];
+}
 
 /** One change between the versions, in the section it is in. */
 export interface SpecChange {
@@ -320,7 +387,8 @@ function kindsOfChange(at: ChangeAt): string[] {
  * request built: what the request asks for, what the app is today, where the
  * change goes, what must stay compatible, the app's invariants, and what that
  * means for the builder. `app` is the app's own spec as it stands; `at` is
- * step 2's assessment, or null when none was named.
+ * step 2's assessment, or null when none was named; `profile` is the app's
+ * builder profile, or null for an app with none.
  */
 export function extensionPlan(
   name: string,
@@ -332,6 +400,7 @@ export function extensionPlan(
   },
   now: OutcomeSpec,
   at: ChangeAt | null = null,
+  profile: PlanProfile | null = null,
 ): string {
   const s = now.specification;
   const dir = requestDir(now.request.id);
@@ -428,6 +497,7 @@ export function extensionPlan(
     "",
     "Say where the new code goes and which helpers and test fixtures it reuses.",
     "",
+    ...(profile ? profileSection(profile, now.request.id) : []),
     "## Compatibility",
     "",
     "Existing methods, inputs, settings and workflows keep their names and " +

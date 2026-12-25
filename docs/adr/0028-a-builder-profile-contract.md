@@ -6,9 +6,8 @@ Accepted (2026-12-25), as the manager's AUTO-REC choices Y307 a and Y308 a on
 [puddleworks-factory#232](https://github.com/puddle-works/puddleworks-factory/issues/232).
 The owner can undo them with "Y307 b" or "Y308 b". The wiring follows the
 manager's AUTO-REC choices Y336 a to Y339 a (2026-12-25), which the owner can
-undo with "Y336 b" and so on. This records the contract, the starter `render`
-writes, and readiness's check of a profile that is there; the rest of the wiring
-comes later.
+undo with "Y336 b" and so on. This records the contract and its wiring into
+`render`, `extend`, readiness and the change plan.
 
 ## Context
 
@@ -70,12 +69,24 @@ builder completes the starter, and readiness checks it.
 **A missing profile blocks only where the draft wrote one (Y337 a).** The draft
 record's `files` says whether it did.
 
+**`extend` writes a starter for an app with none, and its plan quotes only a
+profile that was already there (Y338 a).** Extend lists a starter it writes in
+the draft record, so readiness needs it from then on. A starter's values are
+guesses until the builder completes them, so the plan lists them as unfinished
+and says to complete the profile before planning, rather than plan from them.
+
+**A method that writes a starter for an app nobody is extending is a follow-up
+(Y339 a)**, tracked on its own issue.
+
 ## Consequences
 
 - The contract can be reviewed and settled before any method depends on it.
 - Every app `render` drafts now has a profile, and readiness blocks until the
   builder completes it, such as adding a request the starter couldn't know to
-  `serves`. The starter from `extend` and the change plan build on it later.
+  `serves`. An older app gets one the first time `extend` changes it, with no
+  mass migration.
+- `assess` is unchanged (Y307 a): the builder judges `home` against the
+  candidate's profile when it has one.
 - Checks that need a checkout belong to readiness, not the contract. Readiness
   checks a profile that is in the checkout: every path it names is there,
   reached without a symlink (so it can't lead out of the repo), and a path

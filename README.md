@@ -28,8 +28,10 @@ The contracts, each with an example, are in
   `spec/factory.json`. Readiness checks a profile that is there: it parses,
   every path in it is in the checkout, and every request of the app is served by
   some method. `render` writes a starter for the builder to complete, and
-  readiness blocks when it is gone. An app drafted before that has none, isn't
-  blocked for it, and its readiness summary says so
+  `extend` writes one for an app that has none; readiness blocks when it is
+  gone. `extend`'s change plan quotes a profile the app already had. An app
+  drafted before that has none, isn't blocked for it, and its readiness summary
+  says so
 
 Why Factory keeps its own copies of these contracts, and shares no code with the
 other Puddleworks apps, is recorded in

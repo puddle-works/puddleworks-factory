@@ -38,8 +38,17 @@ completes it.
 reuse build lists it as not applicable. A missing profile blocks when the app's
 draft record lists `spec/factory.json`, since `render` wrote one. An app drafted
 before that has none in its record: it passes, and readiness's summary says
-`Builder profile: none`. Writing a starter in `extend`, and reading the profile
-in the change plan, come later (puddleworks-factory#232).
+`Builder profile: none`.
+
+`extend` writes the same starter for an app that has no profile, serving the
+app's first request and every request in its app spec, the new one too, and
+lists it in the draft record, so readiness needs it from then on. It never
+overwrites a profile. Its change plan has a section on the profile: for a
+starter it has just written, it says to complete the profile before planning and
+lists its values as unfinished; for a profile the app already had, it quotes
+`newMethods`, `reuse`, `fixtures` and `invariants`, and says to add the request
+to the right methods' `serves`. A separate method that writes a starter for an
+app nobody is extending is a follow-up.
 
 ## Shape
 
