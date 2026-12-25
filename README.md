@@ -22,6 +22,11 @@ The contracts, each with an example, are in
 - [app-definition.md](https://github.com/puddle-works/puddleworks-factory/blob/main/docs/contracts/app-definition.md):
   which settings a built app has and which are secret, for setting it up on a
   desk (Distribution owns this one; Factory keeps a copy)
+- [factory-profile.md](https://github.com/puddle-works/puddleworks-factory/blob/main/docs/contracts/factory-profile.md):
+  what a builder needs to know before changing an app (its home, methods, where
+  new code goes, what to reuse, its invariants), kept in the app's repo as
+  `spec/factory.json`. Only the contract exists so far; no Factory step writes
+  or reads the profile yet
 
 Why Factory keeps its own copies of these contracts, and shares no code with the
 other Puddleworks apps, is recorded in
