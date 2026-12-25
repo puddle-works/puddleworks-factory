@@ -424,6 +424,31 @@ Deno.test("profile: adopting an app with no app spec writes the starter app spec
   }, { outcome: false });
 });
 
+// Review H3: an app spec no starter can be made from is refused by its path
+// in the checkout, never the checkout's own path.
+Deno.test("profile: an app spec that isn't valid is refused without the checkout's path, writing nothing", async () => {
+  await withOlderApp(async (dir, ctx) => {
+    await Deno.writeTextFile(
+      `${dir}/spec/app-spec.json`,
+      JSON.stringify({ name: NAME }),
+    );
+    const before = await snapshot(dir);
+    const records = stored(ctx);
+    const e = await assertRejects(() => run(ctx), Error);
+    assertEquals(
+      e.message.startsWith(
+        "spec/app-spec.json is not a valid app spec, so no starter can be " +
+          "made from it. Nothing was written:\n- ",
+      ),
+      true,
+      e.message,
+    );
+    assertEquals(e.message.includes(dir), false);
+    assertEquals(await snapshot(dir), before);
+    assertEquals(stored(ctx), records);
+  });
+});
+
 // #220 and #236: the checkout is checked as the other methods check it,
 // before anything is written.
 Deno.test("profile: a checkout of another repo, or with a folder at manifest.yaml, is refused before anything is written", async () => {

@@ -6232,12 +6232,13 @@ export const model = {
         const { blockers, missing } = await profileBlockers(root, files);
         let starter: string | null = null;
         if (missing) {
-          const { path, value } = await appSpecObject(root, "profile");
+          const { value } = await appSpecObject(root, "profile");
           const checked = parseAppSpec(value);
           if (!checked.ok) {
+            // By its path in the checkout, so the checkout's own isn't shown.
             throw new Error(
-              `${path} is not a valid app spec, so no starter can be made ` +
-                `from it. Nothing was written:\n- ${
+              "spec/app-spec.json is not a valid app spec, so no starter can " +
+                `be made from it. Nothing was written:\n- ${
                   checked.problems.join("\n- ")
                 }`,
             );
