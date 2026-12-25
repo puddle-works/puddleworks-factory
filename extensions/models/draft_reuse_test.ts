@@ -25,6 +25,7 @@ import {
   gitCheckout,
   gitIn,
   NAMES_FILE,
+  readyInHand,
 } from "../lib/target_testing.ts";
 import { passingTests } from "../lib/evidence_testing.ts";
 import type { TestRunner } from "../lib/evidence.ts";
@@ -357,6 +358,7 @@ Deno.test("result: writes the build result from the reuse record", async () => {
       JSON.stringify({ criteria: [] }),
     );
     const head = (await gitIn(w.dir, "rev-parse", "HEAD")).trim();
+    readyInHand(ctx.store, NAME, VERSION);
     await call(ctx, "result", {
       buildRef: head,
       pullRequest: `${REPO}/pull/7`,
@@ -399,13 +401,14 @@ Deno.test("result: writes the build result from the reuse record", async () => {
   });
 });
 
-Deno.test("result: on the reuse path, a version that isn't the checkout's manifest version is refused", async () => {
+Deno.test("result: on the reuse path, a version that isn't the one readiness found ready is refused", async () => {
   await withExisting(async (w, ctx) => {
     await reuse(ctx, w);
     await Deno.writeTextFile(
       `${w.sp}/acceptance.json`,
       JSON.stringify({ criteria: [] }),
     );
+    readyInHand(ctx.store, NAME, VERSION);
     // An older version swamp would stand behind, so only the build's own
     // version refuses it.
     await assertRejects(
@@ -416,7 +419,7 @@ Deno.test("result: on the reuse path, a version that isn't the checkout's manife
           publishedVisibility: "private",
         }),
       Error,
-      `publishedVersion 2026.01.01.1 is not the version this build is (${VERSION}, in ${w.dir}/manifest.yaml)`,
+      `publishedVersion 2026.01.01.1 is not the version this build is (${VERSION}, which readiness checked)`,
     );
     assertEquals(ctx.store.has(`build-result-${NAME}`), false);
   });
@@ -478,6 +481,7 @@ Deno.test("result: on the reuse path, an after-publish check is read from the sc
         criteria: [{ id: "AC1", manual: { after: "publish" } }],
       }),
     );
+    readyInHand(ctx.store, NAME, VERSION);
     await assertRejects(
       () =>
         call(ctx, "result", {

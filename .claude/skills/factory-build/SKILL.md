@@ -1684,7 +1684,11 @@ So it is `public` after a public publication, and for a package that was
 already public (a revision, or another request, of a public app): never record
 `private` for a package that is public. If `V` is `null`, swamp gave no answer
 about the package, and the result refuses it: run the publication workflow
-again first. The result asks the registry before it records the version: a
+again first. The result needs step 10's readiness to be the latest check since
+the render, at `VERSION`, ready, with a content hash: if it says there is no
+such check, that the version isn't the one readiness checked, or names
+blockers, the build that was published wasn't the one readiness passed. Tell
+the user, and record nothing by hand. The result asks the registry before it records the version: a
 public package must list it, and for a private one `swamp extension version`
 must report a latest version at least as new (a version skipped below the
 latest isn't caught). If it says the registry doesn't list the version, or that
@@ -1759,6 +1763,7 @@ before committing anything in `W`.
 
 Step 12 wrote the build result. If the user stopped before publishing, write
 it now with the PR but nothing published, so it still points at the branch.
+With nothing published, the result doesn't need a ready readiness check.
 For an Amp project, leave out `--input pullRequest=PR_URL`:
 
 ```bash
@@ -2262,7 +2267,8 @@ checkout.
 3. Run readiness as step 10 does, with `review` set to that round's `.file`,
    and fix what it finds without changing what ships.
 4. Run result as step 12 does, with `publishedVersion=P` and the visibility
-   the package has now. It checks the registry has `P`, and writes the build
+   the package has now. It refuses unless step 3's readiness is ready at `P`.
+   It checks the registry has `P`, and writes the build
    result at the agreed version with its recipe and examples. Record it as
    step 13 says.
 

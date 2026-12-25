@@ -1618,6 +1618,47 @@ const PushCheckSchema = PushCheckArgsSchema.extend({
   checkedAt: z.string(),
 });
 
+/**
+ * Why a build result can't record `version` as published, from the build's
+ * latest readiness check since its latest render (null when there is none),
+ * or null when it can (#235, ADR 0031).
+ */
+function readyProblem(
+  name: string,
+  check: z.infer<typeof ReadinessSchema> | null,
+  version: string,
+): string | null {
+  const again = "then run this again. Nothing was recorded.";
+  if (!check) {
+    return `No readiness check of ${name} since its latest draft (render or ` +
+      "adoption) is recorded, so nothing says the published build was " +
+      `ready: run readiness on the build that was published, ${again}`;
+  }
+  if (check.version !== version) {
+    return `publishedVersion ${version} is not the version this build is (${
+      check.version === null
+        ? "none, which readiness could read"
+        : `${check.version}, which readiness checked`
+    }): record the version that was published from this build, or run ` +
+      `readiness on the build that was, ${again}`;
+  }
+  if (!check.ready) {
+    const n = check.blockers.length;
+    const shown = check.blockers.slice(0, 3).join("; ");
+    return `The latest readiness check of ${name}, at ${version}, isn't ` +
+      `ready: ${n} blocker${n === 1 ? "" : "s"}: ${shown}${
+        n > 3 ? `; and ${n - 3} more` : ""
+      }. A build result for a published version needs a ready build: fix ` +
+      `them, run readiness again, ${again}`;
+  }
+  if (!check.contentHash) {
+    return `The latest readiness check of ${name} records no content hash, ` +
+      "so it can't be tied to what was published: run readiness again, " +
+      again;
+  }
+  return null;
+}
+
 const ResultArgsSchema = z.object({
   /** The app spec's name, as drafted by `render` on this instance. */
   name: z.string().regex(/^[a-z0-9][a-z0-9-]*$/),
@@ -1639,7 +1680,7 @@ const ResultArgsSchema = z.object({
   out: optional(z.string()),
   /**
    * The version pushed to the registry, once it is published: the version this
-   * build is, which readiness checked or the manifest says. Give it with
+   * build is, which readiness found ready since the latest render. Give it with
    * publishedVisibility.
    */
   publishedVersion: optional(z.string().min(1)),
@@ -5070,9 +5111,10 @@ export const model = {
         "can see the package once the build is done, not how it was pushed: one that " +
         "differs from what the build's publication record holds as after is refused. " +
         "Refuses a checkout that is not the request's being built, as round does. " +
-        "Records a publishedVersion only when it is the version this build is " +
-        "(the one readiness checked since the latest render, or else the " +
-        "checkout's manifest version) and the registry stands behind it: a " +
+        "Records a publishedVersion only when the latest readiness check since " +
+        "the latest render is at that version, ready, and records the content " +
+        "hash it checked (otherwise it names the blockers and records nothing), " +
+        "and the registry stands behind it: a " +
         "public package's version list, read with no login, must have it exactly, " +
         "and for a private one swamp extension version must report a latest version " +
         "at least as new, so a version skipped below the latest isn't caught. When " +
@@ -5189,24 +5231,16 @@ export const model = {
         // only run on it has passed: each one readiness listed, and each one
         // the map still marks for after publishing.
         if (args.publishedVersion) {
-          // The version published must be the one this build is: the one
-          // readiness checked since the latest render, or else the
-          // checkout's manifest version (ADR 0022). The registry alone only
-          // says that some version exists.
-          const expected = checkedNow
-            ? readiness.data!.version
-            : await manifestVersionIn(checkout);
-          if (expected !== args.publishedVersion) {
-            throw new Error(
-              `publishedVersion ${args.publishedVersion} is not the version this build is (${
-                expected === null
-                  ? "none can be read"
-                  : checkedNow
-                  ? `${expected}, which readiness checked`
-                  : `${expected}, in ${checkout}/manifest.yaml`
-              }): record the version that was published from this build, or run readiness on the build that was, then run this again. Nothing was recorded.`,
-            );
-          }
+          // A published version is recorded only for a build readiness
+          // found ready since the latest render, at that version, with the
+          // content hash it checked (#235). The registry alone only says
+          // that some version exists (ADR 0022).
+          const why = readyProblem(
+            args.name,
+            checkedNow ? readiness.data! : null,
+            args.publishedVersion,
+          );
+          if (why) throw new Error(why);
           const mapPath = reuse
             ? `${reuse.specDir}/acceptance.json`
             : `${checkout}/${
@@ -5218,12 +5252,10 @@ export const model = {
               )
             }`;
           const map = await Deno.readTextFile(mapPath).catch(() => null);
-          // What readiness listed for this version, from before a render too.
+          // What readiness listed for this version.
           const pending = afterPublishPending(
             map,
-            readiness.data?.version === args.publishedVersion
-              ? readiness.data.afterPublish ?? []
-              : [],
+            readiness.data!.afterPublish ?? [],
             args.publishedVersion,
           );
           if (pending.length) {

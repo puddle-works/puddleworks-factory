@@ -20,6 +20,7 @@ import {
   approved,
   builtAs,
   cleanHistory,
+  readyInHand,
 } from "../lib/target_testing.ts";
 import { fakeRegistry, registrySwamp } from "../lib/registry_testing.ts";
 
@@ -419,8 +420,9 @@ Deno.test("publication: swamp giving no answer is a problem, recorded, not a los
 // The build result's published.visibility is who can see the package once
 // the build is done, which the publication record holds as `after`. A
 // result run by hand can't say otherwise.
-const result = (ctx: ReturnType<typeof context>, visibility: string) =>
-  model.methods.result.execute(
+const result = (ctx: ReturnType<typeof context>, visibility: string) => {
+  readyInHand(ctx.store, NAME, "2026.12.04.1");
+  return model.methods.result.execute(
     model.methods.result.arguments.parse({
       name: NAME,
       buildRef: "c5aaad329c9ceb4edc0504a98ff5d6e5528ac8fd",
@@ -429,6 +431,7 @@ const result = (ctx: ReturnType<typeof context>, visibility: string) =>
     }),
     { ...ctx, runSwamp: registrySwamp(PUBLISHED, ctx.runSwamp) },
   );
+};
 const published = (ctx: ReturnType<typeof context>) =>
   (ctx.store.get(`build-result-${NAME}`) as {
     published?: { visibility: string };

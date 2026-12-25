@@ -640,6 +640,15 @@ Deno.test("republish: an earlier round of P, not the one P was published from, d
       ),
       readinessOf(ctx).blockers.join("\n"),
     );
+    // So no result records P for this content: the one for version 1 stays
+    // (#235).
+    const before = structuredClone(ctx.store.get(`build-result-${NAME}`));
+    await assertRejects(
+      () => result(ctx),
+      Error,
+      "No review round is recorded",
+    );
+    assertEquals(ctx.store.get(`build-result-${NAME}`), before);
   }, 2);
 });
 

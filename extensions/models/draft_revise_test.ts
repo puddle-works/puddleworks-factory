@@ -13,7 +13,12 @@ import {
   assertStringIncludes,
 } from "jsr:@std/assert@1.0.19";
 import { model } from "./draft.ts";
-import { appCheckout, approved, builtAs } from "../lib/target_testing.ts";
+import {
+  appCheckout,
+  approved,
+  builtAs,
+  readyInHand,
+} from "../lib/target_testing.ts";
 import { outcomeSpecHash } from "../lib/spec_source.ts";
 import { fakeRegistry, registrySwamp } from "../lib/registry_testing.ts";
 
@@ -794,6 +799,7 @@ const publish = async (ctx: ReturnType<typeof makeContext>) => {
   // The checkout in hand is the build published as 2026.11.10.1.
   const draft = ctx.store.get(NAME) as { targetDir: string };
   await builtAs(draft.targetDir, "2026.11.10.1");
+  readyInHand(ctx.store, NAME, "2026.11.10.1");
   return model.methods.result.execute(
     model.methods.result.arguments.parse({
       name: NAME,
