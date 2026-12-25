@@ -19,15 +19,16 @@ export const FACTORY_PROFILE_V1 = "puddleworks.dev/factory-profile/v1";
 /**
  * A path inside the app repo, relative to its root: never absolute (no
  * leading `/`, no drive letter), never through `..`, never the root itself
- * (`.`), and with `/` between folders. A folder may end in `/`. It can't start
- * with `-`, which git would read as an option, hold a NUL, or have spaces at
- * either end.
+ * (empty, or only `.` and `/`), and with `/` between folders. A folder may
+ * end in `/`. It can't start with `-`, which git would read as an option,
+ * hold a NUL, or have spaces at either end.
  */
-const RepoPath = z.string().min(1).refine(
+const RepoPath = z.string().refine(
   (p) =>
     !p.startsWith("/") && !p.includes("\\") && !p.split("/").includes("..") &&
     !/^[A-Za-z]:/.test(p) && !p.includes("\0") && !p.startsWith("-") &&
-    p.trim() === p && p !== "." && p !== "./",
+    p.trim() === p &&
+    p.split("/").some((part) => part !== "" && part !== "."),
   "must be a path inside the app repo: relative, with no .. and no backslash, " +
     "no drive letter, not the repo root, no leading -, no NUL and no spaces " +
     "at either end",

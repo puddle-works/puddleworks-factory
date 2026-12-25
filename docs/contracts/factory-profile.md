@@ -60,10 +60,10 @@ of the id.
 
 Every path is relative to the app repo's root: never absolute (no leading `/`
 and no drive letter such as `C:`), never through `..`, never the root itself
-(`.`), with no backslash, no NUL, no leading `-` (which git would read as an
-option) and no spaces at either end. A folder may end in `/`. Method names are
-unique, and so are invariant ids. A request may be served by more than one
-method.
+(empty, or only `.` and `/`, such as `./.`), with no backslash, no NUL, no
+leading `-` (which git would read as an option) and no spaces at either end. A
+folder may end in `/`. Method names are unique, and so are invariant ids. A
+request may be served by more than one method.
 
 A field the contract doesn't name is refused rather than dropped, so a misspelt
 field, or a fact copied from the app spec, shows up as a problem.
