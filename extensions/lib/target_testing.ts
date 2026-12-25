@@ -3,7 +3,7 @@
  *
  * @module
  */
-import { type GitRun, realGit } from "./git.ts";
+import { type GitRun, gitRunner } from "./git.ts";
 import type { SwampRun } from "./recipe_check.ts";
 import { FAKE_HASH, fakeQuality } from "./evidence_testing.ts";
 
@@ -31,11 +31,30 @@ export async function appCheckout(
   return dir;
 }
 
+/**
+ * An empty HOME and XDG_CONFIG_HOME for the tests' git, so a user's global
+ * config, such as a url.<base>.insteadOf for github.com, can't change what
+ * a test sees (#240). Each repo's own config still applies.
+ */
+const NO_GLOBAL_GIT = (() => {
+  const home = Deno.makeTempDirSync({ prefix: "factory-test-home-" });
+  globalThis.addEventListener("unload", () => {
+    try {
+      Deno.removeSync(home, { recursive: true });
+    } catch { /* already gone */ }
+  });
+  return { HOME: home, XDG_CONFIG_HOME: home };
+})();
+
+/** The product's git runner, without the user's global config (#240). */
+export const testGit: GitRun = gitRunner({ env: NO_GLOBAL_GIT });
+
 /** Run git in dir, failing the test when it fails. */
 export async function gitIn(dir: string, ...args: string[]): Promise<string> {
   const out = await new Deno.Command("git", {
     args,
     cwd: dir,
+    env: NO_GLOBAL_GIT,
     stdin: "null",
     stdout: "piped",
     stderr: "piped",
@@ -245,7 +264,7 @@ export const TIED_COMMIT = "c5aaad329c9ceb4edc0504a98ff5d6e5528ac8fd";
 export function tiedGit<C extends object>(
   ctx: C & { runGit?: GitRun },
 ): C & { runGit: GitRun } {
-  const git = ctx.runGit ?? realGit;
+  const git = ctx.runGit ?? testGit;
   return {
     ...ctx,
     runGit: (args, cwd) =>
