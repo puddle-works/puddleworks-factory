@@ -353,6 +353,16 @@ async function published(
       `${dir}/${DIR}/outcome-spec.v1.json`,
       JSON.stringify(V1, null, 2),
     );
+    // The builder completes the starter profile (#232): its method serves the
+    // request, as end_to_end_test's builder does.
+    const profile = JSON.parse(
+      await Deno.readTextFile(`${dir}/spec/factory.json`),
+    );
+    profile.methods[0].serves = [OUTCOME.request.id];
+    await Deno.writeTextFile(
+      `${dir}/spec/factory.json`,
+      JSON.stringify(profile, null, 2) + "\n",
+    );
     await Deno.writeTextFile(
       `${dir}/${DIR}/acceptance.json`,
       JSON.stringify({
