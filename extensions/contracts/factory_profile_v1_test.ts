@@ -134,6 +134,10 @@ Deno.test("factory-profile: every path must stay inside the app repo, in every f
         "a.ts ",
         ".",
         "./",
+        // Review F6, F7: empty, and other spellings of the repo root.
+        "",
+        "./.",
+        ".//",
       ]
     ) {
       const problems = problemsOf(edited((p) => set(p, bad)));
