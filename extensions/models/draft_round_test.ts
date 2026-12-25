@@ -365,6 +365,32 @@ Deno.test("round: every other dry-run warning, and a published version, is fixed
   });
 });
 
+// puddleworks-factory#237: git's own settings in round's environment don't
+// point it at another repo, as with result's tie (#235 review F2).
+Deno.test("round: GIT_DIR and GIT_WORK_TREE don't point it at another repo", async () => {
+  await withDraft(async ({ dir }, ctx) => {
+    const head = (await gitIn(dir, "rev-parse", "HEAD")).trim();
+    const other = await Deno.makeTempDir({ prefix: "factory-round-other-" });
+    await Deno.remove(other);
+    assertEquals(
+      (await new Deno.Command("cp", { args: ["-a", dir, other] }).output())
+        .code,
+      0,
+    );
+    await gitIn(other, "commit", "-q", "--allow-empty", "-m", "another repo");
+    Deno.env.set("GIT_DIR", `${other}/.git`);
+    Deno.env.set("GIT_WORK_TREE", other);
+    try {
+      await round(ctx);
+    } finally {
+      Deno.env.delete("GIT_DIR");
+      Deno.env.delete("GIT_WORK_TREE");
+      await Deno.remove(other, { recursive: true });
+    }
+    assertEquals(record(ctx).latest.commit, head);
+  });
+});
+
 // MC-PF3 T2: asking for the round in progress again leaves that round's own
 // uncommitted report in place; only an earlier round's is removed (#221).
 Deno.test("round: asking for the same round again keeps that round's report", async () => {

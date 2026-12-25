@@ -1,0 +1,55 @@
+# ADR 0032: git gets a cleared environment
+
+## Status
+
+Accepted (2026-12-25), for
+[puddleworks-factory#237](https://github.com/puddle-works/puddleworks-factory/issues/237).
+The manager took decision Y346 (a) for the owner under AUTO-REC; the owner can
+still reverse it with Y346 b or Y346 c.
+
+## Context
+
+The Factory runs git in an app's checkout to read what it holds: `round` for the
+commit to review and what isn't committed, `visibility` and `readiness` for the
+commits a build adds and the repo's whole history, and `result` for the commit
+and changes it ties to readiness (ADR 0031). Before #237, all but `result`'s git
+ran with the Factory's own environment, so a `GIT_DIR`, `GIT_WORK_TREE` or other
+git setting there was git's too. A `GIT_DIR` pointing at another repo made these
+checks read that repo: the commit reviewed, the addresses checked and the
+history read would not be the checkout's.
+
+Clearing the environment fixes that, but the history check also runs
+`git ls-remote origin` and `git fetch origin`, which may need an ssh agent, a
+proxy or a CA certificate store given by environment variables.
+
+## Decision
+
+1. Every git the Factory runs for a checkout gets a cleared environment: `PATH`,
+   `HOME`, and `GIT_CEILING_DIRECTORIES` set to the checkout's parent, so no
+   repo above it is read (`checkoutEnv` and `checkoutGit` in
+   `extensions/lib/git.ts`). That covers `round`, the commits `visibility` and
+   `readiness` check, and `result`'s tie.
+2. The history check, which reaches origin, also gets these, each only when it
+   is set: `SSH_AUTH_SOCK`; `HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY` and
+   `ALL_PROXY`, in upper and lower case; `SSL_CERT_FILE` and `SSL_CERT_DIR`. It
+   keeps its own `GIT_TERMINAL_PROMPT=0` and `GIT_NO_REPLACE_OBJECTS=1`.
+3. No `GIT_*` variable from the environment reaches git, so `GIT_SSH_COMMAND`
+   and `GIT_ASKPASS` are dropped too.
+4. Option (b), the same three variables for the history check as for the others,
+   was not taken: an ssh remote that needs an agent, or a fetch behind a proxy,
+   would fail. Option (c), the whole environment less every `GIT_*` variable,
+   was not taken: anything else that changes git's behaviour would still reach
+   it.
+
+## Consequences
+
+- A git setting in the environment can't point a check at another repo. Tests
+  set `GIT_DIR` and `GIT_WORK_TREE` to another repo for `round`, `visibility`,
+  the history check and `result`, and a test checks which variables the history
+  check's git receives.
+- Settings in `~/.gitconfig` and `~/.ssh` still apply, through `HOME`, so a
+  credential helper or ssh key set there still works for the fetch.
+- Someone who reaches origin only through `GIT_SSH_COMMAND` or `GIT_ASKPASS` in
+  the environment must put that in `~/.gitconfig` or `~/.ssh/config` instead.
+- A variable git or ssh needs that isn't in the list doesn't reach them; adding
+  one is a change to this ADR.

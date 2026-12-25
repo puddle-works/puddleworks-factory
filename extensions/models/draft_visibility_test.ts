@@ -204,6 +204,44 @@ Deno.test("visibility: a real address on a commit main does not have blocks; one
   });
 });
 
+// puddleworks-factory#237: the commits checked are the checkout's, whatever
+// git's own settings in the environment say.
+Deno.test("visibility: GIT_DIR and GIT_WORK_TREE don't point the commit check at another repo", async () => {
+  await withDraft(async (dir, ctx) => {
+    const builder = "Builder <42+builder@users.noreply.github.com>";
+    await git(dir, builder, "add", "-A");
+    await git(dir, builder, "commit", "-q", "-m", "Build it");
+    const other = await Deno.makeTempDir({
+      prefix: "factory-visibility-other-",
+    });
+    try {
+      await git(other, builder, "init", "-q");
+      await git(
+        other,
+        "Sam Jones <sam.jones@acme.io>",
+        "commit",
+        "-q",
+        "--allow-empty",
+        "-m",
+        "Another repo",
+      );
+      Deno.env.set("GIT_DIR", `${other}/.git`);
+      Deno.env.set("GIT_WORK_TREE", other);
+      try {
+        await model.methods.visibility.execute(args(), ctx);
+      } finally {
+        Deno.env.delete("GIT_DIR");
+        Deno.env.delete("GIT_WORK_TREE");
+      }
+    } finally {
+      await Deno.remove(other, { recursive: true });
+    }
+    const data = ctx.store.get(`visibility-${NAME}`)!;
+    assertEquals(emailsCheck(data).ok, true, emailsCheck(data).detail);
+    assertEquals(JSON.stringify(data).includes("acme.io"), false);
+  });
+});
+
 // puddleworks-factory#157: a git that waits, say for a password, is given up
 // on, and the check says that is why it couldn't read the commits.
 Deno.test("visibility: a git that never answers fails the emails check, which says it was given up on", async () => {
