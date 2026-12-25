@@ -1661,9 +1661,11 @@ function readyProblem(
 
 /**
  * Why a ready check of `checkout` isn't of the content `buildRef` names, or
- * null when it is: the checkout's HEAD is the commit buildRef resolves to,
- * and swamp scores it with the content hash readiness recorded (Q235-TIE a,
- * ADR 0031). buildRef isn't repeated, since it may hold a token.
+ * null when it is: the checkout's HEAD is the commit buildRef resolves to, it
+ * holds no change that commit doesn't but for what a reviewer writes, as
+ * round allows (Y344 a), and swamp scores it with the content hash readiness
+ * recorded (Q235-TIE a, ADR 0031). buildRef isn't repeated, since it may hold
+ * a token.
  */
 async function tieProblem(
   checkout: string,
@@ -1696,6 +1698,22 @@ async function tieProblem(
     return `buildRef is commit ${ref}, not ${head ?? "nothing"}, the HEAD of ` +
       `${checkout} that readiness checked: run readiness on the commit that ` +
       "was published, then run this again. Nothing was recorded.";
+  }
+  let changed: string[];
+  try {
+    changed = (await gitStatus(run, checkout)).flatMap((e) => e.paths)
+      .filter((path) => !REVIEW_OUTPUT.test(path));
+  } catch (e) {
+    return `${(e as Error).message}, so ${checkout} can't be checked for ` +
+      "changes: run result again. Nothing was recorded.";
+  }
+  if (changed.length) {
+    return `${checkout} has changes buildRef doesn't hold: ${
+      changed.slice(0, 5).join(", ")
+    }${changed.length > 5 ? ", ..." : ""}. What was recorded as published ` +
+      "must be the commit readiness checked: commit them and run readiness " +
+      "on that commit, or undo them, then run this again. Nothing was " +
+      "recorded.";
   }
   const quality = await qualityOf(checkout, swamp);
   if ("error" in quality) {
@@ -5183,7 +5201,8 @@ export const model = {
         "Records a publishedVersion only when the latest readiness check since " +
         "the latest render is at that version, ready, and records the content " +
         "hash it checked (otherwise it names the blockers and records nothing); " +
-        "when the checkout readiness checked is at the commit buildRef names and " +
+        "when the checkout readiness checked is at the commit buildRef names, " +
+        "with no change on top but what a reviewer writes, and " +
         "swamp extension quality scores it with that content hash; " +
         "and when the registry stands behind it: a " +
         "public package's version list, read with no login, must have it exactly, " +

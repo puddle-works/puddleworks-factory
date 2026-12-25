@@ -887,6 +887,62 @@ Deno.test("result: with publishedVersion, the checked HEAD by hash or by name, w
   }
 });
 
+// Y344 (a): the checkout readiness checked must hold only what buildRef
+// does, but for what a reviewer writes there, which round lets be too.
+Deno.test("result: with publishedVersion, a checkout with changes buildRef doesn't hold is refused", async () => {
+  await withDraft(async (dir, ctx) => {
+    using _registry = stubRegistry(
+      fakeRegistry({ public: { [PKG]: ["2026.10.26.1"] } }),
+    );
+    const manifest = await Deno.readTextFile(`${dir}/manifest.yaml`);
+    await commitAll(dir, "reviewed");
+    await Deno.writeTextFile(`${dir}/manifest.yaml`, `${manifest}# later\n`);
+    const head = await commitAll(dir, "not reviewed");
+    // The edit puts back the content readiness scored, on a commit it didn't.
+    await Deno.writeTextFile(`${dir}/manifest.yaml`, manifest);
+    readinessListing(ctx, dir, []);
+    const t = untied(ctx);
+    const e = await refused(
+      ctx,
+      () => model.methods.result.execute(publishedArgs(head), t.ctx),
+      `${dir} has changes buildRef doesn't hold: manifest.yaml`,
+    );
+    assertStringIncludes(e.message, "commit them");
+    // A file git doesn't track yet counts too.
+    await gitIn(dir, "checkout", "--", "manifest.yaml");
+    await Deno.writeTextFile(`${dir}/extensions/extra.ts`, "export {};\n");
+    await refused(
+      ctx,
+      () => model.methods.result.execute(publishedArgs(head), t.ctx),
+      `${dir} has changes buildRef doesn't hold: extensions/extra.ts`,
+    );
+    // Nothing was scored: the checkout is checked first.
+    assertEquals(t.quality, []);
+  });
+});
+
+Deno.test("result: with publishedVersion, what a reviewer writes may be left uncommitted", async () => {
+  await withDraft(async (dir, ctx) => {
+    using _registry = stubRegistry(
+      fakeRegistry({ public: { [PKG]: ["2026.10.26.1"] } }),
+    );
+    const head = await commitAll(dir, "built");
+    // The after-publishing entries, written before they are committed.
+    await Deno.mkdir(`${dir}/spec`, { recursive: true });
+    await Deno.writeTextFile(
+      `${dir}/spec/acceptance.json`,
+      JSON.stringify({ criteria: [] }),
+    );
+    await Deno.mkdir(`${dir}/swamp-extension-review`, { recursive: true });
+    await Deno.writeTextFile(`${dir}/swamp-extension-review/r.json`, "{}");
+    readinessListing(ctx, dir, []);
+    const t = untied(ctx);
+    await model.methods.result.execute(publishedArgs(head), t.ctx);
+    assertEquals(ctx.store.has(RESULT), true);
+    assertEquals(t.quality, [dir]);
+  });
+});
+
 /** A copy of `dir`, git and all, at a new commit of its own. */
 async function copyAt(dir: string, message: string) {
   const copy = await Deno.makeTempDir({ prefix: "puddle-copy-" });
