@@ -1,4 +1,4 @@
-# ADR 0026: a contract for the builder profile, spec/factory.json
+# ADR 0028: a contract for the builder profile, spec/factory.json
 
 ## Status
 

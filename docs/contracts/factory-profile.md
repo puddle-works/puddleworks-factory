@@ -22,7 +22,7 @@ Factory owns this contract.
 The profile informs the builder; it decides nothing on its own. The builder will
 judge a request against the profile's `home` once the change plan reads the
 profile; `assess` takes `home` as an input, as today
-([ADR 0026](../adr/0026-a-builder-profile-contract.md)).
+([ADR 0028](../adr/0028-a-builder-profile-contract.md)).
 
 `readiness` checks a profile that is in the checkout (see **The check**), and a
 reuse build lists it as not applicable. Writing a starter profile in `render`
