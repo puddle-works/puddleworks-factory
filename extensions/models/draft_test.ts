@@ -1491,15 +1491,18 @@ for (
 ) {
   Deno.test(`pushCheck: refuses while ${name} is set, naming only the variable, and runs no git`, async () => {
     await withPushCheck(async (run, seen) => {
-      const e = await withEnv(
-        name,
-        "/tmp/elsewhere-value",
-        () => assertRejects(run, Error, `${name} is set`),
-      );
-      assertEquals(e.message.includes("elsewhere-value"), false);
-      assertEquals(e.message.includes("/"), false, e.message);
-      assertEquals(seen.gitRuns, 0);
-      assertEquals(seen.writes, 0);
+      // Set but empty is refused too (review L1).
+      for (const value of ["/tmp/elsewhere-value", ""]) {
+        const e = await withEnv(
+          name,
+          value,
+          () => assertRejects(run, Error, `${name} is set`),
+        );
+        assertEquals(e.message.includes("elsewhere-value"), false, value);
+        assertEquals(e.message.includes("/"), false, e.message);
+        assertEquals(seen.gitRuns, 0, value);
+        assertEquals(seen.writes, 0, value);
+      }
     });
   });
 }
