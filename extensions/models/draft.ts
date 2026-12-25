@@ -142,6 +142,7 @@ import {
   parseAppDefinition,
 } from "../contracts/app_definition_v1.ts";
 import { appDefinitionBlockers } from "../lib/app_definition_check.ts";
+import { profileBlockers } from "../lib/profile.ts";
 import {
   checkOutputPath,
   checkTarget,
@@ -2009,7 +2010,11 @@ const REUSE_VERDICTS = [
  * What readiness doesn't check in a repo Factory didn't build, since Factory's
  * own apps have it from their draft and template (ADR 0007, RU5 c).
  */
-const REUSE_NOT_APPLICABLE = ["app definition", "Makefile targets"];
+const REUSE_NOT_APPLICABLE = [
+  "app definition",
+  "builder profile",
+  "Makefile targets",
+];
 
 const ReuseArgsSchema = z.object({
   /**
@@ -6442,6 +6447,7 @@ export const model = {
             : { path: reviewFile, text: reviewText },
           ...(reuse ? { notApplicable: REUSE_NOT_APPLICABLE } : {
             appDefinition: await appDefinitionBlockers(root, files, swamp),
+            profile: await profileBlockers(root, files),
           }),
           visibility,
           quality,

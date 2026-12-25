@@ -600,18 +600,22 @@ async function withReviewedReuse(
 
 // RU5 (c): every check that applies to any repo runs, and the two that need
 // what Factory gives its own apps are named, not left out quietly (#197).
-Deno.test("readiness: a reuse build in a repo with no app definition and no Makefile is ready, and names both as not applicable", async () => {
+Deno.test("readiness: a reuse build in a repo with no app definition and no Makefile is ready, and names them as not applicable", async () => {
   await withReviewedReuse(async (w, check) => {
     const data = await check();
     assertEquals(data.blockers, []);
     assertEquals(data.ready, true);
     assertEquals(data.package, PKG);
     assertEquals(data.targetDir, w.dir);
-    assertEquals(data.notApplicable, ["app definition", "Makefile targets"]);
+    assertEquals(data.notApplicable, [
+      "app definition",
+      "builder profile",
+      "Makefile targets",
+    ]);
     const summary = String(data.summary);
     assertStringIncludes(
       summary,
-      "Not applicable, since Factory didn't build this repo: app definition, Makefile targets",
+      "Not applicable, since Factory didn't build this repo: app definition, builder profile, Makefile targets",
     );
     // The criteria and phrases are the agreed ones, from the scratch folder.
     assertEquals(

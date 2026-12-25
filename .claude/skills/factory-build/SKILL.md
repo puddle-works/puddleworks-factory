@@ -731,6 +731,13 @@ If it can't be answered that way, there is no recipe file and that section says
 why. If the spec has a `source`, the draft copies its `url` and `version` into the
 recipe tag; leave them as they are.
 
+The draft doesn't write a builder profile, `spec/factory.json`, yet
+(puddleworks-factory#232). When the checkout has one, readiness checks it as
+the Factory's `docs/contracts/factory-profile.md` says: it must parse, every
+path it names must be in `W` without a symlink, and every request of the app
+must be in some method's `serves`, and no other. Each problem starts
+`spec/factory.json` and blocks. An app with no profile isn't blocked for it.
+
 A recipe calls one method and has 10 s to answer (the router gives up at 15 s).
 Keep one method that does all the entry point's steps by calling the code
 directly; never start `swamp` on the same instance from a method, which waits on
@@ -2144,9 +2151,9 @@ workflows take `NAME` and work from the record:
   repo. Before it, run step 9's visibility workflow again on the PR's head: for
   a public decision readiness needs `history` and `names` to have passed on the
   commit checked out. The summary says
-  `Not applicable` for the app definition and the Makefile's targets, which only
-  an app Factory built has: show the user that line with the rest, and don't add
-  either to the repo. `specDir/` in a blocker is `SP`. Readiness runs only the
+  `Not applicable` for the app definition, the builder profile and the
+  Makefile's targets, which only an app Factory built has: show the user that
+  line with the rest, and don't add any of them to the repo. `specDir/` in a blocker is `SP`. Readiness runs only the
   tests under `extensions/models/`: for a criterion checked by a test elsewhere,
   such as `W/tests/`, run it, and have the reviewer write a manual check that
   names it in `SP/acceptance.json` instead of listing it under `tests`.

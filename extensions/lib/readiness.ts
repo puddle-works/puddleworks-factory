@@ -109,6 +109,8 @@ export interface ReadinessFacts {
   notApplicable?: string[];
   /** What stops the app definition going out with the package. */
   appDefinition?: string[];
+  /** What is wrong with the app's builder profile, spec/factory.json (#232). */
+  profile?: string[];
   /** The review report from the publish dry run, or null when it could not be read. */
   review: { path: string; text: string } | null;
   /**
@@ -855,6 +857,7 @@ export function assessReadiness(facts: ReadinessFacts): Readiness {
 
   blockers.push(...(facts.recipe?.blockers ?? []));
   blockers.push(...(facts.appDefinition ?? []));
+  blockers.push(...(facts.profile ?? []));
   blockers.push(...skeletonLeftovers(facts.files));
 
   const result = {
