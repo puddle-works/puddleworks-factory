@@ -133,10 +133,10 @@ import {
   type ShippedTag,
 } from "../lib/rounds.ts";
 import {
+  checkoutGit,
   checkPushRequest,
   git,
   type GitRun,
-  gitRunner,
   gitStatus,
   realGit,
 } from "../lib/git.ts";
@@ -1753,22 +1753,6 @@ async function tieProblem(
   return null;
 }
 
-/**
- * git for the tie, read in `checkout` alone: a repo above it isn't searched,
- * and git's settings from this process, such as GIT_DIR or GIT_WORK_TREE,
- * can't point it at another repo (review F2).
- */
-function tieGit(checkout: string): GitRun {
-  return gitRunner({
-    clearEnv: true,
-    env: {
-      PATH: Deno.env.get("PATH") ?? "/usr/bin:/bin",
-      HOME: Deno.env.get("HOME") ?? "/",
-      GIT_CEILING_DIRECTORIES: checkout.replace(/\/[^/]*$/, "") || "/",
-    },
-  });
-}
-
 const ResultArgsSchema = z.object({
   /** The app spec's name, as drafted by `render` on this instance. */
   name: z.string().regex(/^[a-z0-9][a-z0-9-]*$/),
@@ -2325,10 +2309,8 @@ async function textFiles(
  */
 async function newCommits(
   root: string,
-  // Never a repo above the checkout.
-  run: GitRun = gitRunner({
-    env: { GIT_CEILING_DIRECTORIES: root.replace(/\/[^/]*$/, "") || "/" },
-  }),
+  // Never a repo above the checkout, nor another one (#237).
+  run: GitRun = checkoutGit(root),
 ): Promise<CommitPeople[] | { error: string }> {
   const git = async (...args: string[]) => {
     const out = await run(args, root);
@@ -5372,7 +5354,7 @@ export const model = {
             checkout,
             args.buildRef,
             readiness.data!.contentHash!,
-            context.runGit ?? tieGit(checkout),
+            context.runGit ?? checkoutGit(checkout),
             context.runSwamp ?? realSwamp,
           );
           if (tie) throw new Error(tie);
@@ -6420,7 +6402,7 @@ export const model = {
           "",
         );
         await checkDraftTarget(root, build.draft);
-        const run = context.runGit ?? realGit;
+        const run = context.runGit ?? checkoutGit(root);
         const swamp = context.runSwamp ?? realSwamp;
         // A round is filed under the request being built, so the checkout
         // must be that request's. Its reviewer writes its acceptance map in

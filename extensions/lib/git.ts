@@ -55,6 +55,46 @@ export function gitRunner(
   };
 }
 
+/**
+ * What git needs to reach a remote, passed through when set (Y346 a, ADR
+ * 0032): an ssh agent, proxies in either case, and where to find CA
+ * certificates. No GIT_* variable is among them.
+ */
+const NETWORK = [
+  "SSH_AUTH_SOCK",
+  ...["HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "ALL_PROXY"]
+    .flatMap((name) => [name, name.toLowerCase()]),
+  "SSL_CERT_FILE",
+  "SSL_CERT_DIR",
+];
+
+/**
+ * The whole environment git gets for the checkout at `root`, so git's
+ * settings in this process, such as GIT_DIR or GIT_WORK_TREE, can't point it
+ * at another repo (#237): PATH and HOME, a ceiling so no repo above `root` is
+ * read, and, with `network`, what reaching origin needs.
+ */
+export function checkoutEnv(
+  root: string,
+  { network = false }: { network?: boolean } = {},
+): Record<string, string> {
+  const env: Record<string, string> = {
+    PATH: Deno.env.get("PATH") ?? "/usr/bin:/bin",
+    HOME: Deno.env.get("HOME") ?? "/",
+    GIT_CEILING_DIRECTORIES: root.replace(/\/[^/]*$/, "") || "/",
+  };
+  for (const name of network ? NETWORK : []) {
+    const value = Deno.env.get(name);
+    if (value !== undefined) env[name] = value;
+  }
+  return env;
+}
+
+/** git for the checkout at `root`, with only `checkoutEnv`'s environment. */
+export function checkoutGit(root: string): GitRun {
+  return gitRunner({ clearEnv: true, env: checkoutEnv(root) });
+}
+
 /** git itself, as `gitRunner` runs it when nothing else is asked. */
 export const realGit: GitRun = gitRunner();
 
