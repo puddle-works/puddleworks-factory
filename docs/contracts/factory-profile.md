@@ -28,11 +28,11 @@ profile; `assess` takes `home` as an input, as today
 checkout has one, which it keeps. The starter's `home` is the app spec's purpose
 and its out-of-scope lines as "Never …"; its one method, `run`, has the drafted
 model, workflow and recipe, is read-only when there is a recipe, and serves the
-request of the newest outcome spec in the checkout, or none. `newMethods` sits
-beside the drafted model; `reuse` and `fixtures` are empty; the invariants come
-from out of scope, each secret setting, and one line that existing methods,
-inputs, settings and workflows keep their names and behaviour. The builder
-completes it.
+request of the highest-version outcome spec in the checkout, or none.
+`newMethods` sits beside the drafted model; `reuse` and `fixtures` are empty;
+the invariants come from out of scope, each secret setting, and one line that
+existing methods, inputs, settings and workflows keep their names and behaviour.
+The builder completes it.
 
 `readiness` checks a profile that is in the checkout (see **The check**), and a
 reuse build lists it as not applicable. A missing profile blocks when the app's
