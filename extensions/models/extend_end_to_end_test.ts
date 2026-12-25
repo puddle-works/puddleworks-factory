@@ -986,3 +986,78 @@ Deno.test("extend end to end: an adopted app's request is reviewed, ready and re
     assertEquals(result.recipe.phrases, [B_PHRASE]);
   });
 });
+
+// puddleworks-factory#225 part 2 (ADR 0029, review G1): after request B is
+// published, B revised to version 2 counts the round B was published from
+// again, since only spec/ changed and B's shipped tag already names version
+// 2. The tag is held to B's own record, not request A's.
+Deno.test("extend end to end: a later request revised after its publish counts its published round, its tag held to its own record", async () => {
+  await builtForA(A_DIR, async (dir, store) => {
+    await publishA(dir, store);
+    const b = await requestB();
+    await run(
+      "extend",
+      { name: NAME, outcomeSpec: JSON.stringify(b) },
+      contextOver(store, dir),
+    );
+    await implementB(dir);
+    // B's recipe tag says it was built for version 2 of B's spec.
+    const file = `${dir}/workflows/workflow-send-orders.yaml`;
+    const tagged = (await Deno.readTextFile(file)).replace(
+      `"empty":"Nothing to order."}`,
+      `"empty":"Nothing to order.","source":{"url":"${b.request.url}","version":2}}`,
+    );
+    assertStringIncludes(tagged, `"version":2}}`);
+    await Deno.writeTextFile(file, tagged);
+    await run("visibility", {
+      name: NAME,
+      quality: 100,
+      repoVisibility: "private",
+      namesFile: NAMES_FILE,
+    }, contextOver(store, dir));
+    const record = `review-rounds-${NAME}.${B_ID}`;
+    const roundsB = await review(dir, store, record);
+    await checkReady(dir, store, roundsB.latest.file);
+    const readyB = () =>
+      store.get(`readiness-${NAME}.${B_ID}`)! as {
+        ready: boolean;
+        blockers: string[];
+        summary: string;
+      };
+    assertEquals(readyB().ready, true, readyB().blockers.join("\n"));
+    await run("result", {
+      name: NAME,
+      buildRef: COMMIT,
+      pullRequest: PR,
+      publishedVersion: "2026.12.04.1",
+      publishedVisibility: "private",
+    }, contextOver(store, dir));
+    assertEquals(store.get(record)!.published, "2026.12.04.1");
+
+    // B is revised to version 2: only spec/ changes.
+    const b2 = await outcome((s) => {
+      Object.assign(s, structuredClone(b));
+      s.specification.version = 2;
+      s.specification.changeSummary = "Orders go out on Mondays too.";
+    });
+    const hash = await contentHash(dir);
+    await run(
+      "revise",
+      { name: NAME, outcomeSpec: JSON.stringify(b2) },
+      contextOver(store, dir),
+    );
+    assertEquals(await contentHash(dir), hash);
+    await gitIn(dir, "add", "-A");
+    await gitIn(dir, "commit", "-q", "-m", "revise B to v2");
+    await checkReady(dir, store, roundsB.latest.file);
+    assertEquals(readyB().ready, true, readyB().blockers.join("\n"));
+    assertStringIncludes(
+      readyB().summary,
+      "the review of 2026.12.04.1 as published, since only spec/ changed",
+    );
+    assertEquals(
+      (store.get(record)! as { rounds: unknown[] }).rounds.length,
+      1,
+    );
+  });
+});
