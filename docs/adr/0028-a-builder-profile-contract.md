@@ -71,10 +71,10 @@ The shape follows #168: `extension`, `home` (`for` and `never`), `methods`
   ending in `/` is a folder. Every request of the app, each outcome spec's
   `request.id` and each id in the app spec's `requests`, is in some method's
   `serves`, and `serves` names no other. An outcome spec whose request can't be
-  told, and a profile readiness can't read (a symlink, binary or over 512 KB),
-  block too rather than being skipped. Each problem names `spec/factory.json`
-  and blocks. Whether a missing profile blocks is decided with the starter;
-  until then it doesn't. A reuse build lists the profile as not applicable,
-  since Factory didn't build that repo.
+  told, and a profile readiness can't read (a symlink, binary, over 512 KB or a
+  folder), block too rather than being skipped. Each problem names
+  `spec/factory.json` and blocks. Whether a missing profile blocks is decided
+  with the starter; until then it doesn't. A reuse build lists the profile as
+  not applicable, since Factory didn't build that repo.
 - A later change to the shape is a new version, `factory-profile/v2`, as with
   the other contracts.

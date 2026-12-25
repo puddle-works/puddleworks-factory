@@ -95,10 +95,14 @@ export async function profileBlockers(
   if (text === undefined) {
     // Only plain text files are read: one that is there but wasn't read
     // must not pass as no profile at all.
+    let info: Deno.FileInfo;
     try {
-      await Deno.lstat(`${root}/${PROFILE_FILE}`);
+      info = await Deno.lstat(`${root}/${PROFILE_FILE}`);
     } catch {
       return [];
+    }
+    if (info.isDirectory) {
+      return [`${PROFILE_FILE} is a folder: the profile must be a JSON file.`];
     }
     return [
       `${PROFILE_FILE} is there but wasn't read (a symlink, binary or over 512 KB).`,

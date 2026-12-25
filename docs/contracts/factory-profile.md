@@ -79,6 +79,7 @@ checkout: every path it names must be there, reached without a symlink, and a
 path ending in `/` must be a folder. Every request of the app (each outcome
 spec's `request.id` and each id in `spec/app-spec.json`'s `requests`) must be in
 some method's `serves`, and `serves` must name no other; an outcome spec whose
-`request.id` can't be read is named. A profile that is a symlink, binary or over
-512 KB isn't read, and blocks as such. Each problem starts `spec/factory.json`
-and blocks.
+`request.id` can't be read (not JSON, or no id, or an empty one) is named. A
+profile that is a symlink, even one that leads nowhere, binary or over 512 KB
+isn't read, and blocks as such; so does a folder at `spec/factory.json`. Each
+problem starts `spec/factory.json` and blocks.
