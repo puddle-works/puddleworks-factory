@@ -759,7 +759,8 @@ read, blocks too. Each problem starts `spec/factory.json` and blocks. A missing 
 when the draft record lists `spec/factory.json`, as it does for every app the
 draft wrote one for (`is missing, but this app's draft wrote one`). An app
 drafted before has none in its record and isn't blocked for it; readiness's
-summary says `Builder profile: none`.
+summary says `Builder profile: none`. The profile workflow writes it one: see
+**Writing a builder profile for an app nobody is extending**.
 
 A recipe calls one method and has 10 s to answer (the router gives up at 15 s).
 Keep one method that does all the entry point's steps by calling the code
@@ -2524,3 +2525,44 @@ wrong with nothing refused in two cases:
 
 With `ENGINE` at `stagecraft`, this is the `extend` exit from `intake` and the
 `existing-extend` exit from `target` in **Driving Stagecraft**.
+
+## Writing a builder profile for an app nobody is extending
+
+An app drafted before the Factory wrote builder profiles has no
+`spec/factory.json`, and gets one from `extend` only when a request changes it.
+To give it one without a request (puddleworks-factory#234), make a branch from
+the app's `main` as step 4 does, named `profile/NAME`, use its worktree as `W`,
+and from the swamp repo of step 1 run:
+
+```bash
+swamp workflow run @puddleworks/puddleworks-factory-profile --input name=NAME \
+  --input targetDir=W --json \
+  | jq -r '.status + " " + ([.jobs[].steps[] | select(.status=="failed") | .error] | join(" | "))'
+```
+
+`succeeded` with `git -C W status --short spec/factory.json` printing
+`?? spec/factory.json` means it wrote the starter `extend` writes, serving
+every request of the app (each outcome spec's `request.id` in `W` and each
+request in `W/spec/app-spec.json`'s `requests`), and listed it in the draft
+record, so readiness needs it from now on. Commit it on its own, then complete
+it as step 5 says before the branch goes back to `main`: readiness checks it in
+the app's next build.
+`succeeded` with nothing to commit means `W` already had a usable profile,
+which it kept as it is, writing and recording nothing; if readiness would
+still block it, the run's log says so, and readiness names what to fix. It
+never changes the app's code, tests, manifest or docs, and records no request.
+
+On `failed`:
+
+| Message contains                              | Meaning                                                           | What unblocks it                                          |
+| --------------------------------------------- | ----------------------------------------------------------------- | --------------------------------------------------------- |
+| `can't be used as a builder profile`          | `W/spec/factory.json` is a folder, a symlink, not JSON or not v1  | Fix or move it as the reasons under it say; nothing was written |
+| `No draft`                                    | This swamp repo's model didn't build the app                      | Run it from the one that did, or adopt the app: see below |
+| `starter`                                     | Adopting an app with no `spec/app-spec.json`                      | Complete the starter and agree it, as for extend          |
+| `spec/app-spec.json` (missing, or not valid)  | The app's own spec can't be read, so no starter can be made       | Fix it in `W`, then run it again                          |
+| `manifest.yaml is a folder in the checkout`   | `W/manifest.yaml` is a folder; nothing was written                | Move the folder out of the way, then run it again         |
+
+Adopting works as for extend: only on the user's yes, run it with
+`--input adopt=true` and `targetDir=W`. The draft record is written from
+`W/manifest.yaml` and `W/spec/app-spec.json`, then the starter, unless `W`
+already has a usable profile, which is kept.

@@ -1,0 +1,65 @@
+id: 095b985c-83d0-4e06-bb2c-a9eb64d6f182
+name: "@puddleworks/puddleworks-factory-profile"
+description: >-
+  Write a starter builder profile, spec/factory.json, for an app that has
+  none and that nobody is extending: the same starter extend writes, serving
+  every request of the app. It lists the file in the app's draft record on the
+  puddleworks-factory model, so readiness checks it and needs it from then on.
+  A usable profile already there is kept as it is, and nothing is written or
+  recorded. One that is a folder, a symlink, not JSON or not
+  puddleworks.dev/factory-profile/v1 is refused, saying why, and nothing is
+  written. It changes no code, tests, manifest or docs, and records no
+  request. An app of ours this model never drafted is adopted only with adopt
+  set, on the user's yes.
+version: 1
+
+inputs:
+  type: object
+  properties:
+    name:
+      type: string
+      description: >-
+        The app's name, as drafted by @puddleworks/puddleworks-factory-build
+        on this swamp repo's puddleworks-factory model.
+    targetDir:
+      type: string
+      description: >-
+        The app repo checkout to write spec/factory.json into. Leave blank to
+        use the one the draft was written to.
+      default: ""
+    adopt:
+      type: boolean
+      description: >-
+        Set to true only on the user's yes: adopt an app of ours this swamp
+        repo's model never drafted, such as one built before Factory or from
+        another swamp repo, with targetDir its checkout. Its draft record is
+        written from the checkout's manifest.yaml and spec/app-spec.json; with
+        no app spec, a starter is written there and the workflow stops until
+        it is agreed. It changes nothing for an app this model drafted.
+      default: false
+  required:
+    - name
+
+jobs:
+  - name: profile
+    description: >-
+      Write the starter builder profile into the app's repo and list it in
+      the app's draft record.
+    dependsOn: []
+    weight: 0
+    steps:
+      - name: profile
+        description: >-
+          Write spec/factory.json when the app has none, and list it on the
+          puddleworks-factory model.
+        dependsOn: []
+        weight: 0
+        allowFailure: false
+        task:
+          type: model_method
+          modelIdOrName: puddleworks-factory
+          methodName: profile
+          inputs:
+            name: ${{ inputs.name }}
+            targetDir: ${{ inputs.targetDir }}
+            adopt: ${{ inputs.adopt }}

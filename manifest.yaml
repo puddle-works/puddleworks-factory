@@ -23,6 +23,7 @@ workflows:
   - workflow-round.yaml
   - workflow-revise.yaml
   - workflow-extend.yaml
+  - workflow-profile.yaml
   - workflow-plan-review.yaml
   - workflow-publication.yaml
   - workflow-reuse.yaml

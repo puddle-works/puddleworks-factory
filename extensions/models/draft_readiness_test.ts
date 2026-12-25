@@ -287,6 +287,45 @@ Deno.test("readiness: a missing spec/factory.json blocks only an app whose draft
   });
 });
 
+// #234: an app the profile method hasn't been run on still passes. Once it
+// has, its starter is listed, so readiness checks it and needs it.
+Deno.test("readiness: an app profile wasn't run on passes, and profile's starter is then required", async () => {
+  await withReviewedDraft(async (dir, ctx) => {
+    const rendered = await Deno.readTextFile(`${dir}/spec/factory.json`);
+    await Deno.remove(`${dir}/spec/factory.json`);
+    const draft = ctx.store.get(NAME)!;
+    draft.files = (draft.files as string[]).filter((f) =>
+      f !== "spec/factory.json"
+    );
+    // The skill copies the agreed app spec there before render (step 4).
+    await Deno.writeTextFile(`${dir}/spec/app-spec.json`, EXAMPLE_TEXT);
+    await model.methods.readiness.execute(args(), ctx);
+    assertEquals(ctx.store.get(`readiness-${NAME}`)!.ready, true);
+
+    await model.methods.profile.execute(
+      model.methods.profile.arguments.parse({ name: NAME }),
+      ctx,
+    );
+    // The same starter render wrote, for an app with no outcome spec.
+    assertEquals(await Deno.readTextFile(`${dir}/spec/factory.json`), rendered);
+    await model.methods.readiness.execute(args(), ctx);
+    const after = ctx.store.get(`readiness-${NAME}`)!;
+    assertEquals(after.ready, true, String(after.summary));
+    assertEquals(
+      String(after.summary).includes("Builder profile: none"),
+      false,
+    );
+    await Deno.remove(`${dir}/spec/factory.json`);
+    await model.methods.readiness.execute(args(), ctx);
+    const gone = ctx.store.get(`readiness-${NAME}`)!;
+    assertEquals(gone.ready, false);
+    assertStringIncludes(
+      (gone.blockers as string[]).join("\n"),
+      "spec/factory.json is missing, but this app's draft wrote one",
+    );
+  });
+});
+
 Deno.test("readiness: a review report that is not there blocks", async () => {
   await withReviewedDraft(async (_dir, ctx) => {
     await model.methods.readiness.execute(

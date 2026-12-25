@@ -149,6 +149,7 @@ import { appDefinitionBlockers } from "../lib/app_definition_check.ts";
 import {
   PROFILE_FILE,
   profileBlockers,
+  requestIds,
   starterProfile,
 } from "../lib/profile.ts";
 import {
@@ -1941,6 +1942,25 @@ const ExtendArgsSchema = z.object({
 });
 
 type ExtendArgs = z.infer<typeof ExtendArgsSchema>;
+
+const ProfileArgsSchema = z.object({
+  /** The name of the app, as drafted by `render` on this instance. */
+  name: z.string().regex(/^[a-z0-9][a-z0-9-]*$/),
+  /**
+   * The app repo checkout to write spec/factory.json into. Defaults to where
+   * the draft was written.
+   */
+  targetDir: optional(z.string().min(1)),
+  /**
+   * The user's yes to adopting an app of ours this model never drafted, as
+   * extend's adopt (#231, Y352). Without a draft record profile refuses
+   * unless it is given, with targetDir the app's checkout. With a draft
+   * record it changes nothing.
+   */
+  adopt: z.boolean().default(false),
+});
+
+type ProfileArgs = z.infer<typeof ProfileArgsSchema>;
 
 const PlanReviewArgsSchema = z.object({
   /** The app spec's name, as drafted by `render` on this instance. */
@@ -3754,16 +3774,18 @@ async function appSpecObject(
 }
 
 /**
- * The draft record extend adopts an app of ours with when this model never
- * drafted it (#231, ADR 0025): from the checkout's manifest.yaml and agreed
- * spec/app-spec.json, saying where each field came from. With no app spec it
- * writes a starter from the manifest and README, for the builder to complete
- * and the user to agree, and stops.
+ * The draft record extend or profile adopts an app of ours with when this
+ * model never drafted it (#231, ADR 0025; #234, Y352): from the checkout's
+ * manifest.yaml and agreed spec/app-spec.json, saying where each field came
+ * from. With no app spec it writes a starter from the manifest and README,
+ * for the builder to complete and the user to agree, and stops; `method`
+ * names the one to run again.
  */
 async function adoptedDraft(
   root: string,
   name: string,
   typeScope: string,
+  method: "extend" | "profile",
 ): Promise<DraftRecord> {
   const modelType = `${typeScope}/${name}`;
   // Before it is read here, ahead of checkTarget (#236).
@@ -3816,7 +3838,8 @@ async function adoptedDraft(
       kind: "AppSpec",
       name,
       title: title ?? name,
-      starter: "Written by extend from manifest.yaml and README.md. Complete " +
+      starter:
+        `Written by ${method} from manifest.yaml and README.md. Complete ` +
         `it with what ${name} does today, agree it with the user, then ` +
         "delete this line.",
       specification: {
@@ -3834,19 +3857,19 @@ async function adoptedDraft(
       JSON.stringify(starter, null, 2) + "\n",
     ]]);
     throw new Error(
-      `${name} has no spec/app-spec.json, so extend wrote a starter one ` +
+      `${name} has no spec/app-spec.json, so ${method} wrote a starter one ` +
         "there from manifest.yaml and README.md. Complete it with what " +
         `${name} does today, agree it with the user (recordedBy and ` +
         'recordedAt are theirs), delete its "starter" line, commit it, then ' +
-        "run extend again with adopt=true. Nothing was recorded.",
+        `run ${method} again with adopt=true. Nothing was recorded.`,
     );
   }
-  const { value } = await appSpecObject(root, "extend");
+  const { value } = await appSpecObject(root, method);
   if ("starter" in value) {
     throw new Error(
-      `${appSpecPath} is still the starter extend wrote: complete it, agree ` +
-        'it with the user, delete its "starter" line, then run extend again ' +
-        "with adopt=true. Nothing was recorded.",
+      `${appSpecPath} is still the starter ${method} wrote: complete it, ` +
+        'agree it with the user, delete its "starter" line, then run ' +
+        `${method} again with adopt=true. Nothing was recorded.`,
     );
   }
   const checked = parseAppSpec(value);
@@ -3905,6 +3928,57 @@ async function adoptedDraft(
       },
     },
   };
+}
+
+/**
+ * The app's draft record here, or with none, on adopt=true and targetDir its
+ * checkout, the one extend or profile adopts it with (#231, ADR 0025; #234,
+ * Y352). `adopted` is that record, which the caller writes once it has
+ * written the rest. `method` names the one to run again.
+ */
+async function recordOrAdopted(
+  context: MethodContext,
+  args: { name: string; targetDir?: string; adopt: boolean },
+  method: "extend" | "profile",
+): Promise<{ draft: DraftRecord; adopted: DraftRecord | null }> {
+  const raw = context.readResource
+    ? await context.readResource(args.name)
+    : null;
+  const found = raw ? DraftSchema.safeParse(raw) : null;
+  if (found?.success) return { draft: found.data, adopted: null };
+  if (raw || !args.adopt) {
+    throw new Error(
+      `No draft of "${args.name}" has been rendered by this model instance. ` +
+        "Run @puddleworks/puddleworks-factory-build for the spec first. " +
+        (raw ? "" : "If it is one of our extensions built before " +
+          `Factory or from another swamp repo, run ${method} again with ` +
+          "targetDir its checkout and adopt=true, the user's yes to " +
+          "adopting it: the draft record is then written from the " +
+          "checkout's manifest.yaml and spec/app-spec.json."),
+    );
+  }
+  if (!args.targetDir) {
+    throw new Error(
+      `Adopting ${args.name} needs targetDir, its checkout, since there ` +
+        "is no draft record to take it from. Nothing was written.",
+    );
+  }
+  // Adopted on the user's yes when this model never drafted it (#231). Its
+  // record goes under the app's own name, so a name the store or the Factory
+  // keeps is refused before anything is written, starter included.
+  const reserved = reservedPrefix(args.name);
+  if (reserved) {
+    throw new Error(
+      `${reservedNameProblem(args.name, reserved)} Nothing was written.`,
+    );
+  }
+  const adopted = await adoptedDraft(
+    args.targetDir.replace(/\/+$/, ""),
+    args.name,
+    scopeOf(context.globalArgs?.typeScope),
+    method,
+  );
+  return { draft: adopted, adopted };
 }
 
 /**
@@ -5883,47 +5957,12 @@ export const model = {
           name: args.name,
           source: sourceLabel(args.outcomeSpec),
         });
-        const raw = context.readResource
-          ? await context.readResource(args.name)
-          : null;
-        const found = raw ? DraftSchema.safeParse(raw) : null;
-        if (!found?.success && (raw || !args.adopt)) {
-          throw new Error(
-            `No draft of "${args.name}" has been rendered by this model instance. ` +
-              "Run @puddleworks/puddleworks-factory-build for the spec first. " +
-              (raw ? "" : "If it is one of our extensions built before " +
-                "Factory or from another swamp repo, run extend again with " +
-                "targetDir its checkout and adopt=true, the user's yes to " +
-                "adopting it: the draft record is then written from the " +
-                "checkout's manifest.yaml and spec/app-spec.json."),
-          );
-        }
-        if (!found?.success && !args.targetDir) {
-          throw new Error(
-            `Adopting ${args.name} needs targetDir, its checkout, since there ` +
-              "is no draft record to take it from. Nothing was written.",
-          );
-        }
-        // Adopted on the user's yes when this model never drafted it (#231).
-        // Its record goes under the app's own name, so a name the store or
-        // the Factory keeps is refused before anything is written, starter
-        // included.
-        if (!found?.success) {
-          const reserved = reservedPrefix(args.name);
-          if (reserved) {
-            throw new Error(
-              `${
-                reservedNameProblem(args.name, reserved)
-              } Nothing was written.`,
-            );
-          }
-        }
-        const adopted = found?.success ? null : await adoptedDraft(
-          args.targetDir!.replace(/\/+$/, ""),
-          args.name,
-          scopeOf(context.globalArgs?.typeScope),
+        const { draft: data, adopted } = await recordOrAdopted(
+          context,
+          args,
+          "extend",
         );
-        const draft = { data: found?.success ? found.data : adopted! };
+        const draft = { data };
         const root = (args.targetDir ?? draft.data.targetDir).replace(
           /\/+$/,
           "",
@@ -6142,6 +6181,117 @@ export const model = {
             : "Wrote request {id}'s spec and plan for {name} to {dir}",
           { name: args.name, id, dir },
         );
+        return { dataHandles: handles };
+      }),
+    },
+    profile: {
+      description:
+        "Write the starter builder profile extend writes, spec/factory.json, " +
+        "into the checkout of an app nobody is extending, and list it in the " +
+        "app's draft record, so readiness checks it and needs it from then " +
+        "on (#234). It serves every request of the app: each outcome spec's " +
+        "request.id in the checkout and each request in spec/app-spec.json. " +
+        "A usable profile already there is kept as it is, and nothing is " +
+        "written or recorded; one readiness would still block is kept too, " +
+        "and readiness names what to fix. One that is a folder, a symlink, " +
+        "not JSON or not puddleworks.dev/factory-profile/v1 is refused with " +
+        "readiness's reason, writing nothing. The checkout is checked as the " +
+        "other methods check it first. With no draft record here, adopt=true, " +
+        "the user's yes, and targetDir the app's checkout adopt the app as " +
+        "extend does, then write the starter. It never touches the app's " +
+        "code, tests, manifest or docs, and records no request.",
+      arguments: ProfileArgsSchema,
+      execute: method(async (args: ProfileArgs, context: MethodContext) => {
+        context.logger.info("Writing a starter builder profile for {name}", {
+          name: args.name,
+        });
+        const { draft, adopted } = await recordOrAdopted(
+          context,
+          args,
+          "profile",
+        );
+        const root = (args.targetDir ?? draft.targetDir).replace(/\/+$/, "");
+        await checkDraftTarget(root, draft);
+        const files = await specFiles(root);
+        const { blockers, missing } = await profileBlockers(root, files);
+        let starter: string | null = null;
+        if (missing) {
+          const { path, value } = await appSpecObject(root, "profile");
+          const checked = parseAppSpec(value);
+          if (!checked.ok) {
+            throw new Error(
+              `${path} is not a valid app spec, so no starter can be made ` +
+                `from it. Nothing was written:\n- ${
+                  checked.problems.join("\n- ")
+                }`,
+            );
+          }
+          // Every request readiness needs in some serves (Y354).
+          starter = starterText(
+            checked.spec,
+            draft.modelType.split("/")[0],
+            requestIds(files).ids,
+          );
+          await writeSpec(root, [], [[PROFILE_FILE, starter]]);
+        } else {
+          // One that parses is the builder's, even when readiness blocks it
+          // (Y355); anything else is refused with readiness's reason (Y353).
+          const text = files.find((f) => f.path === PROFILE_FILE)?.text;
+          let value: unknown;
+          try {
+            value = JSON.parse(text ?? "");
+          } catch { /* readiness says why */ }
+          if (text === undefined || !parseFactoryProfile(value).ok) {
+            throw new Error(
+              `${PROFILE_FILE} is there but can't be used as a builder ` +
+                `profile, so profile kept it:\n- ${blockers.join("\n- ")}\n` +
+                "Fix it, or move it out of the way, then run profile again. " +
+                "Nothing was written.",
+            );
+          }
+        }
+        // A starter profile wrote is required from now on (Y337), as one
+        // render or extend wrote is; one already there stays as the record
+        // has it (Y356).
+        const listed = starter && !draft.files.includes(PROFILE_FILE)
+          ? { ...draft, files: [...draft.files, PROFILE_FILE] }
+          : null;
+        const record = listed ?? adopted;
+        const handles = record
+          ? [
+            await context.writeResource(
+              "draft",
+              args.name,
+              checkedResource("draft", record),
+            ),
+          ]
+          : [];
+        if (adopted) {
+          context.logger.info(
+            "Adopted {name} from {targetDir}, on adopt=true: its draft record " +
+              "is from the checkout's manifest.yaml and spec/app-spec.json",
+            { name: args.name, targetDir: root },
+          );
+        }
+        if (starter) {
+          context.logger.info(
+            `Wrote a starter ${PROFILE_FILE} for {name} in {targetDir}, ` +
+              "listed in its draft record: complete it as the Factory's " +
+              "docs/contracts/factory-profile.md says",
+            { name: args.name, targetDir: root },
+          );
+        } else {
+          context.logger.info(
+            `{name} already has a usable ${PROFILE_FILE}, so profile kept ` +
+              `it as it is${
+                blockers.length
+                  ? ". It doesn't pass readiness yet: readiness will name " +
+                    "what to fix"
+                  : ""
+              }`,
+            { name: args.name },
+          );
+        }
         return { dataHandles: handles };
       }),
     },

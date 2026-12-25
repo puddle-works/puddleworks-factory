@@ -1616,7 +1616,7 @@ Deno.test("method: every method refuses an instance with no usable typeScope, to
   const fetches = stub(io, "fetch", touch("io.fetch"));
   try {
     const names = Object.keys(model.methods);
-    assertEquals(names.length, 13);
+    assertEquals(names.length, 14);
     for (
       const globalArgs of [{}, { typeScope: "puddleworks" }, {
         typeScope: "@Bad",

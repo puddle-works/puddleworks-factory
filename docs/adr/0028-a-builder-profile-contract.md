@@ -78,7 +78,8 @@ guesses until the builder completes them, so the plan lists them as unfinished
 and says to complete the profile before planning, rather than plan from them.
 
 **A method that writes a starter for an app nobody is extending is a follow-up
-(Y339 a)**, tracked on its own issue.
+(Y339 a)**, tracked on its own issue. It is the `profile` method, decided in
+[ADR 0034](0034-a-profile-method-for-an-app-nobody-is-extending.md).
 
 ## Consequences
 
@@ -87,7 +88,8 @@ and says to complete the profile before planning, rather than plan from them.
   is wrong, such as a request missing from `serves` that the starter couldn't
   know, but it can't tell whether the builder completed it: an unfinished
   starter that is otherwise right passes. An older app gets one the first time
-  `extend` changes it, with no mass migration.
+  `extend` changes it, or when the `profile` method is run on it (ADR 0034),
+  with no mass migration.
 - `assess` is unchanged (Y307 a): the builder judges `home` against the
   candidate's profile when it has one.
 - Checks that need a checkout belong to readiness, not the contract. Readiness
