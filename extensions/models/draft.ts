@@ -938,10 +938,12 @@ const COMMIT_EXAMPLE = "https://github.com/<owner>/<name>/commit/<sha>";
 
 /**
  * Checks how a build was delivered: a pull request or a pushed commit
- * (puddleworks-factory#228), never both.
+ * (puddleworks-factory#228), never both. A pushed commit is the URL of one
+ * commit, `.../commit/<40 hex>`, and of `commit`, the reviewed one, when that
+ * is given in full or in short.
  */
 function checkDelivery(
-  args: { pullRequest?: string; pushedCommit?: string },
+  args: { pullRequest?: string; pushedCommit?: string; commit?: string },
 ): void {
   if (args.pullRequest && args.pushedCommit) {
     throw new Error(
@@ -953,6 +955,22 @@ function checkDelivery(
   if (args.pullRequest) checkLink("pullRequest", args.pullRequest, PR_EXAMPLE);
   if (args.pushedCommit) {
     checkLink("pushedCommit", args.pushedCommit, COMMIT_EXAMPLE);
+    const sha = args.pushedCommit.match(/\/commit\/([0-9a-f]{40})$/)?.[1];
+    if (!sha) {
+      throw new Error(
+        `pushedCommit "${args.pushedCommit}" is not the URL of one commit, ` +
+          `such as ${COMMIT_EXAMPLE} with the full 40-character hash. ` +
+          "Nothing was recorded.",
+      );
+    }
+    const commit = args.commit?.toLowerCase();
+    if (commit && /^[0-9a-f]{7,40}$/.test(commit) && !sha.startsWith(commit)) {
+      throw new Error(
+        `pushedCommit names commit ${sha}, not ${args.commit}, the commit ` +
+          "reviewed: give the URL of the commit that was pushed. Nothing was " +
+          "recorded.",
+      );
+    }
   }
 }
 
@@ -4744,7 +4762,8 @@ export const model = {
           );
         }
         checkLink("repository", repository, REPO_EXAMPLE);
-        checkDelivery(args);
+        // Once published, buildRef is the commit that was pushed.
+        checkDelivery({ ...args, commit: args.buildRef });
         // What readiness found, unless the builder says otherwise.
         const readiness = ReadinessSchema.safeParse(
           await context.readResource?.(

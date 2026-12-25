@@ -1017,3 +1017,37 @@ Deno.test("result: a pushed commit is the build's delivery, under its own name",
     assertEquals(ctx.writes.length, before);
   });
 });
+
+// Review F6 (#228): a published build's buildRef is its commit, and
+// pushedCommit must be that commit's URL.
+Deno.test("result: pushedCommit must be the commit URL of the build's commit", async () => {
+  const SHA = "0123456789abcdef0123456789abcdef01234567";
+  await withDraft(async (_dir, ctx) => {
+    const before = ctx.writes.length;
+    for (
+      const [pushedCommit, buildRef] of [
+        [`${REPO}/pull/1`, "draft/obsidian-puddle-scanner"],
+        [`${REPO}/commit/${"f".repeat(40)}`, SHA],
+      ]
+    ) {
+      await assertRejects(
+        () =>
+          model.methods.result.execute(
+            resultArgs({ pullRequest: undefined, pushedCommit, buildRef }),
+            ctx,
+          ),
+        Error,
+        "pushedCommit",
+      );
+    }
+    assertEquals(ctx.writes.length, before);
+    await model.methods.result.execute(
+      resultArgs({
+        pullRequest: undefined,
+        pushedCommit: `${REPO}/commit/${SHA}`,
+        buildRef: SHA,
+      }),
+      ctx,
+    );
+  });
+});

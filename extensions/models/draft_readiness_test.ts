@@ -707,3 +707,40 @@ Deno.test("readiness: the record must match the highest outcome spec, and a miss
     );
   });
 });
+
+// Review F6 (#228): pushedCommit names one pushed commit, the reviewed one.
+Deno.test("readiness: pushedCommit must be a commit URL of the reviewed commit", async () => {
+  const SHA = "0123456789abcdef0123456789abcdef01234567";
+  await withReviewedDraft(async (_dir, ctx) => {
+    const before = ctx.writes.length;
+    for (
+      const [bad, commit] of [
+        [`${REPO}/pull/1`, undefined],
+        [`${REPO}/commit/0123456`, undefined],
+        [`${REPO}/commit/${SHA}/files`, undefined],
+        [`${REPO}/tree/main`, undefined],
+        [`${REPO}/commit/${"f".repeat(40)}`, SHA],
+        [`${REPO}/commit/${"f".repeat(40)}`, SHA.slice(0, 7)],
+      ] as const
+    ) {
+      await assertRejects(
+        () =>
+          model.methods.readiness.execute(
+            args({ pushedCommit: bad, ...(commit ? { commit } : {}) }),
+            ctx,
+          ),
+        Error,
+        "pushedCommit",
+        `${bad} ${commit}`,
+      );
+    }
+    assertEquals(ctx.writes.length, before);
+    // The reviewed commit in full, or a short form of it, is accepted.
+    for (const commit of [SHA, SHA.slice(0, 12)]) {
+      await model.methods.readiness.execute(
+        args({ pushedCommit: `${REPO}/commit/${SHA}`, commit }),
+        ctx,
+      );
+    }
+  });
+});
