@@ -203,3 +203,85 @@ Deno.test("history: with nothing committed there is no head", async () => {
     assertEquals(h.dirty, [".swamp.yaml"]);
   });
 });
+
+// puddleworks-factory#237, Y346 (a): git runs with a cleared environment, so
+// git's own settings there can't point it at another repo or change how it
+// connects, while what reaching origin needs still comes through.
+Deno.test("history: GIT_DIR and GIT_WORK_TREE don't point it at another repo", async () => {
+  await withRepo(async (dir, commit) => {
+    const head = await commit("built");
+    const other = await Deno.makeTempDir({ prefix: "factory-history-other-" });
+    await Deno.remove(other);
+    const cp = await new Deno.Command("cp", { args: ["-a", dir, other] })
+      .output();
+    assertEquals(cp.code, 0);
+    await gitIn(other, "commit", "-q", "--allow-empty", "-m", "another repo");
+    Deno.env.set("GIT_DIR", `${other}/.git`);
+    Deno.env.set("GIT_WORK_TREE", other);
+    try {
+      assertEquals((await read(dir)).head, head);
+    } finally {
+      Deno.env.delete("GIT_DIR");
+      Deno.env.delete("GIT_WORK_TREE");
+      await Deno.remove(other, { recursive: true });
+    }
+  });
+});
+
+Deno.test("history: git gets what reaching origin needs, and no other setting", async () => {
+  await withRepo(async (dir, commit) => {
+    await commit("built");
+    const bin = await Deno.makeTempDir({ prefix: "factory-history-git-" });
+    const seen = `${bin}/env.txt`;
+    const real = new TextDecoder().decode(
+      (await new Deno.Command("sh", { args: ["-c", "command -v git"] })
+        .output()).stdout,
+    ).trim();
+    // A git that writes down its environment, then is git.
+    await Deno.writeTextFile(
+      `${bin}/git`,
+      `#!/bin/sh\nenv >> '${seen}'\nexec '${real}' "$@"\n`,
+    );
+    await Deno.chmod(`${bin}/git`, 0o755);
+    const set = {
+      PATH: `${bin}:${Deno.env.get("PATH")}`,
+      SSH_AUTH_SOCK: "/tmp/agent.sock",
+      HTTPS_PROXY: "http://proxy.example:3128",
+      no_proxy: "example.com",
+      SSL_CERT_DIR: "/etc/ssl/certs",
+      GIT_SSH_COMMAND: "ssh -i /tmp/key",
+      GIT_ASKPASS: "/bin/true",
+      FACTORY_UNRELATED: "1",
+    };
+    const before = Object.fromEntries(
+      Object.keys(set).map((k) => [k, Deno.env.get(k)]),
+    );
+    for (const [k, v] of Object.entries(set)) Deno.env.set(k, v);
+    try {
+      await read(dir);
+    } finally {
+      for (const [k, v] of Object.entries(before)) {
+        if (v === undefined) Deno.env.delete(k);
+        else Deno.env.set(k, v);
+      }
+    }
+    const lines = new Set((await Deno.readTextFile(seen)).split("\n"));
+    await Deno.remove(bin, { recursive: true });
+    for (
+      const kept of [
+        "SSH_AUTH_SOCK=/tmp/agent.sock",
+        "HTTPS_PROXY=http://proxy.example:3128",
+        "no_proxy=example.com",
+        "SSL_CERT_DIR=/etc/ssl/certs",
+      ]
+    ) {
+      assertEquals(lines.has(kept), true, kept);
+    }
+    const names = [...lines].map((l) => l.split("=")[0]);
+    for (
+      const gone of ["GIT_SSH_COMMAND", "GIT_ASKPASS", "FACTORY_UNRELATED"]
+    ) {
+      assertEquals(names.includes(gone), false, gone);
+    }
+  });
+});

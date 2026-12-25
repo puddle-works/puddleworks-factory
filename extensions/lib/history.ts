@@ -10,6 +10,7 @@
  * @module
  */
 import type { CommitPeople, Visibility } from "./visibility.ts";
+import { checkoutEnv } from "./git.ts";
 
 /** One version of one file, and the first commit that has it. */
 export interface HistoryFile {
@@ -60,9 +61,11 @@ async function git(
   // swamp-quality-ignore deno-command
   const child = new Deno.Command("git", {
     args: ["-C", root, "-c", "log.showRoot=true", ...args],
+    // Only what git needs here, reaching origin included (#237, ADR 0032):
+    // never a repo above the checkout or another one, and never a question.
+    clearEnv: true,
     env: {
-      // Never a repo above the checkout, and never a question.
-      GIT_CEILING_DIRECTORIES: root.replace(/\/[^/]*$/, "") || "/",
+      ...checkoutEnv(root, { network: true }),
       GIT_TERMINAL_PROMPT: "0",
       GIT_NO_REPLACE_OBJECTS: "1",
     },
