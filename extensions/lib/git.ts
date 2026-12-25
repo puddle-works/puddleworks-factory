@@ -139,4 +139,15 @@ export async function checkPushRequest(
       "Git's effective push destination differs from the push request or is not unique.",
     );
   }
+  // A push refspec or mirror setting changes which remote branch a push
+  // updates, whatever the command names, so neither may be set.
+  for (const key of ["remote.origin.push", "remote.origin.mirror"]) {
+    const set = await run(["config", "--get-all", key], root);
+    if (set.code !== 1) {
+      throw new Error(
+        `${key} is set in this checkout, so the push could update another ` +
+          "remote branch. Remove it first.",
+      );
+    }
+  }
 }

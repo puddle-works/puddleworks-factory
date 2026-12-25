@@ -21,8 +21,10 @@
  * - `manifest.yaml`, `README.md` and `LICENSE` — the publish manifest, with
  *   its licence and repository link, and what it ships. A LICENSE the repo
  *   already has is kept.
- * - `.github/workflows/ci.yml` — the tests and a publish dry run. One the repo
- *   already has is kept.
+ * - `.github/workflows/ci.yml` — the tests and a publish dry run, for a GitHub
+ *   repo. One the repo already has is kept. An Amp project gets
+ *   `factory-test.json` in its place, with the permissions readiness runs the
+ *   tests with (ADR 0026).
  * - `CLAUDE.md` — a marked section that states the bounded purpose and what is
  *   out of scope, added to the repo's own CLAUDE.md if it has one.
  *
@@ -957,11 +959,24 @@ const COMMIT_EXAMPLE = "https://github.com/<owner>/<name>/commit/<sha>";
  * Checks how a build was delivered: a pull request or a pushed commit
  * (puddleworks-factory#228), never both. A pushed commit is the URL of one
  * commit, `.../commit/<40 hex>`, and of `commit`, the reviewed one, when that
- * is given in full or in short.
+ * is given in full or in short. Neither is accepted for a repository that is
+ * not on GitHub.
  */
 function checkDelivery(
   args: { pullRequest?: string; pushedCommit?: string; commit?: string },
+  repository: string | undefined,
 ): void {
+  // An Amp project gets no PR and no push to main from Factory (ADR 0026).
+  if (
+    (args.pullRequest || args.pushedCommit) && repository &&
+    githubRepo(repository) === null
+  ) {
+    throw new Error(
+      `${repository} is not a GitHub repo: a person pushes its branch, so ` +
+        "there is no pullRequest or pushedCommit to give. Leave both out. " +
+        "Nothing was recorded.",
+    );
+  }
   if (args.pullRequest && args.pushedCommit) {
     throw new Error(
       "Give pullRequest or pushedCommit, not both: a build is delivered by " +
@@ -1559,7 +1574,10 @@ const PushCheckArgsSchema = z.object({
   targetDir: optional(z.string().min(1)),
   branch: z.string().min(1),
   head: z.string().regex(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/),
-  destination: z.string().regex(/^https:\/\/[^\s]+$/),
+  /** Git's push URL: https, or ssh in either form for GitHub. */
+  destination: z.string().regex(
+    /^(?:https:\/\/|ssh:\/\/|[A-Za-z0-9_.-]+@github\.com:)[^\s]+$/,
+  ),
 });
 
 type PushCheckArgs = z.infer<typeof PushCheckArgsSchema>;
@@ -3741,9 +3759,11 @@ async function checkPush(args: PushCheckArgs, context: MethodContext) {
   if (repository === undefined) {
     throw new Error("The draft has no approved repository.");
   }
-  const destination = new URL(args.destination);
+  // An https URL must carry no login, and no URL a password; ssh and scp
+  // forms name the git user.
+  const url = URL.canParse(args.destination) ? new URL(args.destination) : null;
   if (
-    destination.username || destination.password ||
+    url?.password || (url?.protocol === "https:" && url.username) ||
     repoIdentity(args.destination) !== repoIdentity(repository)
   ) {
     throw new Error(
@@ -4492,7 +4512,7 @@ export const model = {
   methods: {
     pushCheck: {
       description:
-        "Check an exact proposed push against the draft's approved repository, the current checkout, branch, HEAD and Git's single effective origin push URL. Records the checked request; it neither approves nor performs a push, and must be repeated immediately before any separately authorized push.",
+        "Check an exact proposed push against the draft's approved repository, the current checkout, branch, HEAD and Git's single effective origin push URL, and refuse a checkout with a push refspec or mirror set for origin. Records the checked request; it neither approves nor performs a push, and must be repeated immediately before any separately authorized push.",
       arguments: PushCheckArgsSchema,
       execute: method(async (args: PushCheckArgs, context: MethodContext) => {
         // No URL is logged: a configured push URL can hold a credential.
@@ -4640,7 +4660,8 @@ export const model = {
     render: {
       description:
         "Write a first draft (extension, tests, workflow, manifest, README, LICENSE, " +
-        "ci.yml and CLAUDE.md section) for an app spec, read from a file, an https URL or " +
+        "CLAUDE.md section, and ci.yml for a GitHub repo or factory-test.json for an Amp project) " +
+        "for an app spec, read from a file, an https URL or " +
         "inline JSON, into the root of the app's own repo checkout. The manifest and " +
         "ci.yml say public unless visibility=private; nothing is published. An " +
         "existing LICENSE or ci.yml is kept, but for ci.yml's visibility: line; other files are not " +
@@ -4916,7 +4937,7 @@ export const model = {
         }
         checkLink("repository", repository, REPO_EXAMPLE);
         // Once published, buildRef is the commit that was pushed.
-        checkDelivery({ ...args, commit: args.buildRef });
+        checkDelivery({ ...args, commit: args.buildRef }, repository);
         // What readiness found, unless the builder says otherwise.
         const readiness = ReadinessSchema.safeParse(
           await context.readResource?.(
@@ -6289,9 +6310,9 @@ export const model = {
           "Checking whether {name} is ready to publish, in {targetDir}",
           { name: args.name, targetDir: args.targetDir ?? DRAFT_CHECKOUT },
         );
-        checkDelivery(args);
         // On a reuse path the reuse record stands in for the draft (#197).
         const { build, reuse } = await anchorOf(context, args.name);
+        checkDelivery(args, build.draft.repository);
         const root = (args.targetDir ?? build.draft.targetDir).replace(
           /\/+$/,
           "",

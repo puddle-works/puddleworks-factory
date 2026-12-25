@@ -249,6 +249,32 @@ Deno.test("target: render and result use the approved Amp repository", async () 
       ctx,
     );
     assertEquals(ctx.store.has("readiness-obsidian-puddle-scanner"), true);
+    // cbfc6d1 review F6: no PR or push to main delivers an Amp build.
+    for (
+      const delivery of [
+        { pullRequest: "https://github.com/example/app/pull/1" },
+        {
+          pushedCommit: `https://github.com/example/app/commit/${
+            "a".repeat(40)
+          }`,
+        },
+      ]
+    ) {
+      await assertRejects(
+        () =>
+          model.methods.result.execute(
+            model.methods.result.arguments.parse({
+              name: "obsidian-puddle-scanner",
+              buildRef: "a".repeat(40),
+              ...delivery,
+            }),
+            ctx,
+          ),
+        Error,
+        "not a GitHub repo",
+      );
+    }
+    assertEquals(ctx.store.has("build-result-obsidian-puddle-scanner"), false);
     await model.methods.result.execute(
       model.methods.result.arguments.parse({
         name: "obsidian-puddle-scanner",
@@ -283,6 +309,8 @@ Deno.test("target: a repo on another host is refused, even when the checkout mat
     const repository of [
       "https://gitlab.com/acme/obsidian-puddle-scanner",
       "https://git.example.com/acme/obsidian-puddle-scanner",
+      // cbfc6d1 review F4 (M1): an Amp-shaped path on another host.
+      "https://other.example/@acme/obsidian-puddle-scanner",
     ]
   ) {
     const dir = await appCheckout(repository);

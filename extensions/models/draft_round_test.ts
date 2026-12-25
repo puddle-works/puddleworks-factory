@@ -307,6 +307,21 @@ Deno.test("round: starts a review for an Amp-hosted project", async () => {
   }, "https://ampcode.com/@puddleworks/behavior-upgrade-check");
 });
 
+// cbfc6d1 review F4 (M7): an Amp project has no ci.yml to accept a warning
+// in, so every dry-run warning blocks its round.
+Deno.test("round: a dry-run warning blocks an Amp project's round", async () => {
+  await withDraft(async (_w, ctx, registry) => {
+    registry.warnings = {
+      safety: [{
+        ruleId: "deno-command",
+        message: "Line 4 uses Deno.Command()",
+      }],
+    };
+    await assertRejects(() => round(ctx), Error, "[deno-command]");
+    assertEquals(record(ctx), undefined);
+  }, "https://ampcode.com/@puddleworks/behavior-upgrade-check");
+});
+
 Deno.test("round: every other dry-run warning, and a published version, is fixed before round 1", async () => {
   await withDraft(async (w, ctx, registry) => {
     registry.warnings = {

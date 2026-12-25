@@ -162,6 +162,67 @@ Deno.test("readiness: a reviewed Amp draft is ready without a GitHub PR", async 
   }, AMP_REPO);
 });
 
+// cbfc6d1 review F6: nothing delivers an Amp build by a GitHub PR or a push
+// to main, so readiness refuses either for it and records nothing.
+Deno.test("readiness: refuses a PR or pushed commit for an Amp draft", async () => {
+  await withReviewedDraft(async (_dir, ctx) => {
+    const count = ctx.writes.length;
+    for (
+      const delivery of [
+        { pullRequest: `${REPO}/pull/1` },
+        { pushedCommit: `${REPO}/commit/${"a".repeat(40)}` },
+      ]
+    ) {
+      await assertRejects(
+        () => model.methods.readiness.execute(args(delivery), ctx),
+        Error,
+        "not a GitHub repo",
+      );
+    }
+    assertEquals(ctx.writes.length, count);
+  }, AMP_REPO);
+});
+
+// cbfc6d1 review F4 (M12): an Amp draft's tests run with the permissions in
+// its factory-test.json; there is no ci.yml to read them from.
+Deno.test("readiness: runs an Amp draft's tests from its factory-test.json", async () => {
+  await withReviewedDraft(async (dir, ctx) => {
+    const bin = await Deno.makeTempDir({ prefix: "fake-deno-" });
+    try {
+      const log = `${bin}/args`;
+      await Deno.writeTextFile(
+        `${dir}/factory-test.json`,
+        JSON.stringify({ testPermissions: ["--allow-read"] }) + "\n",
+      );
+      await Deno.writeTextFile(
+        `${bin}/deno`,
+        `#!/bin/sh\nprintf '%s\\n' "$@" > '${log}'\n` +
+          `echo '<testsuites></testsuites>'\n`,
+      );
+      await Deno.chmod(`${bin}/deno`, 0o755);
+      const run = {
+        ...ctx,
+        runTests: undefined,
+        runSwamp: (cmd: string[], cwd: string) =>
+          cmd[0] === "doctor"
+            ? Promise.resolve({
+              code: 0,
+              stdout: JSON.stringify({ denoPath: `${bin}/deno` }),
+              stderr: "",
+            })
+            : ctx.runSwamp(cmd, cwd),
+      };
+      await model.methods.readiness.execute(args(), run);
+      assertEquals(
+        (await Deno.readTextFile(log)).trim().split("\n"),
+        ["test", "--allow-read", "--reporter=junit", "extensions/models/"],
+      );
+    } finally {
+      await Deno.remove(bin, { recursive: true });
+    }
+  }, AMP_REPO);
+});
+
 Deno.test("readiness: an absolute review path is read as given", async () => {
   await withReviewedDraft(async (dir, ctx) => {
     await model.methods.readiness.execute(

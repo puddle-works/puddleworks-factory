@@ -1251,7 +1251,112 @@ Deno.test("pushCheck: binds the approved Amp checkout to the exact Git branch, h
       Error,
       "push destination",
     );
+    await gitIn(
+      dir,
+      "config",
+      "--unset-all",
+      "url.https://example.com/.pushInsteadOf",
+    );
+    // cbfc6d1 review F2: a push refspec or mirror setting changes which
+    // remote branch the shown push moves, so pushCheck refuses either.
+    await gitIn(
+      dir,
+      "config",
+      "remote.origin.push",
+      "refs/heads/draft/test:refs/heads/main",
+    );
+    await assertRejects(
+      () => model.methods.pushCheck.execute(request, context),
+      Error,
+      "remote.origin.push",
+    );
+    await gitIn(dir, "config", "--unset-all", "remote.origin.push");
+    await gitIn(dir, "config", "remote.origin.mirror", "true");
+    await assertRejects(
+      () => model.methods.pushCheck.execute(request, context),
+      Error,
+      "remote.origin.mirror",
+    );
+    await gitIn(dir, "config", "--unset-all", "remote.origin.mirror");
     assertEquals(context.writes.length, count);
+    await model.methods.pushCheck.execute(request, context);
+    assertEquals(context.writes.length, count + 1);
+  } finally {
+    await Deno.remove(dir, { recursive: true });
+  }
+});
+
+// cbfc6d1 review F3: a GitHub fetch origin with an Amp pushurl passes the
+// origin checks, so the skill runs pushCheck with Git's effective push URL
+// before every push it makes to GitHub too.
+Deno.test("pushCheck: refuses a GitHub checkout whose effective push URL is elsewhere", async () => {
+  const { dir, commit } = await gitCheckout(
+    REPO,
+    "push-check-gh-",
+    "draft/test",
+  );
+  try {
+    const rendered = makeContext();
+    await model.methods.render.execute(
+      await approved(renderArgs(dir)),
+      rendered,
+    );
+    const draft = rendered.writes[0].data;
+    const head = await commit();
+    const context = {
+      ...makeContext(),
+      readResource: (name: string) =>
+        Promise.resolve(name === OBSIDIAN.name ? draft : null),
+    };
+    const request = {
+      name: OBSIDIAN.name,
+      targetDir: dir,
+      branch: "draft/test",
+      head,
+      destination: `${REPO}.git`,
+    };
+    await model.methods.pushCheck.execute(request, context);
+    // An ssh push URL to the approved repo is the same destination.
+    await gitIn(
+      dir,
+      "config",
+      "remote.origin.pushurl",
+      "git@github.com:example/obsidian-puddle-scanner.git",
+    );
+    await model.methods.pushCheck.execute({
+      ...request,
+      destination: "git@github.com:example/obsidian-puddle-scanner.git",
+    }, context);
+    // A login in an https push URL could be a token: never recorded.
+    const login =
+      "https://ghp_example@github.com/example/obsidian-puddle-scanner.git";
+    await gitIn(dir, "config", "remote.origin.pushurl", login);
+    await assertRejects(
+      () =>
+        model.methods.pushCheck.execute(
+          { ...request, destination: login },
+          context,
+        ),
+      Error,
+      "approved repository",
+    );
+    const amp = "https://ampcode.com/@example/obsidian-puddle-scanner.git";
+    await gitIn(dir, "config", "remote.origin.pushurl", amp);
+    await assertRejects(
+      () =>
+        model.methods.pushCheck.execute(
+          { ...request, destination: amp },
+          context,
+        ),
+      Error,
+      "approved repository",
+    );
+    await assertRejects(
+      () => model.methods.pushCheck.execute(request, context),
+      Error,
+      "push destination",
+    );
+    assertEquals(context.writes.length, 2);
   } finally {
     await Deno.remove(dir, { recursive: true });
   }

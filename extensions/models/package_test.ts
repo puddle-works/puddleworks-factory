@@ -2792,9 +2792,9 @@ Deno.test("package: with delivery push, step 11 fast-forwards main and step 13 m
     block,
     'git -C W diff --name-only origin/main HEAD)" = "RQ/acceptance.json"',
   );
-  const lines = block.split("\n").map((l) => l.trim()).filter((l) =>
-    l && l !== "bash"
-  );
+  // A line ending in a backslash goes on in the next.
+  const lines = block.replace(/\\\n/g, " ").split("\n").map((l) => l.trim())
+    .filter((l) => l && l !== "bash");
   assertEquals(lines.at(-1), "git -C W push origin HEAD:main");
   // Y331: one commit, so a merge can't bring an unreviewed parent along.
   assertStringIncludes(
@@ -2815,11 +2815,20 @@ Deno.test("package: with delivery push, step 12 lands only an acceptance-only co
   const block = (step.split("```").find((b) => b.includes("HEAD^")) ?? "")
     .replace(/^bash\n/, "").replaceAll("RQ/", "spec/requests/7/");
   assertStringIncludes(block, "push origin HEAD:main");
+  // swamp's pushCheck is faked to pass: its own tests are in draft_test.ts.
+  const bin = await Deno.makeTempDir();
+  await Deno.writeTextFile(
+    `${bin}/swamp`,
+    `#!/bin/sh\necho '{"status":"succeeded"}'\n`,
+  );
+  await Deno.chmod(`${bin}/swamp`, 0o755);
   const env = {
     GIT_AUTHOR_NAME: "t",
     GIT_AUTHOR_EMAIL: "t@example.com",
     GIT_COMMITTER_NAME: "t",
     GIT_COMMITTER_EMAIL: "t@example.com",
+    PATH: `${bin}:${Deno.env.get("PATH")}`,
+    REPO: "https://github.com/acme/app",
   };
   const dec = new TextDecoder();
   const git = async (cwd: string, ...args: string[]) =>
@@ -2828,12 +2837,22 @@ Deno.test("package: with delivery push, step 12 lands only an acceptance-only co
         .stdout,
     ).trim();
   const accept = "spec/requests/7/acceptance.json";
-  const cases: Array<[string, (w: string) => Promise<void>, boolean]> = [
-    ["acceptance only", async (w) => {
-      await Deno.writeTextFile(`${w}/${accept}`, "{}\n");
-      await git(w, "add", "-A");
-      await git(w, "commit", "-qm", "acceptance");
-    }, true],
+  const acceptanceOnly = async (w: string) => {
+    await Deno.writeTextFile(`${w}/${accept}`, "{}\n");
+    await git(w, "add", "-A");
+    await git(w, "commit", "-qm", "acceptance");
+  };
+  const cases: Array<
+    [string, (w: string) => Promise<void>, boolean, string?]
+  > = [
+    ["acceptance only", acceptanceOnly, true],
+    // cbfc6d1 review F1: never for an Amp project.
+    [
+      "acceptance only, to an Amp project",
+      acceptanceOnly,
+      false,
+      "https://ampcode.com/@acme/app",
+    ],
     ["an unreviewed commit, then the acceptance commit", async (w) => {
       await Deno.writeTextFile(`${w}/mod.ts`, "b\n");
       await git(w, "commit", "-qam", "unreviewed");
@@ -2870,7 +2889,7 @@ Deno.test("package: with delivery push, step 12 lands only an acceptance-only co
       await git(w, "reset", "-q", "--hard", merge);
     }, false],
   ];
-  for (const [name, make, lands] of cases) {
+  for (const [name, make, lands, repo] of cases) {
     const dir = await Deno.makeTempDir();
     try {
       await git(dir, "init", "-q", "--bare", "-b", "main", "o");
@@ -2887,7 +2906,7 @@ Deno.test("package: with delivery push, step 12 lands only an acceptance-only co
       const out = await new Deno.Command("bash", {
         args: ["-c", block],
         cwd: dir,
-        env,
+        env: { ...env, REPO: repo ?? env.REPO },
         stdout: "null",
         stderr: "null",
       }).output();
@@ -2901,6 +2920,7 @@ Deno.test("package: with delivery push, step 12 lands only an acceptance-only co
       await Deno.remove(dir, { recursive: true });
     }
   }
+  await Deno.remove(bin, { recursive: true });
 });
 
 Deno.test("package: the pr stage records a push or a pull request, and the gates take either", async () => {
@@ -2943,4 +2963,75 @@ Deno.test("package: the pr stage records a push or a pull request, and the gates
   assertStringIncludes(gates, "pushedCommit");
   assertStringIncludes(prompt("pr"), "delivery is push");
   assertStringIncludes(prompt("pre-publish"), "main");
+});
+
+// cbfc6d1 review F1, F3 and F4 (M8, M9): Factory never pushes to an Amp
+// project. Every push the skill makes is stopped unless REPO is on GitHub,
+// and checked with pushCheck against Git's effective push URL first.
+Deno.test("package: every push the skill makes is held to GitHub and checked with pushCheck first", async () => {
+  const skill = await Deno.readTextFile(SKILL);
+  const guard =
+    'case "$REPO" in https://github.com/*) ;; *) echo "not GitHub: a person pushes (step 5)" >&2; false ;; esac &&';
+  for (
+    const [repo, code] of [
+      ["https://github.com/acme/app", 0],
+      ["https://ampcode.com/@acme/app", 1],
+      ["", 1],
+    ] as const
+  ) {
+    const out = await new Deno.Command("bash", {
+      args: ["-c", `${guard} true`],
+      env: { REPO: repo },
+      stdout: "null",
+      stderr: "null",
+    }).output();
+    assertEquals(out.code, code, repo);
+  }
+  const blocks = [...skill.matchAll(/```bash\n([\s\S]*?)```/g)]
+    .map((m) => m[1])
+    .filter((b) => /git -C W push\b/.test(b));
+  assertEquals(blocks.length, 5);
+  for (const block of blocks) {
+    const push = block.search(/git -C W push\b/);
+    const at = block.indexOf(guard);
+    const check = block.indexOf("pushCheck");
+    assertEquals(at >= 0 && at < push, true, block);
+    assertEquals(check > at && check < push, true, block);
+    assertStringIncludes(
+      block.slice(check, push),
+      '--input destination="$(git -C W remote get-url --push --all origin)"',
+    );
+    assertStringIncludes(block.slice(check, push), "= succeeded ] &&");
+  }
+  const flat = skill.replace(/\s+/g, " ");
+  assertStringIncludes(flat, "**Never push to an Amp project yourself**");
+  assertStringIncludes(
+    flat,
+    "With `DELIVERY` at `push`, on a GitHub repo and never for an Amp project, there is no PR",
+  );
+  assertStringIncludes(
+    flat,
+    '`git -C W push origin "$H:refs/heads/draft/NAME"`',
+  );
+  type Gate = { type: string; config: { expr?: string; message?: string } };
+  const { definition } = parse(
+    await Deno.readTextFile(
+      new URL("docs/stagecraft/factory-build.yaml", ROOT),
+    ),
+  ) as {
+    definition: {
+      stages: Array<{ transitions?: Array<{ name: string; gates?: Gate[] }> }>;
+    };
+  };
+  const approved = definition.stages.flatMap((s) => s.transitions ?? [])
+    .filter((t) => t.name === "approved");
+  assertEquals(approved.length, 1);
+  const hold = approved[0].gates!.find((g) =>
+    g.config.message?.startsWith("a push to a non-GitHub host is held")
+  )!;
+  assertEquals(hold.type, "cel");
+  assertEquals(
+    hold.config.expr!.trim(),
+    '"target" in evidence && evidence["target"].payload.repository.startsWith("https://github.com/")',
+  );
 });
