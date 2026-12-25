@@ -155,7 +155,7 @@ import {
   checkOutputPath,
   checkTarget,
   githubRepo,
-  refuseManifestFolder,
+  refuseManifestProblem,
   repoIdentity,
 } from "../lib/target.ts";
 import {
@@ -2432,6 +2432,7 @@ const headOf = (facts: { history?: History | { error: string } }) =>
 /** Where specs are read from. Tests swap these to avoid the network. */
 export const io: SpecIo = {
   readTextFile: (path) => Deno.readTextFile(path),
+  stat: (path) => Deno.stat(path),
   fetch: (url, init) => fetch(url, init),
 };
 
@@ -3766,8 +3767,8 @@ async function adoptedDraft(
   typeScope: string,
 ): Promise<DraftRecord> {
   const modelType = `${typeScope}/${name}`;
-  // Before it is read here, ahead of checkTarget (#236).
-  await refuseManifestFolder(root);
+  // Before it is read here, ahead of checkTarget (#236, #238).
+  await refuseManifestProblem(root);
   let manifest: Record<string, unknown> | null = null;
   try {
     const read = parseYaml(await Deno.readTextFile(`${root}/manifest.yaml`));

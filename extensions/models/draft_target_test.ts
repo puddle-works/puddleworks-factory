@@ -13,7 +13,9 @@ import {
   cleanHistory,
   gitCheckout,
   gitIn,
+  makeFifo,
   NAMES_FILE,
+  settlesWithin,
 } from "../lib/target_testing.ts";
 import { fakeSwamp, passingTests } from "../lib/evidence_testing.ts";
 
@@ -161,6 +163,22 @@ Deno.test("target: the Factory's own checkout is refused", async () => {
   }
 });
 
+// #238: a symlink to a regular file is read through, so a manifest.yaml
+// that links to the Factory's manifest still marks the Factory's checkout.
+Deno.test("target: the Factory's checkout is refused when its manifest.yaml is a symlink to the manifest", async () => {
+  const dir = await appCheckout(REPO);
+  try {
+    await Deno.writeTextFile(
+      `${dir}/factory-manifest.yaml`,
+      'manifestVersion: 1\nname: "@puddleworks/puddleworks-factory"\n',
+    );
+    await Deno.symlink("factory-manifest.yaml", `${dir}/manifest.yaml`);
+    await refuses(dir, "the Factory's own checkout", dir);
+  } finally {
+    await Deno.remove(dir, { recursive: true });
+  }
+});
+
 Deno.test("target: a checkout inside the Factory's checkout is refused", async () => {
   const factory = await Deno.realPath(
     await Deno.makeTempDir({ prefix: "factory-" }),
@@ -217,6 +235,97 @@ Deno.test("target: a folder named manifest.yaml above the checkout doesn't stop 
     await render(nested, {}, ctx);
     assertEquals(ctx.writes, ["obsidian-puddle-scanner"]);
   } finally {
+    await Deno.remove(outer, { recursive: true });
+  }
+});
+
+// #238: anything else at manifest.yaml that isn't a regular file is refused
+// in plain words before anything reads it, and nothing is written. A named
+// pipe would otherwise keep render waiting for ever.
+Deno.test("target: a named pipe, a symlink loop or an unreadable file at manifest.yaml is refused plainly", async () => {
+  const cases: Array<
+    [string, (path: string) => Promise<void>, string]
+  > = [
+    ["a named pipe", makeFifo, "isn't a regular file"],
+    [
+      "a symlink loop",
+      (path) => Deno.symlink("manifest.yaml", path),
+      "isn't a regular file",
+    ],
+    [
+      "a symlink to nothing",
+      (path) => Deno.symlink("nowhere.yaml", path),
+      "isn't a regular file",
+    ],
+  ];
+  // Root reads a file whatever its mode says.
+  if (Deno.uid() !== 0) {
+    cases.push([
+      "an unreadable file",
+      async (path) => {
+        await Deno.writeTextFile(path, "name: x\n");
+        await Deno.chmod(path, 0o000);
+      },
+      "can't be read",
+    ]);
+  }
+  for (const [what, make, says] of cases) {
+    const dir = await appCheckout(REPO);
+    try {
+      await make(`${dir}/manifest.yaml`);
+      const ctx = makeContext();
+      const before = await filesIn(dir);
+      const e = await settlesWithin(
+        assertRejects(() => render(dir, {}, ctx), Error),
+        `${dir}/manifest.yaml`,
+      );
+      assertStringIncludes(e.message, `manifest.yaml in the checkout ${says}`);
+      assertStringIncludes(e.message, "Nothing was written.");
+      assertEquals(e.message.includes(dir), false, what);
+      assertEquals(e.message.includes("os error"), false, what);
+      assertEquals(ctx.writes, [], what);
+      assertEquals(await filesIn(dir), before, what);
+    } finally {
+      await Deno.chmod(`${dir}/manifest.yaml`, 0o644).catch(() => {});
+      await Deno.remove(dir, { recursive: true });
+    }
+  }
+});
+
+// Above the checkout, anything that isn't a regular file is no Factory
+// checkout, and isn't read; an unreadable regular file can't be shown not to
+// be the Factory's, so it is refused, naming how far up it is and no path.
+Deno.test("target: above the checkout, a named pipe at manifest.yaml is passed over and an unreadable one refused plainly", async () => {
+  const outer = await Deno.realPath(
+    await Deno.makeTempDir({ prefix: "outer-" }),
+  );
+  try {
+    const nested = `${outer}/apps`;
+    await Deno.rename(await appCheckout(REPO), nested);
+    await makeFifo(`${outer}/manifest.yaml`);
+    const ctx = makeContext();
+    await settlesWithin(render(nested, {}, ctx), `${outer}/manifest.yaml`);
+    assertEquals(ctx.writes, ["obsidian-puddle-scanner"]);
+    if (Deno.uid() !== 0) {
+      await Deno.remove(`${outer}/manifest.yaml`);
+      await Deno.writeTextFile(`${outer}/manifest.yaml`, "name: x\n");
+      await Deno.chmod(`${outer}/manifest.yaml`, 0o000);
+      const again = makeContext();
+      const e = await assertRejects(
+        () => render(nested, { overwrite: true }, again),
+        Error,
+      );
+      assertEquals(
+        e.message,
+        "The manifest.yaml 1 folder above the checkout can't be read, so " +
+          "the checkout can't be shown to be outside the Factory's own " +
+          "checkout. Let this user read it, or move it, then run this " +
+          "again. Nothing was written.",
+      );
+      assertEquals(again.writes, []);
+    }
+  } finally {
+    await Deno.chmod(`${outer}/manifest.yaml`, 0o644).catch(() => {});
     await Deno.remove(outer, { recursive: true });
   }
 });

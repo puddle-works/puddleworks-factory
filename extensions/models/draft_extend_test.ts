@@ -21,7 +21,9 @@ import {
   builtAs,
   checkoutInHand,
   cleanHistory,
+  makeFifo,
   readyInHand,
+  settlesWithin,
   tied,
 } from "../lib/target_testing.ts";
 import { roundRecord } from "../lib/evidence_testing.ts";
@@ -1500,6 +1502,30 @@ Deno.test("extend: adoption refuses a folder at manifest.yaml plainly, and write
     assertEquals(e.message.includes(dir), false);
     assertEquals(ctx.store.size, 0);
     assertEquals(await snapshot(dir), before);
+  });
+});
+
+// #238: a named pipe there is refused before adoption reads it, so extend
+// doesn't wait for ever.
+Deno.test("extend: adoption refuses a named pipe at manifest.yaml plainly, without waiting on it", async () => {
+  await withApp("folders", async (dir) => {
+    const ctx = makeContext();
+    const b = await requestB();
+    await Deno.remove(`${dir}/manifest.yaml`);
+    await makeFifo(`${dir}/manifest.yaml`);
+    const e = await settlesWithin(
+      assertRejects(
+        () => run(ctx, { outcomeSpec: b, adopt: true, targetDir: dir }),
+        Error,
+      ),
+      `${dir}/manifest.yaml`,
+    );
+    assertStringIncludes(
+      e.message,
+      "manifest.yaml in the checkout isn't a regular file",
+    );
+    assertEquals(e.message.includes(dir), false);
+    assertEquals(ctx.store.size, 0);
   });
 });
 
