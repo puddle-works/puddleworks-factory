@@ -1747,9 +1747,10 @@ F=models/@swamp/stagecraft/factory/factory-build.yaml
 swamp behavior run factory-build validate 2>&1 | grep "factory 'factory-build' is valid"
 ```
 
-Expect `factory 'factory-build' is valid: 21 stages (…), 1 warning(s), 18 saved
-scenario(s) passed`. The one warning is the plan loop of Stagecraft's own
-example, kept as written. Anything else, or no line: stop and show the user the
+Expect `factory 'factory-build' is valid: 21 stages (…), 1 warning(s), 19 saved
+scenario(s) passed`. 21 and 19 are the stages and saved scenarios the
+definition file holds, counted from it, so validate has to pass every scenario.
+The one warning is the plan loop of Stagecraft's own example, kept as written. Anything else, or no line: stop and show the user the
 output.
 
 ### Start, or carry on
@@ -1794,7 +1795,7 @@ serve`, which prints the page's address.
 | `target`, `create-repo`                  | Step 4. For a repo that exists, make the worktree before recording `target`; otherwise record its path and make it in `create-repo`. For `extend`, the repo must exist: make the `extend/NAME-SHORT` worktree and run the extend workflow, as **Changing an app for another request** says, then take `existing-extend`, which goes to `plan`. For `reuse`, once the checkout exists, record the build with the reuse workflow, as **Reusing an existing extension** says                   | `target` (`repository` as `REPO`, `checkout` as `W`, `branch`, `exists`, `route`: `build`, `reuse` or `extend`), `repo-created`, and for `extend`, `extended` (`name`, `request` as `ID`, `specDir` as `RQ`)                                                                                                                          | `repo-creation`                                                |
 | `generate`                               | Step 5: run `@puddleworks/puddleworks-factory-build` with exactly the inputs `dispatch` printed, then the rest of step 5                             | `draft` (`status` and `runId`, the run's `.id` from `swamp workflow run --json`)                                                                                                                                           |                                                                |
 | `plan`, `plan-review`                    | Step 6's plan, as the `plan` artifact. Its plan review is the `plan-review` stage, a dispatch: send its prompt as printed, not step 6's               | `plan`, then the reviewer's `plan-review` file                                                                                                                                                                              | `plan-approval`, or `revise` with the user's `plan-feedback`   |
-| `implement`                              | Step 7, and any fix a later stage sends back                                                                                                          | `change-summary` with the full SHA you committed and `manifestVersion`                                                                                                                                                     |                                                                |
+| `implement`                              | Step 7, and any fix a later stage sends back                                                                                                          | `change-summary` with the full SHA you committed and `manifestVersion`; after a revision, `spec` again first (below)                                                                                                       |                                                                |
 | `check`                                  | Step 8                                                                                                                                                | `checks`, and `quality`: the output of `swamp extension quality manifest.yaml --json` plus `commit`                                                                                                                       |                                                                |
 | `visibility`                             | Step 9. Public is recorded without asking, and takes `decided`; a private one the user agreed takes `decided-private`. A failed required check, or a manifest that doesn't say the choice, takes `change` back to `implement` | `package-visibility` (`extension`, and `before`: `PV`), `visibility-recommendation` (with `commit` and `canBePublic`), `visibility-choice` (`visibility`; for private also `reason`, `until` and `publicWhen`), `manifest-visibility` (`commit`, `visibility`: `MV`, and `readyToProceed`, below)                                                                                                     | `private-approval`, only for private                           |
 | `round`                                  | Step 10 up to the round workflow                                                                                                                      | `round`: the round record's `.latest` round plus `name`, `record` (the record's own name), its `specDir` and `request` when it has them, and `outcome` (`review`, `skip` for `carried` or `committed`, `refused` with the workflow's `message`)                                                              | A ninth round (below)                                          |
@@ -1816,6 +1817,17 @@ after you showed them what they decide on. A private `visibility-choice`,
 every required check of step 9 passes. It is `false` when either fails, even
 when the manifest says the choice: a public choice with a failed `secrets` check
 is `false`, and `change` takes it back to `implement`.
+
+**A request revised during the build.** The work item's `spec` is what the
+`pr` stage's gate compares the publish request's `specDigest` with, and the file
+`code-review` gives the reviewer, so it must follow a revision. Once the revise
+workflow has run, take the work item to `implement`: `revise` from
+`code-review`, `rework` from `pr` (both manual, so on the user's word), or carry
+on when it gets there from an earlier stage. There, before `change-summary`,
+record `spec` again at `implement`, with the revised app spec's absolute path
+and its `sha256sum` (`W/spec/app-spec.json`, or `OUTCOME` for `extend`), and
+the same `name`. Then check, review and ask as usual: the publish request names
+that digest, and one that still names the old spec is refused.
 
 **A ninth review round.** Run rounds up to the eighth without asking, as step
 10 does. When the round workflow says `Round 9 would pass the limit`, ask the

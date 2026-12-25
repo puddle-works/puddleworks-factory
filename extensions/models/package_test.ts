@@ -1570,6 +1570,67 @@ Deno.test("package: Driving Stagecraft covers the extend route, and counts the d
   );
 });
 
+// puddleworks-factory#226: after a mid-build revision the work item's spec
+// follows the revised app spec, so the publish gate and the reviewers see it.
+Deno.test("package: implement can record the spec again after a revision, and the publish gate checks it", async () => {
+  type Stage = {
+    id: string;
+    artifacts?: Array<{ name: string; schema: unknown }>;
+  };
+  type Step = Record<string, unknown>;
+  const definition = parse(
+    await Deno.readTextFile(
+      new URL("docs/stagecraft/factory-build.yaml", ROOT),
+    ),
+  ) as {
+    definition: { stages: Stage[] };
+    scenarios: Array<{ scenario: string; steps: Step[] }>;
+  };
+  const spec = (id: string) =>
+    definition.definition.stages.find((s) => s.id === id)?.artifacts?.find(
+      (a) => a.name === "spec",
+    );
+  assertEquals(spec("implement")?.schema, spec("intake")?.schema);
+  // A scenario records a second spec after the plan is approved, and refuses
+  // a publish request that names the first.
+  const revised = definition.scenarios.find((s) => {
+    const specs = s.steps.flatMap((st, i) =>
+      (st.record as { artifact?: string } | undefined)?.artifact === "spec"
+        ? [i]
+        : []
+    );
+    const approve = s.steps.findIndex((st) => st.move === "approve");
+    return specs.length === 2 && approve >= 0 && specs[1] > approve;
+  });
+  assertEquals(revised !== undefined, true, "a scenario revises the spec");
+  const steps = revised!.steps;
+  const digest = (st: Step) => (st.payload as { digest: string }).digest;
+  const specs = steps.filter((st) =>
+    (st.record as { artifact?: string } | undefined)?.artifact === "spec"
+  );
+  const requests = steps.flatMap((st, i) =>
+    (st.record as { artifact?: string } | undefined)?.artifact ===
+        "publish-request"
+      ? [i]
+      : []
+  );
+  const first = steps[requests[0]].payload as { specDigest: string };
+  assertEquals(first.specDigest, digest(specs[0]), "first names version 1");
+  assertEquals(steps[requests[0] + 1], {
+    move: "approved",
+    expect: { refused: "approved spec" },
+  });
+  const last = steps[requests.at(-1)!].payload as { specDigest: string };
+  assertEquals(last.specDigest, digest(specs[1]));
+  assertEquals(steps.at(-1), { expect: { stage: "pre-publish" } });
+
+  const flat = (await section("Driving Stagecraft")).replace(/\s+/g, " ");
+  assertStringIncludes(
+    flat,
+    "record `spec` again at `implement`, with the revised app spec's absolute path and its `sha256sum`",
+  );
+});
+
 // A push doesn't say who can see the package. The build
 // result's published.visibility is who can see the package once the build is
 // done, which Capture reads: written after the publication step, by both

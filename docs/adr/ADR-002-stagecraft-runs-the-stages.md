@@ -221,6 +221,19 @@ the choice, since readiness holds a private app to the required checks too
 (`public-on-one-yes`, `manifest-follows-the-choice` and
 `public-needs-checks-and-a-yes-on-the-head` replace three of the earlier ones).
 
+## Amendment: the spec follows a revision
+
+A request revised during a build kept version 1's app spec as the work item's
+`spec`, because only `intake` declared it (#226). The `pr` gate then compared
+the publish request with a spec the build no longer was of, and `code-review`
+pointed reviewers at the old file. `implement`, the stage every way back from
+`code-review` and `pr` re-enters, now declares `spec` too, so the lead records
+the revised app spec there before the next `change-summary`. The gate and the
+review prompt read the latest `spec`, so they follow. The definition file now
+holds 19 saved scenarios, counted from the file. The new one,
+`spec-revised-before-publish`, records a second spec at `implement` and expects
+a publish request that names the first to be refused.
+
 ## Consequences
 
 - Users pull `@swamp/stagecraft` alongside Factory, and the factory-build skill
