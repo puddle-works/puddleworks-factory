@@ -623,3 +623,87 @@ Deno.test("readiness: a draft record at another spec version than spec/app-spec.
     }
   });
 });
+
+// Review F2 (#225): readiness reads the criteria of the highest outcome spec
+// in the request's folder, so the record must agree with that too, and a
+// source missing on either side is a mismatch, not a reason to skip the check.
+Deno.test("readiness: the record must match the highest outcome spec, and a missing source on either side blocks", async () => {
+  const OUTCOME = JSON.parse(
+    await Deno.readTextFile(
+      new URL(
+        "../../docs/contracts/outcome-spec.v1.example.json",
+        import.meta.url,
+      ),
+    ),
+  );
+  const v2 = structuredClone(OUTCOME);
+  v2.specification.version = 2;
+  v2.agreement.specHash = "2".repeat(64);
+  const src = (o: typeof OUTCOME) => ({
+    url: o.request.url,
+    version: o.specification.version,
+    specHash: o.agreement.specHash,
+  });
+  const folder = `spec/requests/${OUTCOME.request.id}`;
+  const blockers = async (
+    ctx: Parameters<Parameters<typeof withReviewedDraft>[0]>[1],
+  ) => {
+    await model.methods.readiness.execute(args(), ctx);
+    const data = ctx.store.get(ctx.writes.at(-1)!.name)!;
+    return (data.blockers as string[]).filter((b) =>
+      b.includes("draft record") ||
+      b.includes("@puddleworks/puddleworks-factory-revise")
+    );
+  };
+  const setUp = async (
+    dir: string,
+    ctx: Parameters<Parameters<typeof withReviewedDraft>[0]>[1],
+    record: unknown,
+    appSource: unknown,
+    outcomes: Array<typeof OUTCOME>,
+  ) => {
+    const draft = { ...ctx.store.get(NAME)! };
+    if (record === undefined) delete draft.source;
+    else draft.source = record;
+    ctx.store.set(NAME, draft);
+    const app = { ...JSON.parse(EXAMPLE_TEXT) };
+    if (appSource === undefined) delete app.source;
+    else app.source = appSource;
+    await Deno.mkdir(`${dir}/${folder}`, { recursive: true });
+    await Deno.writeTextFile(`${dir}/spec/app-spec.json`, JSON.stringify(app));
+    for (const o of outcomes) {
+      await Deno.writeTextFile(
+        `${dir}/${folder}/outcome-spec.v${o.specification.version}.json`,
+        JSON.stringify(o),
+      );
+    }
+  };
+  // In step at v1 everywhere: nothing about the version blocks.
+  await withReviewedDraft(async (dir, ctx) => {
+    await setUp(dir, ctx, src(OUTCOME), src(OUTCOME), [OUTCOME]);
+    assertEquals(await blockers(ctx), []);
+  });
+  // A: only outcome-spec.v2.json written by hand; record and app spec at v1.
+  await withReviewedDraft(async (dir, ctx) => {
+    await setUp(dir, ctx, src(OUTCOME), src(OUTCOME), [OUTCOME, v2]);
+    const said = (await blockers(ctx)).join("\n");
+    assertStringIncludes(said, `${folder}/outcome-spec.v2.json`);
+    assertStringIncludes(said, "version 2");
+  });
+  // B: source deleted from spec/app-spec.json.
+  await withReviewedDraft(async (dir, ctx) => {
+    await setUp(dir, ctx, src(OUTCOME), undefined, [OUTCOME]);
+    assertStringIncludes(
+      (await blockers(ctx)).join("\n"),
+      "spec/app-spec.json has no source",
+    );
+  });
+  // C: a record with no source, the app spec at v2.
+  await withReviewedDraft(async (dir, ctx) => {
+    await setUp(dir, ctx, undefined, src(v2), [OUTCOME, v2]);
+    assertStringIncludes(
+      (await blockers(ctx)).join("\n"),
+      "draft record has no source",
+    );
+  });
+});

@@ -2809,28 +2809,8 @@ function checkoutProblem(
   // from the draft record, so a checkout moved to another version of the
   // spec by hand would be published as one version and recorded as another,
   // which Capture refuses only after the publish (#225).
-  const recordedSource = later ? null : build.draft.source;
-  const appSpecText = files.find((f) => f.path === "spec/app-spec.json")?.text;
-  let found: { version?: unknown; specHash?: unknown } | null = null;
-  try {
-    found = recordedSource && appSpecText !== undefined
-      ? JSON.parse(appSpecText)?.source ?? null
-      : null;
-  } catch { /* not JSON: the checks that read the app spec say so */ }
-  if (
-    recordedSource && found && typeof found === "object" &&
-    (found.version !== recordedSource.version ||
-      found.specHash !== recordedSource.specHash)
-  ) {
-    const was = recordedSource.version;
-    return `${name}'s draft record is at version ${was} of its spec, but ` +
-      `spec/app-spec.json in this checkout names version ${found.version}` +
-      (found.version === was ? " with another specHash" : "") +
-      ", so the build result would name a version this build is not of. " +
-      "Take the checkout's version up with " +
-      "@puddleworks/puddleworks-factory-revise and that version's outcome " +
-      `spec, which records it, or put back the app spec of version ${was}.`;
-  }
+  const mismatch = later ? null : sourceMismatch(name, files, build);
+  if (mismatch) return mismatch;
   const other = heldUnpublished(files, build.recorded, later?.id ?? null);
   if (other) {
     return `This checkout holds request ${other.id} ` +
@@ -2843,6 +2823,73 @@ function checkoutProblem(
       "@puddleworks/puddleworks-factory-revise with its outcome spec, which " +
       "makes it the one being built again. Otherwise use a checkout " +
       "without that request's work.";
+  }
+  return null;
+}
+
+/**
+ * Why the checkout's spec is not the version the draft record holds, for the
+ * request the app was built for, or null when they agree. The build result
+ * takes its source from the record, while readiness checks the criteria of
+ * the highest agreed outcome spec in the request's folder, so a checkout
+ * moved to another version by hand would be published as one version and
+ * recorded as another, which Capture refuses only after the publish (#225).
+ * A source on one side and none on the other is a mismatch too.
+ */
+function sourceMismatch(
+  name: string,
+  files: RepoFile[],
+  build: { draft: DraftRecord; recorded: RequestsRecord | null },
+): string | null {
+  const recorded = build.draft.source;
+  const way = "Take the checkout's version up with " +
+    "@puddleworks/puddleworks-factory-revise and that version's outcome " +
+    "spec, which records it";
+  const appSpecText = files.find((f) => f.path === "spec/app-spec.json")?.text;
+  let app: { version?: unknown; specHash?: unknown } | null | undefined;
+  try {
+    const value = appSpecText === undefined
+      ? undefined
+      : JSON.parse(appSpecText);
+    app = value && typeof value === "object" ? value.source ?? null : undefined;
+  } catch { /* not JSON: the checks that read the app spec say so */ }
+  if (!recorded) {
+    if (app && typeof app === "object") {
+      return `${name}'s draft record has no source, but spec/app-spec.json ` +
+        `in this checkout names version ${app.version} of a spec, so the ` +
+        `build result would name none. ${way}.`;
+    }
+    return null;
+  }
+  const was = recorded.version;
+  if (app === null) {
+    return `${name}'s draft record is at version ${was} of its spec, but ` +
+      "spec/app-spec.json has no source, so nothing in this checkout says " +
+      `which version it is of. ${way}, or put back the app spec of version ${was}.`;
+  }
+  if (
+    app && (app.version !== was || app.specHash !== recorded.specHash)
+  ) {
+    return `${name}'s draft record is at version ${was} of its spec, but ` +
+      `spec/app-spec.json in this checkout names version ${app.version}` +
+      (app.version === was ? " with another specHash" : "") +
+      `, so the build result would name a version this build is not of. ${way}, ` +
+      `or put back the app spec of version ${was}.`;
+  }
+  const where = specDirOf(files, null, build.recorded?.first);
+  const held = "dir" in where ? latestAgreed(files, where.dir) : null;
+  if (
+    held &&
+    (held.spec.specification.version !== was ||
+      held.spec.agreement.specHash !== recorded.specHash)
+  ) {
+    const at = held.spec.specification.version;
+    return `${name}'s draft record is at version ${was} of its spec, but ` +
+      `${held.path} is version ${at}` +
+      (at === was ? " with another specHash" : "") +
+      ", and readiness would check its criteria, so the build result would " +
+      `name a version this build is not of. ${way}, or remove ${held.path} ` +
+      "if it was not agreed.";
   }
   return null;
 }
@@ -5754,8 +5801,8 @@ export const model = {
         "for, and one of its own for each later request, with its own eight rounds. " +
         "Refuses a checkout that is not the request's being built: one without a " +
         "later request's outcome spec as recorded, one that holds another later " +
-        "request never published, or one whose spec/app-spec.json names another " +
-        "version or specHash than the draft record's source.",
+        "request never published, or one whose spec/app-spec.json source, or " +
+        "newest outcome spec, disagrees with the draft record's source.",
       arguments: RoundArgsSchema,
       execute: method(async (args: RoundArgs, context: MethodContext) => {
         context.logger.info(
@@ -6020,7 +6067,7 @@ export const model = {
         "engine in a throwaway swamp repo, which needs swamp and network access, and " +
         "an app whose manifest says effects-read is run there to time it. " +
         "A checkout that is not the request's being built blocks, as round refuses it, " +
-        "as does one whose spec/app-spec.json names another spec version than the draft record. " +
+        "as does one whose spec/app-spec.json source, or newest outcome spec, disagrees with the draft record's source. " +
         "For a reuse build, the spec and acceptance.json are in the reuse record's specDir, " +
         "and the app definition and Makefile targets are listed as not applicable. " +
         "Records the readiness resource with a one-screen summary.",

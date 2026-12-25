@@ -2049,9 +2049,11 @@ Move a checkout to a newer version only this way, never by editing
 `W/spec/app-spec.json`'s `source` by hand: the build result takes its version
 from the draft record, which only revise brings up, and Capture refuses a
 result at a version that isn't the agreed one. Round and readiness refuse a
-checkout whose app spec names another version or `specHash` than the record
-(`draft record is at version`); run revise with that version's outcome spec,
-or put back the recorded app spec.
+checkout that disagrees with the record (messages start `NAME's draft record`):
+its app spec names another version or `specHash`, or has no `source` while the
+record has one, or the other way round; or the newest outcome spec in the
+request's folder is another version or `specHash` than the record's. Run
+revise with that version's outcome spec, or put back what the record holds.
 
 A newer version of a later request, one that **Changing an app for another
 request** added, is revised the same way. Its entry in
