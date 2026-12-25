@@ -293,3 +293,32 @@ Deno.test("profile check: an outcome spec with no readable request.id is named",
     `${PROFILE_FILE}: can't tell which request spec/requests/z/outcome-spec.v2.json is.`,
   ]);
 });
+
+// Confirm review of cc81b31: a dangling symlink is there too, and a folder
+// at the profile's path is said as such.
+Deno.test("profile check: a dangling symlink, or a folder, at spec/factory.json blocks, each said plainly", async () => {
+  const dangling = await blockers(files(undefined), async (root) => {
+    await Deno.mkdir(`${root}/spec`, { recursive: true });
+    await Deno.symlink(`${root}/nowhere.json`, `${root}/${PROFILE_FILE}`);
+  });
+  assertEquals(dangling, [
+    `${PROFILE_FILE} is there but wasn't read (a symlink, binary or over 512 KB).`,
+  ]);
+  const folder = await blockers(files(undefined), async (root) => {
+    await Deno.mkdir(`${root}/${PROFILE_FILE}`, { recursive: true });
+  });
+  assertEquals(folder, [
+    `${PROFILE_FILE} is a folder: the profile must be a JSON file.`,
+  ]);
+});
+
+Deno.test("profile check: an outcome spec with an empty request.id is named", async () => {
+  const fs = files(EXAMPLE);
+  fs.push({
+    path: "spec/requests/e/outcome-spec.v1.json",
+    text: JSON.stringify({ request: { id: "" } }),
+  });
+  assertEquals(await blockers(fs), [
+    `${PROFILE_FILE}: can't tell which request spec/requests/e/outcome-spec.v1.json is.`,
+  ]);
+});

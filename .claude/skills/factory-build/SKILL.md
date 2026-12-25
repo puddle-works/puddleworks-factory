@@ -736,8 +736,8 @@ The draft doesn't write a builder profile, `spec/factory.json`, yet
 the Factory's `docs/contracts/factory-profile.md` says: it must parse, every
 path it names must be in `W` without a symlink, and every request of the app
 must be in some method's `serves`, and no other. A profile that is a symlink,
-binary or over 512 KB, or an outcome spec whose `request.id` can't be read,
-blocks too. Each problem starts `spec/factory.json` and blocks. An app with no profile isn't blocked for it.
+binary, over 512 KB or a folder, or an outcome spec whose `request.id` can't be
+read, blocks too. Each problem starts `spec/factory.json` and blocks. An app with no profile isn't blocked for it.
 
 A recipe calls one method and has 10 s to answer (the router gives up at 15 s).
 Keep one method that does all the entry point's steps by calling the code
