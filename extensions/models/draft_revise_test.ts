@@ -18,6 +18,7 @@ import {
   approved,
   builtAs,
   readyInHand,
+  tied,
 } from "../lib/target_testing.ts";
 import { outcomeSpecHash } from "../lib/spec_source.ts";
 import { fakeRegistry, registrySwamp } from "../lib/registry_testing.ts";
@@ -803,7 +804,7 @@ const publish = async (ctx: ReturnType<typeof makeContext>) => {
       publishedVersion: "2026.11.10.1",
       publishedVisibility: "private",
     }),
-    ctx,
+    tied(ctx),
   );
 };
 

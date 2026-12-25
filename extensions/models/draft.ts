@@ -1555,6 +1555,59 @@ function readyProblem(
   return null;
 }
 
+/**
+ * Why a ready check of `checkout` isn't of the content `buildRef` names, or
+ * null when it is: the checkout's HEAD is the commit buildRef resolves to,
+ * and swamp scores it with the content hash readiness recorded (Q235-TIE a,
+ * ADR 0031). buildRef isn't repeated, since it may hold a token.
+ */
+async function tieProblem(
+  checkout: string,
+  buildRef: string,
+  contentHash: string,
+  run: GitRun,
+  swamp: SwampRun,
+): Promise<string | null> {
+  const commit = async (ref: string) => {
+    const out = await run(
+      [
+        "rev-parse",
+        "--verify",
+        "--quiet",
+        "--end-of-options",
+        `${ref}^{commit}`,
+      ],
+      checkout,
+    );
+    return out.code === 0 ? out.stdout.trim() : null;
+  };
+  const head = await commit("HEAD");
+  const ref = await commit(buildRef);
+  if (!ref) {
+    return `buildRef doesn't name a commit in ${checkout}, the checkout ` +
+      "readiness checked: give the commit that was published, or run " +
+      "readiness on its checkout, then run this again. Nothing was recorded.";
+  }
+  if (ref !== head) {
+    return `buildRef is commit ${ref}, not ${head ?? "nothing"}, the HEAD of ` +
+      `${checkout} that readiness checked: run readiness on the commit that ` +
+      "was published, then run this again. Nothing was recorded.";
+  }
+  const quality = await qualityOf(checkout, swamp);
+  if ("error" in quality) {
+    return `${quality.error}, so the content can't be tied to what readiness ` +
+      "checked: run result again. Nothing was recorded.";
+  }
+  if (quality.contentHash !== contentHash) {
+    return `swamp scores ${checkout} as content ${
+      quality.contentHash.slice(0, 12)
+    }, not ${contentHash.slice(0, 12)}, the content readiness checked: the ` +
+      "checkout changed since, so run readiness on the commit that was " +
+      "published, then run this again. Nothing was recorded.";
+  }
+  return null;
+}
+
 const ResultArgsSchema = z.object({
   /** The app spec's name, as drafted by `render` on this instance. */
   name: z.string().regex(/^[a-z0-9][a-z0-9-]*$/),
@@ -4793,8 +4846,10 @@ export const model = {
         "Refuses a checkout that is not the request's being built, as round does. " +
         "Records a publishedVersion only when the latest readiness check since " +
         "the latest render is at that version, ready, and records the content " +
-        "hash it checked (otherwise it names the blockers and records nothing), " +
-        "and the registry stands behind it: a " +
+        "hash it checked (otherwise it names the blockers and records nothing); " +
+        "when the checkout readiness checked is at the commit buildRef names and " +
+        "swamp extension quality scores it with that content hash; " +
+        "and when the registry stands behind it: a " +
         "public package's version list, read with no login, must have it exactly, " +
         "and for a private one swamp extension version must report a latest version " +
         "at least as new, so a version skipped below the latest isn't caught. When " +
@@ -4891,6 +4946,22 @@ export const model = {
             args.publishedVersion,
           );
           if (why) throw new Error(why);
+          // And of the content buildRef names (Q235-TIE a): the checkout
+          // readiness checked is at buildRef, and swamp scores it with the
+          // content hash readiness recorded.
+          const tie = await tieProblem(
+            checkout,
+            args.buildRef,
+            readiness.data!.contentHash!,
+            context.runGit ?? gitRunner({
+              env: {
+                GIT_CEILING_DIRECTORIES: checkout.replace(/\/[^/]*$/, "") ||
+                  "/",
+              },
+            }),
+            context.runSwamp ?? realSwamp,
+          );
+          if (tie) throw new Error(tie);
           const mapPath = reuse
             ? `${reuse.specDir}/acceptance.json`
             : `${checkout}/${

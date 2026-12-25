@@ -28,6 +28,7 @@ import {
   gitCheckout,
   gitIn,
   NAMES_FILE,
+  tiedGit,
 } from "../lib/target_testing.ts";
 import {
   fakeType,
@@ -347,7 +348,7 @@ async function publishA(dir: string, store: Store) {
     pullRequest: `${REPO}/pull/1`,
     publishedVersion: manifest.match(/^version: "(.+)"$/m)![1],
     publishedVisibility: "private",
-  }, contextOver(store, dir));
+  }, tiedGit(contextOver(store, dir)));
   return rounds;
 }
 
@@ -374,7 +375,7 @@ async function buildByName(dir: string, store: Store, reviewFile: string) {
     buildRef: COMMIT,
     publishedVersion: "2026.12.05.1",
     publishedVisibility: "private",
-  }, ctx()).then(() => "written", (e: Error) => e.message);
+  }, tiedGit(ctx())).then(() => "written", (e: Error) => e.message);
   return { round, result };
 }
 
@@ -502,7 +503,7 @@ Deno.test("extend end to end: request B changes the app request A built, with re
       publishedVersion: "2026.12.04.1",
       publishedVisibility: "private",
       out,
-    }, contextOver(store, dir));
+    }, tiedGit(contextOver(store, dir)));
     const result = JSON.parse(await Deno.readTextFile(out));
     await Deno.remove(out.slice(0, out.lastIndexOf("/")), { recursive: true });
     assertEquals(result, store.get(`build-result-${NAME}.${B_ID}`));
@@ -612,12 +613,12 @@ Deno.test("extend end to end: request B's plan review and its check after publis
       publishedVisibility: "private",
     };
     await assertRejects(
-      () => run("result", published, contextOver(store, dir)),
+      () => run("result", published, tiedGit(contextOver(store, dir))),
       Error,
       `${dir}/${B_DIR}/acceptance.json doesn't say it passed yet`,
     );
     await byHand({ passed: true, version: "2026.12.04.1" });
-    await run("result", published, contextOver(store, dir));
+    await run("result", published, tiedGit(contextOver(store, dir)));
     assertEquals(
       (store.get(`build-result-${NAME}.${B_ID}`)!.published as {
         version: string;
@@ -894,7 +895,7 @@ Deno.test("extend end to end: a later request's unpublished checkout is not file
       buildRef: COMMIT,
       publishedVersion: "2026.12.04.1",
       publishedVisibility: "private",
-    }, contextOver(store, dir));
+    }, tiedGit(contextOver(store, dir)));
     const entry = (store.get(`requests-${NAME}`)!.requests as Array<
       { id: string; published?: string }
     >)[0];
@@ -959,7 +960,7 @@ Deno.test("extend end to end: an adopted app's request is reviewed, ready and re
       pullRequest: PR,
       publishedVersion: "2026.12.04.1",
       publishedVisibility: "private",
-    }, contextOver(store, dir));
+    }, tiedGit(contextOver(store, dir)));
     const result = store.get(`build-result-${NAME}.${B_ID}`)! as {
       source: unknown;
       published: { version: string };
@@ -1019,7 +1020,7 @@ Deno.test("extend end to end: a later request revised after its publish counts i
       pullRequest: PR,
       publishedVersion: "2026.12.04.1",
       publishedVisibility: "private",
-    }, contextOver(store, dir));
+    }, tiedGit(contextOver(store, dir)));
     assertEquals(store.get(record)!.published, "2026.12.04.1");
 
     // B is revised to version 2: only spec/ changes.

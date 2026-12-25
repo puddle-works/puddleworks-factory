@@ -3,6 +3,9 @@
  *
  * @module
  */
+import { type GitRun, realGit } from "./git.ts";
+import type { SwampRun } from "./recipe_check.ts";
+import { FAKE_HASH, fakeQuality } from "./evidence_testing.ts";
 
 /**
  * A new directory, by its real path, holding `.swamp.yaml` and a `.git` whose
@@ -191,7 +194,8 @@ export function checkoutInHand(
  * Record a ready readiness check of the build in hand of app `name` at
  * `version`, as readiness writes one after the latest render or adoption: a
  * build result records a published version only for a build that was ready
- * (#235). A reuse build's checkout is the one its reuse record names.
+ * (#235). A reuse build's checkout is the one its reuse record names. Its
+ * content hash is FAKE_HASH, which `tied` gives result's quality run.
  */
 export function readyInHand(
   store: {
@@ -221,10 +225,52 @@ export function readyInHand(
     review: null,
     criteria: [],
     blockers: [],
-    contentHash: "c0ffee",
+    contentHash: FAKE_HASH,
     summary: "",
     pullRequest: null,
     commit: null,
     assessedAt: new Date(Date.now() + 60_000).toISOString(),
   });
+}
+
+/** The commit `tied` git says the checkout's HEAD and any buildRef are. */
+export const TIED_COMMIT = "c5aaad329c9ceb4edc0504a98ff5d6e5528ac8fd";
+
+/**
+ * `ctx` whose git says each commit result resolves (#235) is TIED_COMMIT,
+ * for a test whose checkout has no commits or not that one. Every other git
+ * command goes to the context's own, or to git itself.
+ */
+export function tiedGit<C extends object>(
+  ctx: C & { runGit?: GitRun },
+): C & { runGit: GitRun } {
+  const git = ctx.runGit ?? realGit;
+  return {
+    ...ctx,
+    runGit: (args, cwd) =>
+      args[0] === "rev-parse" && args.at(-1)?.endsWith("^{commit}")
+        ? Promise.resolve({ code: 0, stdout: `${TIED_COMMIT}\n`, stderr: "" })
+        : git(args, cwd),
+  };
+}
+
+/**
+ * `ctx` for a result that records a published version, in a test not about
+ * its tie to buildRef (#235): its git is tiedGit's, and its quality run
+ * reports FAKE_HASH, as readyInHand records. Every other swamp command goes
+ * to the context's own.
+ */
+export function tied<C extends object>(
+  ctx: C & { runGit?: GitRun; runSwamp?: SwampRun },
+): C & { runGit: GitRun; runSwamp: SwampRun } {
+  const swamp = ctx.runSwamp;
+  return {
+    ...tiedGit(ctx),
+    runSwamp: (args, cwd, timeoutMs) => {
+      const quality = fakeQuality(args);
+      if (quality) return quality;
+      if (swamp) return swamp(args, cwd, timeoutMs);
+      throw new Error(`unexpected swamp call in a test: ${args.join(" ")}`);
+    },
+  };
 }

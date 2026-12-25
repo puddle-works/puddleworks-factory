@@ -2,12 +2,13 @@
 
 ## Status
 
-Proposed (2026-12-25), for
-[puddleworks-factory#235](https://github.com/puddle-works/puddleworks-factory/issues/235),
-until decision Y341 is answered or taken. It takes the issue's first question as
-yes and keeps its second as settled. How the check is tied to the result's
-`buildRef` (the issue's third question, Q235-TIE) is decided separately.
-Numbered 0031 because #233 holds 0030.
+Accepted (2026-12-25), for
+[puddleworks-factory#235](https://github.com/puddle-works/puddleworks-factory/issues/235).
+The manager took decision Y341 (a) for the owner under AUTO-REC; the owner can
+still reverse it. It takes the issue's first question as yes, keeps its second
+as settled, and answers its third (Q235-TIE) with option (a): result checks the
+content itself, and readiness doesn't change. Numbered 0031 because #233 holds
+0030.
 
 ## Context
 
@@ -34,12 +35,21 @@ published.
    - the check isn't ready, naming its blockers (the first three, and how many
      more);
    - the check records no content hash.
-2. The manifest-version fallback of ADR 0022's decision 1 goes: with no ready
+2. The check must be of the content `buildRef` names (Q235-TIE a). `result` asks
+   git, in the checkout readiness checked, for the commit `buildRef` resolves to
+   and for HEAD, and refuses when `buildRef` names no commit there or another
+   commit than HEAD. It then scores that checkout with
+   `swamp extension quality`, the run readiness takes its content hash from, and
+   refuses when the hash isn't the one readiness recorded, or when the run fails
+   (saying to run result again). The commit is checked first, so a wrong
+   `buildRef` costs no quality run. The refusals don't repeat `buildRef`, which
+   may hold a token.
+3. The manifest-version fallback of ADR 0022's decision 1 goes: with no ready
    check, nothing says the published build was ready.
-3. A result with no `publishedVersion` reads no readiness, as before. Step 13
-   still writes one with the pull request and nothing published when the user
-   stops before publishing.
-4. Each refusal says what to run, then "run this again. Nothing was recorded."
+4. A result with no `publishedVersion` reads no readiness, asks git nothing and
+   runs no quality check, as before. Step 13 still writes one with the pull
+   request and nothing published when the user stops before publishing.
+5. Each refusal says what to run, then "run this again. Nothing was recorded."
 
 ## Consequences
 
@@ -49,7 +59,14 @@ published.
 - Every published result now needs readiness to have run on the build since its
   latest render. A builder who publishes without step 10's readiness has to run
   it before recording the result.
+- A ready check of other content can't let a result through: a checkout moved or
+  edited after readiness, or a `buildRef` for another commit, is refused.
+- A published result runs `swamp extension quality` once more, in the checkout,
+  and so needs swamp; offline it refuses, and running it again later is safe.
+  Option (b), readiness recording its HEAD for result to match, was not taken:
+  it would trust a record instead of the checkout as it is.
 - After-publishing checks are read only from that ready check, since an older
   check can no longer get a version through.
-- Tests record a ready check with `readyInHand` (in
-  `extensions/lib/target_testing.ts`) where they are about something else.
+- Tests record a ready check with `readyInHand`, and give result's git and
+  quality run with `tied` or `tiedGit` (in `extensions/lib/target_testing.ts`),
+  where they are about something else. The tie's own tests use git itself.

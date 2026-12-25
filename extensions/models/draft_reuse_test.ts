@@ -26,6 +26,7 @@ import {
   gitIn,
   NAMES_FILE,
   readyInHand,
+  tied,
 } from "../lib/target_testing.ts";
 import { passingTests } from "../lib/evidence_testing.ts";
 import type { TestRunner } from "../lib/evidence.ts";
@@ -343,7 +344,7 @@ Deno.test("result: writes the build result from the reuse record", async () => {
     );
     const head = (await gitIn(w.dir, "rev-parse", "HEAD")).trim();
     readyInHand(ctx.store, NAME, VERSION);
-    await call(ctx, "result", {
+    await call(tied(ctx), "result", {
       buildRef: head,
       pullRequest: `${REPO}/pull/7`,
       publishedVersion: VERSION,
@@ -397,7 +398,7 @@ Deno.test("result: on the reuse path, a version that isn't the one readiness fou
     // version refuses it.
     await assertRejects(
       () =>
-        call(ctx, "result", {
+        call(tied(ctx), "result", {
           buildRef: "reuse/stock-reorder",
           publishedVersion: "2026.01.01.1",
           publishedVisibility: "private",
@@ -421,7 +422,7 @@ Deno.test("result: on the reuse path, an after-publish check is read from the sc
     readyInHand(ctx.store, NAME, VERSION);
     await assertRejects(
       () =>
-        call(ctx, "result", {
+        call(tied(ctx), "result", {
           buildRef: "reuse/stock-reorder",
           publishedVersion: VERSION,
           publishedVisibility: "private",
