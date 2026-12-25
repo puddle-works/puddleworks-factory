@@ -282,26 +282,30 @@ and with `--input branch=…` it has that branch checked out. A path through a
 symlink or `..`, a folder inside a checkout, a checkout of another repo, and the
 Factory's own checkout, or anything inside it, are refused before anything is
 written. So is a draft file whose path inside the checkout is a symlink or a
-folder. A checkout whose `manifest.yaml` is a folder is refused too: render, and
-every other method that checks a checkout, says so by name, without the
-checkout's path, and writes nothing. The draft goes in its root: the extension
-and its test in `extensions/models/`, the workflow in `workflows/`, and
-`manifest.yaml`, `README.md`, `LICENSE`, an app section in `CLAUDE.md` and a
-starter builder profile, `spec/factory.json`. GitHub drafts include
-`.github/workflows/ci.yml`; non-GitHub drafts include `factory-test.json`
-instead. An existing `LICENSE`, `.github/workflows/ci.yml`, `factory-test.json`
-or `spec/factory.json` is kept, and the rest of `CLAUDE.md` is left alone.
-`.gitignore` gets a `/models/` line, after the template's own, if it hasn't one:
-running the app for real creates its model instance there, with settings for
-that machine, so `git add -A` leaves it out and `round` isn't stopped by it.
-`extensions/models/` is still committed. A spec that breaks the contract writes
-nothing and lists every broken rule. Existing files are kept unless you pass
-`--input overwrite=true`. A spec whose text no longer matches `specDigest`, the
-SHA-256 of the spec a person approved, writes nothing: it isn't the spec they
-approved. Without `specDigest`, nothing is written either. The drafted package
-says `visibility: public`, the normal outcome; `--input visibility=private`
-drafts a private one. Nothing is public until a person says yes, once it is
-built (below).
+folder, and a checkout whose `manifest.yaml` is a folder, isn't a regular file
+(a named pipe, or a symlink that loops or leads nowhere) or can't be read:
+render, and every other method that checks a checkout, says so by name, without
+the checkout's path, before anything reads it, and writes nothing. Above the
+checkout, such a `manifest.yaml` is passed over, but one that can't be read is
+refused, saying how many folders up it is. A spec argument that is a folder, or
+isn't a regular file, is refused in plain words too. The draft goes in its root:
+the extension and its test in `extensions/models/`, the workflow in
+`workflows/`, and `manifest.yaml`, `README.md`, `LICENSE`, an app section in
+`CLAUDE.md` and a starter builder profile, `spec/factory.json`. GitHub drafts
+include `.github/workflows/ci.yml`; non-GitHub drafts include
+`factory-test.json` instead. An existing `LICENSE`, `.github/workflows/ci.yml`,
+`factory-test.json` or `spec/factory.json` is kept, and the rest of `CLAUDE.md`
+is left alone. `.gitignore` gets a `/models/` line, after the template's own, if
+it hasn't one: running the app for real creates its model instance there, with
+settings for that machine, so `git add -A` leaves it out and `round` isn't
+stopped by it. `extensions/models/` is still committed. A spec that breaks the
+contract writes nothing and lists every broken rule. Existing files are kept
+unless you pass `--input overwrite=true`. A spec whose text no longer matches
+`specDigest`, the SHA-256 of the spec a person approved, writes nothing: it
+isn't the spec they approved. Without `specDigest`, nothing is written either.
+The drafted package says `visibility: public`, the normal outcome;
+`--input visibility=private` drafts a private one. Nothing is public until a
+person says yes, once it is built (below).
 
 `visibility` and `readiness` run the same checks on the checkout they read,
 against the repository the draft was rendered for, so a later check can't be

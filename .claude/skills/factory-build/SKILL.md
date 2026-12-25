@@ -779,6 +779,7 @@ message says in plain words and stop:
 | `is not a valid puddleworks.dev/app-spec/v1 spec`       | The spec breaks the contract; each rule listed | Fix the spec where it was written                       |
 | `is not JSON or YAML`                                   | The spec text does not parse                   | Fix the file, or quote the inline JSON                  |
 | `Could not read` / `returned 404` / `only fetched over` | The spec could not be read                     | Check the path or URL; URLs must be `https://`          |
+| `is a folder, not a spec file` / `isn't a regular file, so it can't be read as a spec` | `SPEC` is a folder or a named pipe, not the spec file | Pass the spec file's path |
 | `has no swamp workflow to draft`                        | Delivery is `external_app` or `manual_process` | Nothing to draft; this skill does not apply             |
 | `Refusing to overwrite files that already exist`        | A draft is already on this branch              | Re-run with `--input overwrite=true` if the user agrees |
 | `does not look like an app repo checkout`               | `targetDir` has no `.swamp.yaml`               | Point it at the app repo worktree from step 4           |
@@ -788,6 +789,8 @@ message says in plain words and stop:
 | `checked out, not draft/NAME`                           | Another branch is checked out in `W`           | `git -C W switch draft/NAME`                            |
 | `is a folder in the checkout, where the draft writes a file` | A folder sits where a draft file goes, such as `spec/factory.json` | Move it out of the way, then render again |
 | `manifest.yaml is a folder in the checkout` | `W/manifest.yaml` is a folder, where the app's manifest goes; nothing was written | Move the folder out of the way, then render again |
+| `manifest.yaml in the checkout isn't a regular file` / `can't be read` | `W/manifest.yaml` is a named pipe, a symlink that loops or leads nowhere, or not readable; nothing was written | Put the manifest file there, or move it out of the way, then render again |
+| `The manifest.yaml … above the checkout can't be read` | A folder above `W` has a `manifest.yaml` you can't read, so `W` can't be shown to be outside the Factory | Make it readable or move it, then render again |
 | `repository "…" … Pass the plain https URL` | `repository` is not https, has a login, a query or fragment, or no path | Pass `REPO`, e.g. `https://github.com/ORG/NAME` |
 | `must be a GitHub or Amp repository URL` | `REPO` is on another host | Factory builds only into GitHub repos and Amp projects |
 | `has changed since it was approved` | `SPEC`'s SHA-256 isn't `DIGEST`: it was edited after the user agreed it, or an inline spec lost its last newline | Show the user what changed and have them agree it again; for inline JSON, pass the file's path |
@@ -2398,6 +2401,7 @@ On `failed`:
 | `No assessment can be read`                   | `assessment` names no record                           | Use step 2's `A`, or leave `assessment` blank                   |
 | `not to extend NAME`                          | The assessment is of another app, or another verdict   | Use this request's assessment for this app                      |
 | `manifest.yaml is a folder in the checkout`   | `W/manifest.yaml` is a folder; nothing was written     | Move the folder out of the way, then run it again               |
+| `manifest.yaml in the checkout isn't a regular file` / `can't be read` | `W/manifest.yaml` is a named pipe, a broken symlink, or not readable | Put the manifest file there, then run it again |
 
 **Adopting an app this model never drafted.** One of our extensions built
 before Factory, or from another swamp repo, has no draft record here, so

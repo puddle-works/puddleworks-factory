@@ -277,3 +277,48 @@ export function tied<C extends object>(
     },
   };
 }
+
+/** A named pipe at `path`: a read of it waits for a writer that never comes. */
+export async function makeFifo(path: string): Promise<void> {
+  const out = await new Deno.Command("mkfifo", { args: [path] }).output();
+  if (!out.success) throw new Error(`mkfifo ${path} failed`);
+}
+
+/** `promise`, or "late" when it hasn't settled within `ms`. */
+async function within<T>(promise: Promise<T>, ms: number): Promise<T | "late"> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<"late">((done) => timer = setTimeout(() => done("late"), ms)),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * `promise`, failing the test when it hasn't settled within `seconds`. Then
+ * the pipe at `fifo` is opened for reading and writing and closed, which
+ * never blocks, so a read left waiting on it ends and the suite doesn't hang.
+ */
+export async function settlesWithin<T>(
+  promise: Promise<T>,
+  fifo: string,
+  seconds = 5,
+): Promise<T> {
+  const settled = promise.then(
+    (value) => ({ value }),
+    (error: unknown) => ({ error }),
+  );
+  const first = await within(settled, seconds * 1000);
+  if (first === "late") {
+    await new Deno.Command("sh", {
+      args: ["-c", 'exec 3<>"$1"; exec 3>&-', "sh", fifo],
+    }).output();
+    await within(settled, 2000);
+    throw new Error(`still waiting after ${seconds}s on ${fifo}`);
+  }
+  if ("error" in first) throw first.error;
+  return first.value;
+}

@@ -80,15 +80,30 @@ async function lstat(path: string): Promise<Deno.FileInfo | null> {
 }
 
 /**
- * Throw, in plain words and with no machine path, when the checkout at `root`
- * has a folder where its manifest.yaml goes, before anything reads it (#236).
+ * Throw, in plain words and with no machine path, unless the checkout at
+ * `root` has nothing at manifest.yaml or a regular file this user can read,
+ * before anything reads it (#236, #238).
  */
-export async function refuseManifestFolder(root: string): Promise<void> {
-  if ((await lstat(`${root}/manifest.yaml`))?.isDirectory) {
+export async function refuseManifestProblem(root: string): Promise<void> {
+  const kind = await kindOf(`${root}/manifest.yaml`);
+  if (kind === "folder") {
     throw new Error(
       "manifest.yaml is a folder in the checkout, where the app's manifest " +
         "goes. Move it out of the way, then run this again. Nothing was " +
         "written.",
+    );
+  }
+  if (kind === "other") {
+    throw new Error(
+      "manifest.yaml in the checkout isn't a regular file, where the app's " +
+        "manifest goes. Replace it with the manifest file or move it out of " +
+        "the way, then run this again. Nothing was written.",
+    );
+  }
+  if (kind === "unreadable") {
+    throw new Error(
+      "manifest.yaml in the checkout can't be read. Let this user read it, " +
+        "then run this again. Nothing was written.",
     );
   }
 }
@@ -105,18 +120,57 @@ function parent(path: string): string | null {
 }
 
 /**
- * Whether `dir` holds the Factory's own manifest. A folder where the manifest
- * would be is no manifest; checkTarget refuses one in the checkout itself.
+ * What is at `path`, found without reading it, so a named pipe is never
+ * waited on: nothing, a folder, a regular file this user can or can't read,
+ * or anything else (a pipe, a socket, a device, or a symlink that loops,
+ * leads nowhere or leads to anything but a regular file).
  */
-async function isFactory(dir: string): Promise<boolean> {
-  const manifest = await readText(`${dir}/manifest.yaml`).catch((e) => {
-    if (e instanceof Deno.errors.IsADirectory) return null;
+async function kindOf(
+  path: string,
+): Promise<"none" | "folder" | "file" | "unreadable" | "other"> {
+  const link = await lstat(path);
+  if (!link) return "none";
+  if (link.isDirectory) return "folder";
+  let info = link;
+  if (link.isSymlink) {
+    try {
+      info = await Deno.stat(path);
+    } catch {
+      return "other";
+    }
+  }
+  if (!info.isFile) return "other";
+  try {
+    (await Deno.open(path, { read: true })).close();
+  } catch (e) {
+    if (e instanceof Deno.errors.PermissionDenied) return "unreadable";
     throw e;
-  });
-  return manifest !== null &&
-    new RegExp(`^name:\\s*["']?${FACTORY_PACKAGE}["']?\\s*$`, "m").test(
-      manifest,
+  }
+  return "file";
+}
+
+/**
+ * Whether `dir`, `up` folders above the checkout, holds the Factory's own
+ * manifest. Anything there that isn't a regular file is no manifest, and
+ * isn't read; checkTarget refuses one in the checkout itself first. One that
+ * can't be read can't be shown not to be the Factory's, so it is refused.
+ */
+async function isFactory(dir: string, up: number): Promise<boolean> {
+  const path = `${dir}/manifest.yaml`;
+  const kind = await kindOf(path);
+  if (kind === "unreadable") {
+    throw new Error(
+      `The manifest.yaml ${up} folder${up === 1 ? "" : "s"} above the ` +
+        "checkout can't be read, so the checkout can't be shown to be " +
+        "outside the Factory's own checkout. Let this user read it, or move " +
+        "it, then run this again. Nothing was written.",
     );
+  }
+  if (kind !== "file") return false;
+  const manifest = await Deno.readTextFile(path);
+  return new RegExp(`^name:\\s*["']?${FACTORY_PACKAGE}["']?\\s*$`, "m").test(
+    manifest,
+  );
 }
 
 /** The url of `[remote "origin"]` in a git config. */
@@ -168,9 +222,10 @@ export async function checkTarget(
         "Pass the checkout's real path, so what is approved is what is written.",
     );
   }
-  await refuseManifestFolder(root);
-  for (let dir: string | null = root; dir !== null; dir = parent(dir)) {
-    if (await isFactory(dir)) {
+  await refuseManifestProblem(root);
+  let up = 0;
+  for (let dir: string | null = root; dir !== null; dir = parent(dir), up++) {
+    if (await isFactory(dir, up)) {
       throw new Error(
         dir === root
           ? `${root} is the Factory's own checkout. Drafts go into the app's own repo; ` +
