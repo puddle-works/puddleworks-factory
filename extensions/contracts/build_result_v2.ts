@@ -65,6 +65,15 @@ export const BuildResultV2Schema = V1.omit({ examples: true }).extend({
     .optional(),
   /** The recipes that were published, when there are several. Never with `recipe`. */
   recipes: BuildRecipesSchema.optional(),
+  /**
+   * The reviewed commit pushed to the default branch, for a build delivered
+   * by a push rather than a pull request. Never with `pullRequest`.
+   */
+  pushedCommit: z.url({ protocol: /^https$/ }).optional(),
+}).refine((result) => !(result.pullRequest && result.pushedCommit), {
+  path: ["pushedCommit"],
+  message:
+    "pullRequest and pushedCommit are never both given: a build is delivered by one or the other",
 }).refine((result) => !(result.recipe && result.recipes), {
   path: ["recipes"],
   message:

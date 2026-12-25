@@ -179,14 +179,15 @@ from (a key you leave out keeps its default, except `org`, `template` and
 `collective`, which are required; an argument such as `org=acme` overrides for
 one run):
 
-| Key          | Default                                   | What it sets                                                                                                                                                                  |
-| ------------ | ----------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `org`        | none: required                            | GitHub organisation or user that owns each app repo                                                                                                                           |
-| `template`   | none: required                            | Template repo each app repo is made from                                                                                                                                      |
-| `secrets`    | `["SWAMP_API_KEY", "SWAMP_SIGNIN_TOKEN"]` | Your org's Actions secrets granted to a new repo (by name, from `org`); `[]` grants none                                                                                      |
-| `collective` | none: required                            | Collective the apps are published under                                                                                                                                       |
-| `engine`     | `steps`                                   | `steps` follows the skill's steps; `stagecraft` drives a Stagecraft work item (see ADR-002 above)                                                                             |
-| `reviewers`  | `subagent`                                | Who reviews in steps 6 and 10: `subagent` starts an `Agent` subagent; `herdr` starts a fresh read-only Herdr reviewer per round and records its verdict in the agent exchange |
+| Key          | Default                                   | What it sets                                                                                                                                                                                               |
+| ------------ | ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `org`        | none: required                            | GitHub organisation or user that owns each app repo                                                                                                                                                        |
+| `template`   | none: required                            | Template repo each app repo is made from                                                                                                                                                                   |
+| `secrets`    | `["SWAMP_API_KEY", "SWAMP_SIGNIN_TOKEN"]` | Your org's Actions secrets granted to a new repo (by name, from `org`); `[]` grants none                                                                                                                   |
+| `collective` | none: required                            | Collective the apps are published under                                                                                                                                                                    |
+| `engine`     | `steps`                                   | `steps` follows the skill's steps; `stagecraft` drives a Stagecraft work item (see ADR-002 above)                                                                                                          |
+| `reviewers`  | `subagent`                                | Who reviews in steps 6 and 10: `subagent` starts an `Agent` subagent; `herdr` starts a fresh read-only Herdr reviewer per round and records its verdict in the agent exchange                              |
+| `delivery`   | `pr`                                      | How the reviewed head reaches `main`: `pr` opens a pull request, merged once the build result is recorded; `push` fast-forwards `main` to it once you approve that commit, with no pull request (ADR 0024) |
 
 ```json
 {

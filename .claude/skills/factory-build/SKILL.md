@@ -97,11 +97,12 @@ Puddleworks' organisation, from its template or under its collective.
 | `collective` | none: required                  | Collective the apps are published under (`typeScope`)         |
 | `engine`     | `steps`                         | `steps` follows the steps below; `stagecraft` drives a Stagecraft work item (see Driving Stagecraft) |
 | `reviewers`  | `subagent`                      | Who reviews in steps 6 and 10: `subagent` starts an `Agent` subagent; `herdr` starts a fresh read-only Herdr reviewer per round and records its verdict in the agent exchange |
+| `delivery`   | `pr`                            | How the reviewed head reaches `main` in step 11: `pr` opens a pull request, merged in step 13; `push` fast-forwards `main` to it once the user approves that commit, with no pull request |
 
 ```bash
 O='{}'   # the arguments given to /factory-build, e.g. O='{"org":"acme"}'
 D='{"secrets":["SWAMP_API_KEY","SWAMP_SIGNIN_TOKEN"],
-    "engine":"steps","reviewers":"subagent"}'
+    "engine":"steps","reviewers":"subagent","delivery":"pr"}'
 F='{}'; if [ -f factory-build.json ]; then F=$(cat factory-build.json); fi
 S=$(jq -es --argjson a "$O" 'select(length == 2) |
     (.[1] | objects) as $o | .[0] * $o * $a |
@@ -112,10 +113,11 @@ S=$(jq -es --argjson a "$O" 'select(length == 2) |
       ((has("collective") | not) or (.collective | ok("^@[a-z0-9-]+$"))) and
       (.engine | IN("steps", "stagecraft")) and
       (.reviewers | IN("subagent", "herdr")) and
+      (.delivery | IN("pr", "push")) and
       (.secrets | type == "array" and all(ok("^[A-Za-z_][A-Za-z0-9_]*$"))))' \
   <(echo "$D") <(printf %s "$F")) || {
   W="the arguments (O=)"; [ -f factory-build.json ] && W="factory-build.json or the arguments (O=)"
-  echo "$W must be one JSON object, with org a GitHub owner, template owner/repo, collective @name, engine steps or stagecraft, reviewers subagent or herdr, and secrets a list of secret names: fix whichever is wrong" >&2; exit 1; }
+  echo "$W must be one JSON object, with org a GitHub owner, template owner/repo, collective @name, engine steps or stagecraft, reviewers subagent or herdr, delivery pr or push, and secrets a list of secret names: fix whichever is wrong" >&2; exit 1; }
 [ -f factory-build.json ] || jq -e 'has("org") and has("collective")' <<<"$O" >/dev/null || {
   echo "no factory-build.json here: ask the user which GitHub organisation owns their app repos and which collective they publish under, and write both to factory-build.json (org= and collective= in the arguments do for one run)" >&2; exit 1; }
 jq -e 'has("collective")' <<<"$S" >/dev/null || {
@@ -127,12 +129,13 @@ jq -e 'has("template")' <<<"$S" >/dev/null || {
 ORG=$(jq -r .org <<<"$S"); TEMPLATE=$(jq -r .template <<<"$S")
 SECRETS=$(jq -r '.secrets | join(" ")' <<<"$S"); COLLECTIVE=$(jq -r .collective <<<"$S")
 ENGINE=$(jq -r .engine <<<"$S"); REVIEWERS=$(jq -r .reviewers <<<"$S")
+DELIVERY=$(jq -r .delivery <<<"$S")
 ```
 
 Shell variables don't last between Bash calls, so run this block again, from
 the swamp repo root (not an app worktree, where it finds no factory-build.json),
 at the start of every Bash call that uses `$ORG`, `$TEMPLATE`, `$SECRETS`,
-`$COLLECTIVE`, `$ENGINE` or `$REVIEWERS`, with the user's `/factory-build` arguments in the first
+`$COLLECTIVE`, `$ENGINE`, `$REVIEWERS` or `$DELIVERY`, with the user's `/factory-build` arguments in the first
 line every time. If it stops, show the user its message and wait for the file or
 the arguments to be fixed. Don't carry on with the defaults.
 
@@ -1397,6 +1400,24 @@ review was carried or committed), then gives the readiness `summary` in a code
 block, and ends with `🤖 Generated with [Claude Code](https://claude.com/claude-code)`.
 It names no one, and gives no email: write "the owner" or a role. CI runs the same dry run, so it is green only with the report committed.
 
+With `DELIVERY` at `push` there is no PR. Push `draft/NAME` as above, so CI
+runs on the head, but don't run `gh pr create`. Show the user the head
+(`git -C W rev-parse HEAD`) and readiness's summary, and ask them to approve
+that exact commit going to `main`. Only on their yes, fast-forward `main` to it:
+
+```bash
+git -C W fetch -q origin main
+git -C W merge-base --is-ancestor origin/main HEAD   # main must be behind HEAD
+git -C W push origin HEAD:main
+```
+
+A plain push only fast-forwards: never force it. If `main` has moved on, or the
+push is refused, stop and tell the user, and push nothing more. The delivery
+is then the commit's URL, `https://github.com/ORG/NAME/commit/SHA` with the full
+SHA: give it as `pushedCommit=COMMIT_URL` wherever steps 12 and 13 give
+`pullRequest=PR_URL`, and never both. Readiness then says `Pushed commit:`
+where it would say `PR:`.
+
 ## Step 12: Publish, once the user confirms
 
 Publishing is outward-facing, and a public package can never go private again.
@@ -1638,6 +1659,16 @@ pending check, or a head that moved, means don't merge: tell the user. Then
 remove `W` and the `draft/NAME` branch, local and remote, after
 `git -C W log --oneline origin/main..HEAD` prints nothing once fetched.
 
+With `DELIVERY` at `push`, step 11's push was the delivery, so there is no PR to
+merge, and the result above takes `pushedCommit=COMMIT_URL` instead of
+`pullRequest=PR_URL`. Tell the user the commit rather than a PR. Remove `W` and
+`draft/NAME`, local and remote, once `main` holds the head:
+
+```bash
+git -C W fetch -q origin main
+git -C W merge-base --is-ancestor HEAD origin/main && echo "main holds it"
+```
+
 ## Driving Stagecraft
 
 Follow this instead of the step order above when `ENGINE` is `stagecraft`, for
@@ -1745,7 +1776,7 @@ serve`, which prints the page's address.
 | `visibility`                             | Step 9. Public is recorded without asking, and takes `decided`; a private one the user agreed takes `decided-private`. A failed required check, or a manifest that doesn't say the choice, takes `change` back to `implement` | `package-visibility` (`extension`, and `before`: `PV`), `visibility-recommendation` (with `commit` and `canBePublic`), `visibility-choice` (`visibility`; for private also `reason`, `until` and `publicWhen`), `manifest-visibility` (`commit`, `visibility`: `MV`, and `readyToProceed`, below)                                                                                                     | `private-approval`, only for private                           |
 | `round`                                  | Step 10 up to the round workflow                                                                                                                      | `round`: the round record's `.latest` round plus `name`, `record` (the record's own name), its `specDir` and `request` when it has them, and `outcome` (`review`, `skip` for `carried` or `committed`, `refused` with the workflow's `message`)                                                              | A ninth round (below)                                          |
 | `code-review`                            | Step 10's review. Send the dispatched prompt as printed, not step 10's; the reviewer writes the review report, `RQ/acceptance.json` and the findings file | The reviewer's `code-review` file, and its usage with `record_usage`                                                                                                                                                       | `release-approval`: show the findings and the round            |
-| `pr`                                     | Step 10's readiness, then step 11, then step 12's first readiness check and its one question | `visibility-check` (step 11's visibility record: `commit`, `decision`, `canBePublic`), `pull-request` (`commit` is `change-summary`'s, `head` the commit you pushed), `readiness` (for `head`), and, only if it is ready, `publish-request` with readiness's `summary`; on a yes to public, `public-go-ahead` (`by`, their name, and `head`) | `publish-approval`: step 12's one question, with `publish-request` and the summary |
+| `pr`                                     | Step 10's readiness, then step 11, then step 12's first readiness check and its one question | `visibility-check` (step 11's visibility record: `commit`, `decision`, `canBePublic`), `pull-request` (`commit` is `change-summary`'s, `head` the commit you pushed), or with `DELIVERY` at `push`, `push` instead (`branch` `main`, `commit`, `head`, and `url` the commit's URL, after step 11's yes), `readiness` (for `head`), and, only if it is ready, `publish-request` with readiness's `summary` and `pullRequest` or `pushedCommit`; on a yes to public, `public-go-ahead` (`by`, their name, and `head`) | `publish-approval`: step 12's one question, with `publish-request` and the summary |
 | `pre-publish`                            | Step 12's readiness on `head`, the PR's head and the spec version check. Publish nothing                                                              | `publish-check`, with `passed` true only if all three hold                                                                                                                                                                 |                                                                |
 | `release`                                | Below                                                                                                                                                 | `release`                                                                                                                                                                                                                  |                                                                |
 | `publication`                            | Below. Only for a public decision                                                                                                                     | `publication`                                                                                                                                                                                                              |                                                                |
@@ -1809,7 +1840,8 @@ publication that is the record's `after`. For `D` = `private` there was
 no `publication` stage, so run step 12's private check first: if it fails
 because the package is public, stop and tell the user (`rework`, manual),
 rather than record `private` for a package that is public.
-Once `recorded` takes it to `done`, merge the PR as step 13 says.
+Once `recorded` takes it to `done`, merge the PR as step 13 says, or with
+`DELIVERY` at `push`, remove the branch as it says, since there is no PR.
 
 **A work item started before this rule** keeps its definition: follow the
 prompts and gates it prints, which keep the manifest private, push private and

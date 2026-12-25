@@ -550,3 +550,37 @@ Deno.test("readiness: a build under way with a private manifest goes on, with th
     );
   });
 });
+
+// puddleworks-factory#228: a build delivered by pushing to main has a commit,
+// not a pull request.
+Deno.test("readiness: a pushed commit is recorded and shown as a commit, not a PR", async () => {
+  const COMMIT = `${REPO}/commit/0123456789abcdef0123456789abcdef01234567`;
+  await withReviewedDraft(async (_dir, ctx) => {
+    await model.methods.readiness.execute(args({ pushedCommit: COMMIT }), ctx);
+    const data = ctx.store.get(ctx.writes.at(-1)!.name)!;
+    assertEquals(data.pushedCommit, COMMIT);
+    assertEquals(data.pullRequest, null);
+    assertStringIncludes(String(data.summary), `Pushed commit: ${COMMIT}`);
+    assertEquals(String(data.summary).includes("PR:"), false);
+    const before = ctx.writes.length;
+    await assertRejects(
+      () =>
+        model.methods.readiness.execute(
+          args({ pushedCommit: COMMIT, pullRequest: `${REPO}/pull/1` }),
+          ctx,
+        ),
+      Error,
+      "pullRequest or pushedCommit",
+    );
+    await assertRejects(
+      () =>
+        model.methods.readiness.execute(
+          args({ pushedCommit: `${COMMIT}?token=SEKRET` }),
+          ctx,
+        ),
+      Error,
+      "pushedCommit",
+    );
+    assertEquals(ctx.writes.length, before);
+  });
+});

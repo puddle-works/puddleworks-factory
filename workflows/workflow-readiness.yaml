@@ -38,6 +38,13 @@ inputs:
         https URL of the app's pull request, shown in the summary. Leave blank
         before there is one.
       default: ""
+    pushedCommit:
+      type: string
+      description: >-
+        https URL of the reviewed commit pushed to the default branch, for a
+        build delivered without a pull request (factory-build.json's delivery
+        push). Never with pullRequest. Leave blank otherwise.
+      default: ""
     commit:
       type: string
       description: >-
@@ -76,5 +83,6 @@ jobs:
             name: ${{ inputs.name }}
             review: ${{ inputs.review }}
             pullRequest: ${{ inputs.pullRequest }}
+            pushedCommit: ${{ inputs.pushedCommit }}
             commit: ${{ inputs.commit }}
             targetDir: ${{ inputs.targetDir }}

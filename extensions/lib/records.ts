@@ -260,6 +260,8 @@ export const ReadinessSchema = z.object({
   /** One screen of plain text to confirm publishing against. */
   summary: z.string(),
   pullRequest: z.string().nullable(),
+  /** The reviewed commit pushed to the default branch; absent in older records. */
+  pushedCommit: z.string().nullable().optional(),
   commit: z.string().nullable(),
   assessedAt: z.iso.datetime(),
 });

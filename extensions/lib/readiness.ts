@@ -146,6 +146,8 @@ export interface ReadinessFacts {
   /** Every review round the round method recorded for the app. */
   rounds: ReviewRound[];
   pullRequest?: string;
+  /** The reviewed commit pushed to the default branch, when there is no PR. */
+  pushedCommit?: string;
   commit?: string;
   /**
    * The last readiness check's version and the criteria it listed to check
@@ -601,6 +603,8 @@ function summarise(
     }`,
   );
   if (facts.pullRequest) lines.push(clip(`PR: ${facts.pullRequest}`, 100));
+  // Whole, so the commit the person approves is on the screen.
+  if (facts.pushedCommit) lines.push(`Pushed commit: ${facts.pushedCommit}`);
   if (facts.commit) lines.push(`Commit: ${facts.commit.slice(0, 12)}`);
   lines.push(
     `Content: ${

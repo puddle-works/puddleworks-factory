@@ -933,6 +933,27 @@ function checkLink(arg: string, url: string, example: string): void {
 
 const REPO_EXAMPLE = "https://github.com/<owner>/<name>";
 const PR_EXAMPLE = "https://github.com/<owner>/<name>/pull/<number>";
+const COMMIT_EXAMPLE = "https://github.com/<owner>/<name>/commit/<sha>";
+
+/**
+ * Checks how a build was delivered: a pull request or a pushed commit
+ * (puddleworks-factory#228), never both.
+ */
+function checkDelivery(
+  args: { pullRequest?: string; pushedCommit?: string },
+): void {
+  if (args.pullRequest && args.pushedCommit) {
+    throw new Error(
+      "Give pullRequest or pushedCommit, not both: a build is delivered by " +
+        "a pull request or by pushing the reviewed commit to the default " +
+        "branch. Nothing was recorded.",
+    );
+  }
+  if (args.pullRequest) checkLink("pullRequest", args.pullRequest, PR_EXAMPLE);
+  if (args.pushedCommit) {
+    checkLink("pushedCommit", args.pushedCommit, COMMIT_EXAMPLE);
+  }
+}
 
 /** Where the drafted CI is, and what a repo made from the template has too. */
 const CI_FILE = ".github/workflows/ci.yml";
@@ -1481,6 +1502,12 @@ const ResultArgsSchema = z.object({
   buildRef: z.string().min(1),
   /** https URL of the pull request, once there is one. */
   pullRequest: optional(z.string()),
+  /**
+   * https URL of the reviewed commit pushed to the default branch, when the
+   * build is delivered by a push rather than a pull request. Never with
+   * pullRequest.
+   */
+  pushedCommit: optional(z.string()),
   /** File to write the build result to as JSON, as well as the resource. */
   out: optional(z.string()),
   /**
@@ -1648,6 +1675,11 @@ const ReadinessArgsSchema = z.object({
   review: z.string().min(1),
   /** https URL of the app's pull request, shown in the summary. */
   pullRequest: optional(z.string()),
+  /**
+   * https URL of the reviewed commit pushed to the default branch, shown in
+   * the summary, for a build delivered by a push. Never with pullRequest.
+   */
+  pushedCommit: optional(z.string()),
   /** The reviewed commit, shown in the summary. */
   commit: optional(z.string()),
   /**
@@ -3379,7 +3411,7 @@ async function carriedReview(
  */
 export const model = {
   type: "@puddleworks/puddleworks-factory/draft",
-  version: "2026.12.24.8",
+  version: "2026.12.25.1",
   upgrades: [
     {
       toVersion: "2026.10.16.2",
@@ -3926,6 +3958,15 @@ export const model = {
         "run again; nothing a user runs changes. No data migration required.",
       upgradeAttributes: (old: Record<string, unknown>) => old,
     },
+    {
+      toVersion: "2026.12.25.1",
+      description:
+        "readiness and result take pushedCommit, the URL of the reviewed " +
+        "commit pushed to the default branch, for a build delivered without " +
+        "a pull request (#228); readiness records it and the build result " +
+        "carries it. Arguments only: no data migration required.",
+      upgradeAttributes: (old: Record<string, unknown>) => old,
+    },
   ],
   globalArguments: GlobalArgsSchema,
   resources: {
@@ -4459,9 +4500,7 @@ export const model = {
           );
         }
         checkLink("repository", repository, REPO_EXAMPLE);
-        if (args.pullRequest) {
-          checkLink("pullRequest", args.pullRequest, PR_EXAMPLE);
-        }
+        checkDelivery(args);
         // What readiness found, unless the builder says otherwise.
         const readiness = ReadinessSchema.safeParse(
           await context.readResource?.(
@@ -4578,6 +4617,7 @@ export const model = {
           repository,
           buildRef: args.buildRef,
           ...(args.pullRequest ? { pullRequest: args.pullRequest } : {}),
+          ...(args.pushedCommit ? { pushedCommit: args.pushedCommit } : {}),
           ...(built.source ? { source: built.source } : {}),
           ...(args.publishedVersion && args.publishedVisibility
             ? {
@@ -5735,9 +5775,7 @@ export const model = {
           "Checking whether {name} is ready to publish, in {targetDir}",
           { name: args.name, targetDir: args.targetDir ?? DRAFT_CHECKOUT },
         );
-        if (args.pullRequest) {
-          checkLink("pullRequest", args.pullRequest, PR_EXAMPLE);
-        }
+        checkDelivery(args);
         // On a reuse path the reuse record stands in for the draft (#197).
         const { build, reuse } = await anchorOf(context, args.name);
         const root = (args.targetDir ?? build.draft.targetDir).replace(
@@ -5863,6 +5901,7 @@ export const model = {
           quality,
           tests,
           pullRequest: args.pullRequest,
+          pushedCommit: args.pushedCommit,
           commit: args.commit,
           ...(earlier.success
             ? {
@@ -5887,6 +5926,7 @@ export const model = {
             ...readiness,
             reviewFile,
             pullRequest: args.pullRequest ?? null,
+            pushedCommit: args.pushedCommit ?? null,
             commit: args.commit ?? null,
             assessedAt: new Date().toISOString(),
           },

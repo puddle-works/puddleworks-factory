@@ -991,3 +991,29 @@ Deno.test("result: when the registry can't be asked or answers unclearly, nothin
     );
   });
 });
+
+// puddleworks-factory#228: a build pushed straight to main names its commit.
+Deno.test("result: a pushed commit is the build's delivery, under its own name", async () => {
+  const COMMIT = `${REPO}/commit/0123456789abcdef0123456789abcdef01234567`;
+  await withDraft(async (_dir, ctx) => {
+    await model.methods.result.execute(
+      resultArgs({ pullRequest: undefined, pushedCommit: COMMIT }),
+      ctx,
+    );
+    const parsed = parseBuildResult(
+      ctx.store.get("build-result-obsidian-puddle-scanner"),
+    );
+    assertEquals(parsed.ok, true, JSON.stringify(parsed));
+    if (!parsed.ok) return;
+    assertEquals(parsed.result.pushedCommit, COMMIT);
+    assertEquals("pullRequest" in parsed.result, false);
+    const before = ctx.writes.length;
+    await assertRejects(
+      () =>
+        model.methods.result.execute(resultArgs({ pushedCommit: COMMIT }), ctx),
+      Error,
+      "pullRequest or pushedCommit",
+    );
+    assertEquals(ctx.writes.length, before);
+  });
+});

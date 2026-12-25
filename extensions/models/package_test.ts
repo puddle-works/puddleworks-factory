@@ -704,7 +704,7 @@ Deno.test("package: the reviewers setting is subagent by default, or herdr, and 
     true,
     "a Settings row for reviewers",
   );
-  assertStringIncludes(settings.replace(/\s+/g, " "), "or `$REVIEWERS`");
+  assertStringIncludes(settings.replace(/\s+/g, " "), "`$REVIEWERS` or");
 });
 
 /** One of the skill's sections, from its heading to the next ## heading. */
@@ -2465,4 +2465,94 @@ Deno.test("the done path says which phrases go in recipe.phrases", async () => {
       "Capture won't release on this result",
     ]
   ) assertStringIncludes(done, want);
+});
+
+// puddleworks-factory#228: an owner who ships by pushing the reviewed head to
+// main, with no pull request.
+Deno.test("package: the delivery setting is pr by default, or push, and nothing else", async () => {
+  const BASE =
+    '"org":"acme","template":"acme/app-template","collective":"@acme"';
+  const read = (file: string | null, args = "{}") =>
+    readSettings(file, args, ["bash"], "$DELIVERY");
+  const none = await read(`{${BASE}}`);
+  assertEquals(none.code, 0, none.stderr);
+  assertEquals(none.stdout, "pr");
+  for (const value of ["pr", "push"]) {
+    const got = await read(`{"delivery":"${value}",${BASE}}`);
+    assertEquals(got.code, 0, got.stderr);
+    assertEquals(got.stdout, value);
+  }
+  const arg = await read(`{"delivery":"pr",${BASE}}`, '{"delivery":"push"}');
+  assertEquals(arg.stdout, "push", "the argument wins");
+  for (const bad of ['"merge"', '"PR"', '["push"]', "null"]) {
+    const got = await read(`{"delivery":${bad},${BASE}}`);
+    assertEquals(got.code === 0, false, `${bad}: ${got.stdout}`);
+    assertEquals(got.stdout, "", bad);
+    assertStringIncludes(got.stderr, "delivery pr or push", bad);
+  }
+  const settings = await section("Settings");
+  assertEquals(
+    /^\| `delivery` +\| `pr` +\|.*`push`/m.test(settings),
+    true,
+    "a Settings row for delivery",
+  );
+  assertStringIncludes(settings.replace(/\s+/g, " "), "`$DELIVERY`");
+});
+
+Deno.test("package: with delivery push, step 11 fast-forwards main and step 13 merges nothing", async () => {
+  const open = (await section("Step 11")).replace(/\s+/g, " ");
+  for (
+    const text of [
+      "`DELIVERY` at `push`",
+      "push origin HEAD:main",
+      "pushedCommit=",
+      "never force",
+    ]
+  ) assertStringIncludes(open, text);
+  const report = (await section("Step 13")).replace(/\s+/g, " ");
+  assertStringIncludes(report, "`DELIVERY` at `push`");
+  assertStringIncludes(report, "merge-base --is-ancestor");
+  assertStringIncludes(report, "pushedCommit=");
+});
+
+Deno.test("package: the pr stage records a push or a pull request, and the gates take either", async () => {
+  const { stage, prompt } = await stagecraft();
+  const pr = stage("pr") as unknown as {
+    evidence: Array<{ name: string; schema: { required: string[] } }>;
+    artifacts: Array<
+      {
+        name: string;
+        schema: { required: string[]; properties: Record<string, unknown> };
+      }
+    >;
+    transitions: Array<
+      {
+        name: string;
+        gates: Array<{ type: string; config: Record<string, unknown> }>;
+      }
+    >;
+  };
+  const push = pr.evidence.find((e) => e.name === "push");
+  assertEquals(push?.schema.required.sort(), [
+    "branch",
+    "commit",
+    "head",
+    "url",
+  ]);
+  const request = pr.artifacts.find((a) => a.name === "publish-request")!;
+  assertEquals(request.schema.required.includes("pullRequest"), false);
+  assertEquals("pushedCommit" in request.schema.properties, true);
+  const approved = pr.transitions.find((t) => t.name === "approved")!;
+  assertEquals(
+    approved.gates.some((g) =>
+      g.type === "evidence-recorded" && g.config.name === "pull-request"
+    ),
+    false,
+    "a pull request is not required",
+  );
+  const gates = JSON.stringify(approved.gates);
+  assertStringIncludes(gates, '\\"push\\" in evidence');
+  assertStringIncludes(gates, "pushedCommit");
+  assertStringIncludes(prompt("pr"), "delivery is push");
+  assertStringIncludes(prompt("pre-publish"), "main");
 });

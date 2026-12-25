@@ -70,6 +70,14 @@ beside the build result file. Left out, with a warning in the log, when the
 checkout has none or it isn't valid. A reader that doesn't know the field
 ignores it.
 
+## `pushedCommit`
+
+Optional, added to v2 for puddleworks-factory#228: the `https://` URL of the
+reviewed commit, for a build delivered by pushing that commit to the default
+branch rather than by a pull request (`"delivery": "push"` in
+`factory-build.json`). It is never given with `pullRequest`. A reader that
+doesn't know the field ignores it, as it ignores a missing `pullRequest`.
+
 ## Moving from v1
 
 Writers emit v2 once every reader accepts it, and readers accept v1 and v2 until

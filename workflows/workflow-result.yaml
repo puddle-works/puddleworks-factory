@@ -39,6 +39,13 @@ inputs:
         https URL of the pull request that proposes the build. Leave blank
         until it is open.
       default: ""
+    pushedCommit:
+      type: string
+      description: >-
+        https URL of the reviewed commit pushed to the default branch, for a
+        build delivered without a pull request (factory-build.json's delivery
+        push). Never with pullRequest. Leave blank otherwise.
+      default: ""
     out:
       type: string
       description: >-
@@ -95,6 +102,7 @@ jobs:
             repository: ${{ inputs.repository }}
             buildRef: ${{ inputs.buildRef }}
             pullRequest: ${{ inputs.pullRequest }}
+            pushedCommit: ${{ inputs.pushedCommit }}
             out: ${{ inputs.out }}
             publishedVersion: ${{ inputs.publishedVersion }}
             publishedVisibility: ${{ inputs.publishedVisibility }}
