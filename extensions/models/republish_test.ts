@@ -1,6 +1,6 @@
 /**
  * Acceptance tests for puddleworks-factory#225 part 2: bringing an app's
- * records back to ready after a publish (ADR 0026, proposed).
+ * records back to ready after a publish (ADR 0029).
  *
  * Each test starts from an app published at P through the real steps
  * (render, visibility, round, the review, readiness, result), on a real git
@@ -10,7 +10,7 @@
  *
  * The tests check outcomes through the public steps, not which step does the
  * work, so they hold however the review of the published content comes to
- * count again (ADR 0026, question 1).
+ * count again (ADR 0029, Y332 a).
  *
  * swamp is faked: the push dry run and `extension quality` report a hash of
  * what ships (manifest, README, workflows and models, not tests or spec/), and
@@ -280,6 +280,15 @@ async function review(dir: string, ctx: Ctx) {
   );
 }
 
+/** Make the shipped recipe tag name this version of the spec. */
+async function tagSays(dir: string, version: number) {
+  const path = `${dir}/${RECIPE_FILE}`;
+  const text = await Deno.readTextFile(path);
+  const next = text.replace(/,"version":\d+\}/, `,"version":${version}}`);
+  assert(next.includes(`"source":{"url":`), "the tag carries a source");
+  await Deno.writeTextFile(path, next);
+}
+
 /** spec/ moved to version 2 by hand: its outcome spec and the app spec's source. */
 async function moveByHand(dir: string, v2: Record<string, unknown> = V2) {
   await Deno.writeTextFile(
@@ -303,6 +312,8 @@ async function published(
     ctx: Ctx,
     registry: Registry,
   ) => Promise<void>,
+  /** The spec version the shipped recipe tag names when P is published. */
+  tagVersion = 1,
 ) {
   const w = await gitCheckout(REPO, "factory-republish-", `draft/${NAME}`);
   const registry: Registry = { published: [] };
@@ -324,6 +335,7 @@ async function published(
       recipe,
       (await Deno.readTextFile(recipe)).replace(DRAFT_LINE, "{title}"),
     );
+    await tagSays(dir, tagVersion);
     // The behaviour's test, and every criterion mapped to it.
     const models = `${dir}/extensions/models`;
     const testFile = [...Deno.readDirSync(models)]
@@ -397,19 +409,22 @@ async function wayOut(dir: string, ctx: Ctx) {
 }
 
 /**
- * The review step after a publish. Whether round answers or refuses is the
- * open design choice (ADR 0026, question 1), so either is accepted here; a
- * refusal must be the published version's.
+ * The review step after a publish (ADR 0029, Y332 a): round answers with the
+ * published version's own round, and records no new one.
  */
 async function reviewAgain(ctx: Ctx) {
-  try {
-    await run(ctx, "round", {});
-  } catch (e) {
-    assertStringIncludes((e as Error).message, "already exists");
-  }
+  const before = rounds(ctx).rounds;
+  await run(ctx, "round", {});
+  const after = rounds(ctx);
+  assertEquals(after.rounds, before);
+  assertEquals(after.latest.version, P);
+  assertEquals(after.latest.contentHash, before[0].contentHash);
+  assertEquals(after.latest.round, 1);
 }
 
 Deno.test("republish: with only spec/ changed, the way out, review and readiness get back to ready at P, and the result records version 2 with its recipe", async () => {
+  // The build shipped for version 2 (its recipe tag says so); only spec/ and
+  // the records were left at version 1.
   await published(async ({ dir, commit }, ctx) => {
     const hash = await shipped(dir);
     await moveByHand(dir);
@@ -440,7 +455,7 @@ Deno.test("republish: with only spec/ changed, the way out, review and readiness
       built.examples?.map(({ phrase, passed }) => ({ phrase, passed })),
       RECIPE.examples.map((e) => ({ phrase: e.phrase, passed: true })),
     );
-  });
+  }, 2);
 });
 
 Deno.test("republish: when something that ships changed, P is refused and the next version needs a round", async () => {
@@ -468,6 +483,32 @@ Deno.test("republish: when something that ships changed, P is refused and the ne
     const latest = rounds(ctx).latest;
     assertEquals(latest.version, NEXT);
     assertEquals(latest.kind, "review");
+  });
+});
+
+Deno.test("republish: a shipped recipe tag at another spec version than the one recorded needs the next version (Y335)", async () => {
+  await published(async ({ dir, commit }, ctx) => {
+    const hash = await shipped(dir);
+    await moveByHand(dir);
+    await commit("spec moved to v2 by hand");
+    await wayOut(dir, ctx);
+    await commit("revise to v2");
+    // Only spec/ changed, but what ships still names version 1.
+    assertEquals(await shipped(dir), hash);
+    const e = await assertRejects(() => run(ctx, "round", {}), Error);
+    assertStringIncludes(e.message, `${RECIPE_FILE}`);
+    assertStringIncludes(e.message, "version 1");
+    assertStringIncludes(e.message, "Choose the next version");
+    await readiness(ctx);
+    assertEquals(readinessOf(ctx).ready, false);
+    // The tag brought up to version 2 changes what ships: the next version,
+    // and a round of it.
+    await tagSays(dir, 2);
+    await builtAs(dir, NEXT);
+    await commit("tag at version 2, at the next version");
+    await run(ctx, "round", {});
+    assertEquals(rounds(ctx).latest.version, NEXT);
+    assertEquals(rounds(ctx).latest.kind, "review");
   });
 });
 

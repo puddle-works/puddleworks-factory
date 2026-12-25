@@ -1300,6 +1300,14 @@ jq -r '.kind + " " + (.round | tostring) + " " + .file' SP/review.json
   commit it with `spec/`, and go to step 11.
 - `review N`: round `N` starts. The same content asked for again is the same
   round, and isn't counted twice.
+- For a version already published, with only `spec/` changed since (the
+  record was brought up to the agreed spec after the publish, see **Back to
+  ready after a publish**): round answers with that version's own round, as
+  the same content asked for again. It records nothing and counts nothing,
+  and its report is already committed; check it with readiness, as below. If
+  a shipped recipe tag names another spec version than the record, round
+  fails instead, naming the file and saying what ships must change: choose
+  the next version and take it through a round as usual.
 
 For a round, start the reviewer. Leave an earlier round's uncommitted report
 where it is: the round workflow reads it into `.previous`, then removes it.
@@ -2220,6 +2228,27 @@ its app spec names another version or `specHash`, or has no `source` while the
 record has one, or the other way round; or the newest outcome spec in the
 request's folder is another version or `specHash` than the record's. Run
 revise with that version's outcome spec, or put back what the record holds.
+
+**Back to ready after a publish.** If a version `P` was published while the
+draft record was still at an older version of the spec than `W` held, and
+nothing that ships has changed since, bring the records back to ready at `P`
+without a new version (ADR 0029). Work in the build's own checkout `W`, never
+a throwaway worktree: revise would record the other checkout, and the
+visibility check would then say it is for another checkout.
+
+1. Run revise with the agreed version's export and `targetDir` set to `W`.
+   It fails with `is recorded at version` … `is missing`: delete the file it
+   names, and run revise again. It records the version with its change plan
+   and rewrites `W/spec/app-spec.json`. Commit `spec/`.
+2. Run round. It answers with `P`'s own round (step 10). If it fails with
+   `names version`, a shipped recipe tag says another spec version: what ships
+   must change, so choose the next version and build it as usual.
+3. Run readiness as step 10 does, with `review` set to that round's `.file`,
+   and fix what it finds without changing what ships.
+4. Run result as step 12 does, with `publishedVersion=P` and the visibility
+   the package has now. It checks the registry has `P`, and writes the build
+   result at the agreed version with its recipe and examples. Record it as
+   step 13 says.
 
 A newer version of a later request, one that **Changing an app for another
 request** added, is revised the same way. Its entry in
