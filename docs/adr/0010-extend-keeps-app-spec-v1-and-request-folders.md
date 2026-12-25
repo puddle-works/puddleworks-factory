@@ -2,10 +2,10 @@
 
 ## Status
 
-Proposed (2026-12-24), for Factory 2026.12.24.5. The owner's manager took
-decisions Y209 to Y214 for this under the owner's standing rule for open
-questions; the owner can reverse any of them before 2026.12.24.5 is published.
-Accepted when the owner approves the release.
+Accepted. Proposed on 2026-12-24 for Factory 2026.12.24.5, which was not
+published; the owner's manager took decisions Y209 to Y214 for it under the
+owner's standing rule for open questions. It shipped in Factory 2026.12.24.8,
+published from `main` with the owner's approval of that release.
 
 ## Context
 
