@@ -5277,6 +5277,19 @@ export const model = {
           );
         }
         // Adopted on the user's yes when this model never drafted it (#231).
+        // Its record goes under the app's own name, so a name the store or
+        // the Factory keeps is refused before anything is written, starter
+        // included.
+        if (!found?.success) {
+          const reserved = reservedPrefix(args.name);
+          if (reserved) {
+            throw new Error(
+              `${
+                reservedNameProblem(args.name, reserved)
+              } Nothing was written.`,
+            );
+          }
+        }
         const adopted = found?.success ? null : await adoptedDraft(
           args.targetDir!.replace(/\/+$/, ""),
           args.name,

@@ -1397,3 +1397,55 @@ Deno.test("extend: adopting an app with no app spec writes a starter and stops u
     );
   }, false);
 });
+
+// Review F1 (#231): swamp keeps the name latest, so a record can't be saved
+// under it. Adoption must refuse it before it writes anything, starter
+// included, or the checkout keeps files no record explains.
+Deno.test("extend: adopting an app named latest is refused before anything is written", async () => {
+  for (const withSpec of [true, false]) {
+    await withApp("folders", async (dir) => {
+      const ctx = makeContext();
+      // A store that refuses latest, as swamp does.
+      const write = ctx.writeResource.bind(ctx);
+      ctx.writeResource = (
+        spec: string,
+        name: string,
+        data: Record<string, unknown>,
+      ) =>
+        name.toLowerCase() === "latest"
+          ? Promise.reject(new Error(`"${name}" is a reserved data name`))
+          : write(spec, name, data);
+      const manifest = await Deno.readTextFile(`${dir}/manifest.yaml`);
+      await Deno.writeTextFile(
+        `${dir}/manifest.yaml`,
+        manifest.replace(/^name: .*$/m, 'name: "@puddleworks/latest"'),
+      );
+      if (withSpec) {
+        await Deno.writeTextFile(
+          `${dir}/spec/app-spec.json`,
+          JSON.stringify({ ...JSON.parse(APP_SPEC), name: "latest" }),
+        );
+      } else {
+        await Deno.remove(`${dir}/spec/app-spec.json`);
+      }
+      const b = await requestB();
+      const before = await snapshot(dir);
+      const e = await assertRejects(
+        () =>
+          model.methods.extend.execute(
+            model.methods.extend.arguments.parse({
+              name: "latest",
+              outcomeSpec: b,
+              adopt: true,
+              targetDir: dir,
+            }),
+            ctx,
+          ),
+        Error,
+      );
+      assertStringIncludes(e.message, "swamp keeps for itself");
+      assertEquals(await snapshot(dir), before, `withSpec=${withSpec}`);
+      assertEquals(ctx.store.size, 0);
+    }, false);
+  }
+});
