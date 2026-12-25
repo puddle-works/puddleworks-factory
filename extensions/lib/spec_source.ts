@@ -35,6 +35,11 @@ import { safeText, shownUrl } from "./redact.ts";
 /** The file system and network, passed in so tests need neither. */
 export interface SpecIo {
   readTextFile: (path: string) => Promise<string>;
+  /**
+   * What is at a path, following symlinks, so a folder or a named pipe is
+   * refused before it is read (#238). Without it, a path is read as it is.
+   */
+  stat?: (path: string) => Promise<Deno.FileInfo>;
   fetch: (url: string, init?: RequestInit) => Promise<Response>;
 }
 
@@ -172,6 +177,20 @@ async function readText(
     }
   }
   const path = safeText(source);
+  // A missing file, or one stat can't see, is left to the read to report.
+  const info = await io.stat?.(source).catch(() => undefined);
+  if (info?.isDirectory) {
+    throw new Error(
+      `${path} is a folder, not a spec file. Pass the spec file's path, or ` +
+        "the spec itself.",
+    );
+  }
+  if (info && !info.isFile) {
+    throw new Error(
+      `${path} isn't a regular file, so it can't be read as a spec. Pass ` +
+        "the spec file's path, or the spec itself.",
+    );
+  }
   try {
     return { text: await io.readTextFile(source), from: path };
   } catch (e) {

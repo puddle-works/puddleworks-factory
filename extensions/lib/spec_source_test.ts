@@ -14,6 +14,8 @@ import {
 } from "jsr:@std/assert@1.0.19";
 import { stringify as toYaml } from "jsr:@std/yaml@1.0.12";
 import { loadAppSpec, loadOutcomeSpec, type SpecIo } from "./spec_source.ts";
+import { io as realIo } from "../models/draft.ts";
+import { makeFifo, settlesWithin } from "./target_testing.ts";
 
 const EXAMPLE_TEXT = await Deno.readTextFile(
   new URL("../../docs/contracts/app-spec.v1.example.json", import.meta.url),
@@ -55,6 +57,46 @@ Deno.test("spec source: a path is read from disk", async () => {
     );
     assertEquals(spec, EXAMPLE);
     assertEquals(source, path);
+  } finally {
+    await Deno.remove(dir, { recursive: true });
+  }
+});
+
+// #238: a folder, or anything else that isn't a regular file, given as the
+// spec is refused in plain words, not the system's own error, and a named
+// pipe isn't waited on. With no stat, as tests that fake the file system
+// give, a path is read as before.
+Deno.test("spec source: a folder or a named pipe given as the spec is refused plainly", async () => {
+  const dir = await Deno.realPath(
+    await Deno.makeTempDir({ prefix: "factory-spec-" }),
+  );
+  try {
+    const folder = `${dir}/spec.json`;
+    await Deno.mkdir(folder);
+    for (
+      const via of [
+        realIo,
+        io({ readTextFile: Deno.readTextFile, stat: Deno.stat }),
+      ]
+    ) {
+      const e = await assertRejects(() => loadAppSpec(folder, via), Error);
+      assertEquals(
+        e.message,
+        `${folder} is a folder, not a spec file. Pass the spec file's path, ` +
+          "or the spec itself.",
+      );
+    }
+    const pipe = `${dir}/pipe.json`;
+    await makeFifo(pipe);
+    const e = await settlesWithin(
+      assertRejects(() => loadOutcomeSpec(pipe, realIo), Error),
+      pipe,
+    );
+    assertEquals(
+      e.message,
+      `${pipe} isn't a regular file, so it can't be read as a spec. Pass ` +
+        "the spec file's path, or the spec itself.",
+    );
   } finally {
     await Deno.remove(dir, { recursive: true });
   }
