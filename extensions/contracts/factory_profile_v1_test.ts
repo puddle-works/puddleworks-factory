@@ -45,9 +45,28 @@ Deno.test("factory-profile: the example parses, with what each part holds", () =
   assertEquals(p.home.never.length, 3);
   assertEquals(
     p.methods.map((m) => [m.name, m.readOnly, m.serves]),
-    [["run", true, ["8f0c6a52-3d1e-4b8a-9f62-0b7d4e6c2a11"]]],
+    [["run", true, ["00000000-0000-4000-8000-000000000001"]]],
   );
   assertEquals(p.invariants.map((i) => i.id), ["INV1", "INV2"]);
+});
+
+// Review F4: the example's app has no outcome spec among the examples, so its
+// serves id is a placeholder, not another example's request id.
+Deno.test("factory-profile: the example serves a placeholder request id, not another example's", async () => {
+  const outcome = JSON.parse(
+    await Deno.readTextFile(
+      new URL(
+        "../../docs/contracts/outcome-spec.v1.example.json",
+        import.meta.url,
+      ),
+    ),
+  );
+  const ids = EXAMPLE.methods.flatMap((m: { serves: string[] }) => m.serves);
+  assertEquals(ids.includes(outcome.request.id), false);
+  const doc = await Deno.readTextFile(
+    new URL("../../docs/contracts/factory-profile.md", import.meta.url),
+  );
+  assertStringIncludes(doc.replace(/\s+/g, " "), "is a placeholder");
 });
 
 Deno.test("factory-profile: a starter with nothing to reuse, no fixtures, no invariants and no workflow parses", () => {

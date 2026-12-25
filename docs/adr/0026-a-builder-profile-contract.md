@@ -25,8 +25,9 @@ hand.
 ## Decision
 
 **The profile informs the builder (Y307 a).** `assess` keeps `home` as an input
-and doesn't read the profile. The builder judges a request against the profile's
-`home` and passes that judgment to `assess`, as today.
+and doesn't read the profile. The builder will judge a request against the
+profile's `home` once the change plan reads the profile; `assess` takes `home`
+as an input, as today.
 
 **The profile has a contract (Y308 a)**, in the same style as the app spec and
 the app definition: `puddleworks.dev/factory-profile/v1`, kind `FactoryProfile`,
@@ -39,12 +40,22 @@ The shape follows #168: `extension`, `home` (`for` and `never`), `methods`
 `newMethods` (`model`, `workflow`, `tests`), `reuse`, `fixtures` and
 `invariants`.
 
+- It changes #168's sketch in five places. `home` is an object with `for` and
+  `never` rather than one string. A method's `method` is `name`. `newMethods` is
+  an object of three paths rather than one string. Each invariant is an object
+  with an `id` and `text`, so tests can name it, rather than a string. `serves`
+  holds request ids rather than request URLs: the outcome spec's `request.id`
+  for the request the app was built for, and `requests[].id` in the app spec for
+  a later one, never a folder name, since an older app's first request has no
+  folder and folder names can escape characters of the id.
+
 - It holds nothing `spec/app-spec.json` says, so the two can't disagree.
 - Unknown fields are refused, not dropped, so a misspelt field or a copied app
   spec fact is a problem rather than silently lost.
-- Every path must be inside the app repo: relative, never through `..`. The
-  profile is read from a repo that may come from anywhere, and later checks open
-  the paths it names.
+- Every path must be inside the app repo: relative, never through `..`, with no
+  drive letter, not the repo root itself, and no NUL, leading `-` or spaces at
+  either end. The profile is read from a repo that may come from anywhere, and
+  later checks open the paths it names or pass them to git.
 - Method names and invariant ids are unique, since a change plan and its tests
   refer to them.
 
