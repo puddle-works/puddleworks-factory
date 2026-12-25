@@ -4088,6 +4088,8 @@ async function checkPush(args: PushCheckArgs, context: MethodContext) {
       "The push destination is not the approved repository.",
     );
   }
+  // Not checkoutGit (#237): this checks the push the builder will run, with
+  // their whole environment, so git must resolve the destination as it will.
   await checkPushRequest(context.runGit ?? realGit, root, args);
   // Git compared the raw URL above; the record keeps only its identity, so
   // an ssh user name is never mistaken for a secret, or recorded.
@@ -5307,7 +5309,7 @@ export const model = {
         // origin alone doesn't say what it holds: only a clean checkout of
         // the commit this result names does (adb5274 review P1).
         if (args.targetDir !== undefined) {
-          const run = context.runGit ?? realGit;
+          const run = context.runGit ?? checkoutGit(checkout);
           if (!/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(args.buildRef)) {
             throw new Error(
               `With targetDir, buildRef must be the full commit this result is for, not ${args.buildRef}: a branch can move. Nothing was recorded.`,

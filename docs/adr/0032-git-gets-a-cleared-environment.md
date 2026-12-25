@@ -24,18 +24,23 @@ proxy or a CA certificate store given by environment variables.
 
 ## Decision
 
-1. Every git the Factory runs for a checkout gets a cleared environment: `PATH`,
-   `HOME`, and `GIT_CEILING_DIRECTORIES` set to the checkout's parent, so no
-   repo above it is read (`checkoutEnv` and `checkoutGit` in
+1. Every git the Factory runs to read a checkout gets a cleared environment:
+   `PATH`, `HOME`, and `GIT_CEILING_DIRECTORIES` set to the checkout's parent,
+   so no repo above it is read (`checkoutEnv` and `checkoutGit` in
    `extensions/lib/git.ts`). That covers `round`, the commits `visibility` and
-   `readiness` check, and `result`'s tie.
+   `readiness` check, `result`'s tie, and `result`'s check of a replacement
+   checkout (`targetDir`).
 2. The history check, which reaches origin, also gets these, each only when it
    is set: `SSH_AUTH_SOCK`; `HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY` and
    `ALL_PROXY`, in upper and lower case; `SSL_CERT_FILE` and `SSL_CERT_DIR`. It
    keeps its own `GIT_TERMINAL_PROMPT=0` and `GIT_NO_REPLACE_OBJECTS=1`.
 3. No `GIT_*` variable from the environment reaches git, so `GIT_SSH_COMMAND`
    and `GIT_ASKPASS` are dropped too.
-4. Option (b), the same three variables for the history check as for the others,
+4. `pushCheck` keeps the whole environment. It checks the push the builder is
+   about to run, with their environment, so git must resolve the destination as
+   that push will; a setting that changes where the push goes is what it must
+   see.
+5. Option (b), the same three variables for the history check as for the others,
    was not taken: an ssh remote that needs an agent, or a fetch behind a proxy,
    would fail. Option (c), the whole environment less every `GIT_*` variable,
    was not taken: anything else that changes git's behaviour would still reach
@@ -45,8 +50,8 @@ proxy or a CA certificate store given by environment variables.
 
 - A git setting in the environment can't point a check at another repo. Tests
   set `GIT_DIR` and `GIT_WORK_TREE` to another repo for `round`, `visibility`,
-  the history check and `result`, and a test checks which variables the history
-  check's git receives.
+  the history check, `result`'s tie and its replacement-checkout check, and a
+  test checks which variables the history check's git receives.
 - Settings in `~/.gitconfig` and `~/.ssh` still apply, through `HOME`, so a
   credential helper or ssh key set there still works for the fetch.
 - Someone who reaches origin only through `GIT_SSH_COMMAND` or `GIT_ASKPASS` in
