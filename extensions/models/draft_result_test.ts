@@ -198,6 +198,7 @@ Deno.test("result: a blank pull request or out is left out", async () => {
       "extensions",
       "manifest.yaml",
       "obsidian-puddle-scanner.app-definition.json",
+      "spec",
       "workflows",
     ]);
   });

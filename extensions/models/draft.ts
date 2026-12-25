@@ -133,7 +133,11 @@ import {
   parseAppDefinition,
 } from "../contracts/app_definition_v1.ts";
 import { appDefinitionBlockers } from "../lib/app_definition_check.ts";
-import { profileBlockers } from "../lib/profile.ts";
+import {
+  PROFILE_FILE,
+  profileBlockers,
+  starterProfile,
+} from "../lib/profile.ts";
 import { checkOutputPath, checkTarget } from "../lib/target.ts";
 import { qualityOf, realTests, type TestRunner } from "../lib/evidence.ts";
 import {
@@ -206,6 +210,8 @@ export interface RenderOptions {
   typeScope?: string;
   /** Registry visibility. Defaults to `"private"`. */
   visibility?: "public" | "private";
+  /** The request ids the starter builder profile's method serves (#232). */
+  serves?: string[];
 }
 
 /** One generated file, its path relative to the target checkout. */
@@ -1395,6 +1401,23 @@ export function renderDraft(
         "/models/\n",
       existing: "lines",
     },
+    {
+      // The builder profile's starter (#232, ADR 0028), which the builder
+      // completes; one already there is the builder's.
+      path: PROFILE_FILE,
+      content: JSON.stringify(
+        starterProfile(input, {
+          extension: n.modelType,
+          model: `extensions/models/${n.fileBase}.ts`,
+          tests: `extensions/models/${n.fileBase}_test.ts`,
+          workflow: `workflows/workflow-${n.slug}.yaml`,
+          ...(recipeFits ? { recipe: `workflows/${recipeFileName(n)}` } : {}),
+        }, opts.serves ?? []),
+        null,
+        2,
+      ) + "\n",
+      existing: "keep",
+    },
     ...(recipeFits
       ? [{
         path: `workflows/${recipeFileName(n)}`,
@@ -2482,6 +2505,32 @@ async function sha256(text: string): Promise<string> {
 interface RepoFile {
   path: string;
   text: string;
+}
+
+/**
+ * The request of the newest outcome spec in a checkout's spec folders, as a
+ * list for a starter profile's `serves`: none when there is no outcome spec
+ * with a version and a request id (#232, Y336).
+ */
+function newestRequest(files: RepoFile[]): string[] {
+  let best: { version: number; id: string } | null = null;
+  for (const f of files) {
+    if (!/(^|\/)outcome-spec\.[^/]*\.json$/.test(f.path)) continue;
+    let value: {
+      specification?: { version?: unknown };
+      request?: { id?: unknown };
+    };
+    try {
+      value = JSON.parse(f.text);
+    } catch {
+      continue;
+    }
+    const version = Number(value?.specification?.version);
+    const id = value?.request?.id;
+    if (!Number.isFinite(version) || typeof id !== "string" || !id) continue;
+    if (!best || version > best.version) best = { version, id };
+  }
+  return best ? [best.id] : [];
 }
 
 /**
@@ -4500,10 +4549,10 @@ export const model = {
     render: {
       description:
         "Write a first draft (extension, tests, workflow, manifest, README, LICENSE, " +
-        "ci.yml and CLAUDE.md section) for an app spec, read from a file, an https URL or " +
+        "ci.yml, CLAUDE.md section and a starter spec/factory.json) for an app spec, read from a file, an https URL or " +
         "inline JSON, into the root of the app's own repo checkout. The manifest and " +
         "ci.yml say public unless visibility=private; nothing is published. An " +
-        "existing LICENSE or ci.yml is kept, but for ci.yml's visibility: line; other files are not " +
+        "existing LICENSE, ci.yml or spec/factory.json is kept, but for ci.yml's visibility: line; other files are not " +
         "overwritten unless overwrite=true.",
       arguments: RenderArgsSchema,
       execute: method(async (args: RenderArgs, context: MethodContext) => {
@@ -4550,6 +4599,7 @@ export const model = {
           repository: args.repository,
           typeScope,
           visibility: args.visibility,
+          serves: newestRequest(await specFiles(root)),
         });
 
         // What each file's text becomes, or null to leave it as it is.

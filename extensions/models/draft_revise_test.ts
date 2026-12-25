@@ -69,7 +69,7 @@ async function withApp(
       ),
       ctx,
     );
-    await Deno.mkdir(`${dir}/spec`);
+    await Deno.mkdir(`${dir}/spec`, { recursive: true });
     await Deno.writeTextFile(
       `${dir}/spec/outcome-spec.v1.json`,
       JSON.stringify(OUTCOME),
@@ -334,7 +334,7 @@ Deno.test("revise: refuses another request, and a version that isn't newer", asy
     );
     assertEquals(
       [...Deno.readDirSync(`${dir}/spec`)].map((e) => e.name).sort(),
-      ["app-spec.json", "outcome-spec.v1.json"],
+      ["app-spec.json", "factory.json", "outcome-spec.v1.json"],
     );
   });
 });
@@ -418,7 +418,7 @@ Deno.test("revise: names spec/app-spec.json when it isn't JSON, and writes nothi
     );
     assertEquals(
       [...Deno.readDirSync(`${dir}/spec`)].map((e) => e.name).sort(),
-      ["app-spec.json", "outcome-spec.v1.json"],
+      ["app-spec.json", "factory.json", "outcome-spec.v1.json"],
     );
   });
 });
@@ -615,7 +615,7 @@ Deno.test("revise: names spec/app-spec.json when it isn't an object, and writes 
     );
     assertEquals(
       [...Deno.readDirSync(`${dir}/spec`)].map((e) => e.name).sort(),
-      ["app-spec.json", "outcome-spec.v1.json"],
+      ["app-spec.json", "factory.json", "outcome-spec.v1.json"],
     );
   });
 });
@@ -633,7 +633,7 @@ Deno.test("revise: refuses an app spec that isn't valid once revised, and writes
     );
     assertEquals(
       [...Deno.readDirSync(`${dir}/spec`)].map((e) => e.name).sort(),
-      ["app-spec.json", "outcome-spec.v1.json"],
+      ["app-spec.json", "factory.json", "outcome-spec.v1.json"],
     );
     assertEquals(
       (ctx.store.get(NAME) as { source?: unknown }).source,
@@ -652,7 +652,7 @@ Deno.test("revise: moves an old-layout app's files into the request's folder, as
     await run(ctx, { outcomeSpec: v2() });
     assertEquals(
       [...Deno.readDirSync(`${dir}/spec`)].map((e) => e.name).sort(),
-      ["app-spec.json", "notes.md", "requests"],
+      ["app-spec.json", "factory.json", "notes.md", "requests"],
     );
     assertEquals(
       [...Deno.readDirSync(`${dir}/${A_DIR}`)].map((e) => e.name).sort(),
@@ -725,7 +725,7 @@ Deno.test("revise: finishes an old-layout move that stopped part way, and revise
     await run(ctx, { outcomeSpec: JSON.stringify(v3) });
     assertEquals(
       [...Deno.readDirSync(`${dir}/spec`)].map((e) => e.name).sort(),
-      ["app-spec.json", "requests"],
+      ["app-spec.json", "factory.json", "requests"],
     );
     assertEquals(
       [...Deno.readDirSync(`${dir}/${A_DIR}`)].map((e) => e.name).sort(),
@@ -959,7 +959,7 @@ Deno.test("revise: refuses a request id the Factory's records would not keep as 
     assertStringIncludes(refused.message, "exported again under an id");
     assertEquals(
       [...Deno.readDirSync(`${dir}/spec`)].map((e) => e.name).sort(),
-      ["app-spec.json", "outcome-spec.v1.json"],
+      ["app-spec.json", "factory.json", "outcome-spec.v1.json"],
     );
   });
 });
@@ -1017,7 +1017,7 @@ Deno.test("revise: a run that only turns to a request still finishes a part-way 
     assertEquals(requestsRecord(ctx).building, null);
     assertEquals(
       [...Deno.readDirSync(`${dir}/spec`)].map((e) => e.name).sort(),
-      ["app-spec.json", "requests"],
+      ["app-spec.json", "factory.json", "requests"],
     );
     assertEquals(
       [...Deno.readDirSync(`${dir}/${A_DIR}`)].map((e) => e.name).sort(),
@@ -1142,6 +1142,7 @@ Deno.test("revise: an app with no later request is revised however long its requ
         "app-spec.json",
         "change-plan.v2.md",
         "change-plan.v3.md",
+        "factory.json",
         "outcome-spec.v1.json",
         "outcome-spec.v2.json",
         "outcome-spec.v3.json",

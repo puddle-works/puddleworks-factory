@@ -4,9 +4,11 @@
 
 Accepted (2026-12-25), as the manager's AUTO-REC choices Y307 a and Y308 a on
 [puddleworks-factory#232](https://github.com/puddle-works/puddleworks-factory/issues/232).
-The owner can undo them with "Y307 b" or "Y308 b". This records the contract and
-readiness's check of a profile that is there; writing a starter and reading the
-profile in the change plan come later.
+The owner can undo them with "Y307 b" or "Y308 b". The wiring follows the
+manager's AUTO-REC choices Y336 a to Y339 a (2026-12-25), which the owner can
+undo with "Y336 b" and so on. This records the contract, the starter `render`
+writes, and readiness's check of a profile that is there; the rest of the wiring
+comes later.
 
 ## Context
 
@@ -60,11 +62,17 @@ The shape follows #168: `extension`, `home` (`for` and `never`), `methods`
 - Method names and invariant ids are unique, since a change plan and its tests
   refer to them.
 
+**`render` writes a starter (Y336 a).** Its one method serves the request of the
+newest outcome spec in the checkout, which the skill copies there before
+`render` runs; with none, it serves none. A profile already there is kept. The
+builder completes the starter, and readiness checks it.
+
 ## Consequences
 
-- The contract can be reviewed and settled before any method depends on it. The
-  starter from `render` and `extend` and the change plan build on it later, on
-  top of 2026.12.25.1.
+- The contract can be reviewed and settled before any method depends on it.
+- Every app `render` drafts now has a profile, and readiness blocks until the
+  builder completes it, such as adding a request the starter couldn't know to
+  `serves`. The starter from `extend` and the change plan build on it later.
 - Checks that need a checkout belong to readiness, not the contract. Readiness
   checks a profile that is in the checkout: every path it names is there,
   reached without a symlink (so it can't lead out of the repo), and a path
