@@ -1003,6 +1003,11 @@ Deno.test("result: with publishedVersion, a git status or ls-files that fails is
           `error: lock failed in ${dir}/.git: busy`,
           "(error: lock failed in the checkout/.git: busy)",
         ],
+        // Only git()'s prefix goes, not one git itself says (review K3).
+        [
+          `error: hook failed in ${dir}: denied`,
+          "(error: hook failed in the checkout: denied)",
+        ],
         ["", "(no reason given)"],
       ]
     ) {

@@ -382,8 +382,9 @@ read only what its default branch lacks. To do that, visibility and readiness
 run `git` in the checkout and fetch from origin, which stores no branch or tag.
 Every check that reads the checkout with `git` gives it only what it needs,
 never your whole environment, so a `GIT_DIR` or similar setting can't make it
-read another repo. For the fetch that includes an ssh agent, proxy settings and
-where your CA certificates are
+read another repo, except `pushCheck`, which checks the push you are about to
+run and so gives git your whole environment, as that push will. For the fetch
+that includes an ssh agent, proxy settings and where your CA certificates are
 ([ADR 0032](https://github.com/puddle-works/puddleworks-factory/blob/main/docs/adr/0032-git-gets-a-cleared-environment.md)).
 Old test code and addresses on commits other than this branch's new ones are
 listed as `history-to-see`, for a person to look at. That includes the Initial
