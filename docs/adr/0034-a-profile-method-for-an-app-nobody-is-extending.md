@@ -30,9 +30,9 @@ the starter serves, and what counts as a profile already there.
 **A `profile` method on the draft model, and a workflow that runs it**, write
 the starter into the checkout when it has no `spec/factory.json`, and list it in
 the draft record, so readiness checks it and needs it from then on. The checkout
-is checked as the other methods check it (#220's recheck and #236's manifest
-check) before anything is written. It never touches the app's code, tests,
-manifest or docs, and records no request.
+is checked as the other methods check it (#220's recheck and #236's and #238's
+manifest checks) before anything is written. It never touches the app's code,
+tests, manifest or docs, and records no request.
 
 - **An app with no draft record is refused unless `adopt=true` (Y352 a).** With
   it, and `targetDir` the app's checkout, the app is adopted as `extend` adopts
