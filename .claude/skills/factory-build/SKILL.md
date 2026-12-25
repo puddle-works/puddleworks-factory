@@ -1565,14 +1565,16 @@ or `by`, or names another version still refuses. Once it is written, commit
 RQ/acceptance.json on draft/NAME and push it to the PR; `spec/` doesn't ship,
 so the published package is unchanged. With `DELIVERY` at `push` there is no
 PR: push `draft/NAME`, then fast-forward `main` to the new commit, but only if
-that commit sits directly on `origin/main` and changes nothing but
-`RQ/acceptance.json` (with `RQ` filled in):
+it is the one commit after `origin/main`, sits directly on it (so not a merge
+that brings other commits along) and changes nothing but `RQ/acceptance.json`
+(with `RQ` filled in):
 
 ```bash
 git -C W fetch -q origin main &&
   git -C W merge-base --is-ancestor origin/main HEAD &&
   [ "$(git -C W rev-parse HEAD^)" = "$(git -C W rev-parse origin/main)" ] &&
   [ "$(git -C W diff --name-only origin/main HEAD)" = "RQ/acceptance.json" ] &&
+  [ "$(git -C W rev-list --count origin/main..HEAD)" = 1 ] &&
   git -C W push origin HEAD:main
 ```
 

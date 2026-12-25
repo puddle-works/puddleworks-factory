@@ -2744,11 +2744,111 @@ Deno.test("package: with delivery push, step 11 fast-forwards main and step 13 m
     l && l !== "bash"
   );
   assertEquals(lines.at(-1), "git -C W push origin HEAD:main");
+  // Y331: one commit, so a merge can't bring an unreviewed parent along.
+  assertStringIncludes(
+    block,
+    '[ "$(git -C W rev-list --count origin/main..HEAD)" = 1 ] &&',
+  );
   assertEquals(
     lines.slice(0, -1).every((l) => l.endsWith("&&")),
     true,
     "every check is chained to the push",
   );
+});
+
+// Review E1 and Y331: run Step 12's push-delivery block on real repos. Only a
+// single commit on origin/main that changes only the acceptance file lands.
+Deno.test("package: with delivery push, step 12 lands only an acceptance-only commit on main, in bash", async () => {
+  const step = await section("Step 12");
+  const block = (step.split("```").find((b) => b.includes("HEAD^")) ?? "")
+    .replace(/^bash\n/, "").replaceAll("RQ/", "spec/requests/7/");
+  assertStringIncludes(block, "push origin HEAD:main");
+  const env = {
+    GIT_AUTHOR_NAME: "t",
+    GIT_AUTHOR_EMAIL: "t@example.com",
+    GIT_COMMITTER_NAME: "t",
+    GIT_COMMITTER_EMAIL: "t@example.com",
+  };
+  const dec = new TextDecoder();
+  const git = async (cwd: string, ...args: string[]) =>
+    dec.decode(
+      (await new Deno.Command("git", { args, cwd, env }).output())
+        .stdout,
+    ).trim();
+  const accept = "spec/requests/7/acceptance.json";
+  const cases: Array<[string, (w: string) => Promise<void>, boolean]> = [
+    ["acceptance only", async (w) => {
+      await Deno.writeTextFile(`${w}/${accept}`, "{}\n");
+      await git(w, "add", "-A");
+      await git(w, "commit", "-qm", "acceptance");
+    }, true],
+    ["an unreviewed commit, then the acceptance commit", async (w) => {
+      await Deno.writeTextFile(`${w}/mod.ts`, "b\n");
+      await git(w, "commit", "-qam", "unreviewed");
+      await Deno.writeTextFile(`${w}/${accept}`, "{}\n");
+      await git(w, "add", "-A");
+      await git(w, "commit", "-qm", "acceptance");
+    }, false],
+    ["one commit changing mod.ts too", async (w) => {
+      await Deno.writeTextFile(`${w}/mod.ts`, "c\n");
+      await Deno.writeTextFile(`${w}/${accept}`, "{}\n");
+      await git(w, "add", "-A");
+      await git(w, "commit", "-qm", "mixed");
+    }, false],
+    ["a hand-built merge with an unreviewed second parent", async (w) => {
+      const base = await git(w, "rev-parse", "HEAD");
+      await Deno.writeTextFile(`${w}/mod.ts`, "d\n");
+      await git(w, "commit", "-qam", "unreviewed");
+      const side = await git(w, "rev-parse", "HEAD");
+      await git(w, "reset", "-q", "--hard", base);
+      await Deno.writeTextFile(`${w}/${accept}`, "{}\n");
+      await git(w, "add", "-A");
+      const tree = await git(w, "write-tree");
+      const merge = await git(
+        w,
+        "commit-tree",
+        tree,
+        "-p",
+        base,
+        "-p",
+        side,
+        "-m",
+        "merge",
+      );
+      await git(w, "reset", "-q", "--hard", merge);
+    }, false],
+  ];
+  for (const [name, make, lands] of cases) {
+    const dir = await Deno.makeTempDir();
+    try {
+      await git(dir, "init", "-q", "--bare", "-b", "main", "o");
+      await git(dir, "clone", "-q", "o", "W");
+      const w = `${dir}/W`;
+      await Deno.mkdir(`${w}/spec/requests/7`, { recursive: true });
+      await Deno.writeTextFile(`${w}/mod.ts`, "a\n");
+      await git(w, "add", "-A");
+      await git(w, "commit", "-qm", "base");
+      await git(w, "push", "-q", "origin", "HEAD:main");
+      const before = await git(`${dir}/o`, "rev-parse", "main");
+      await make(w);
+      const head = await git(w, "rev-parse", "HEAD");
+      const out = await new Deno.Command("bash", {
+        args: ["-c", block],
+        cwd: dir,
+        env,
+        stdout: "null",
+        stderr: "null",
+      }).output();
+      const main = await git(`${dir}/o`, "rev-parse", "main");
+      assertEquals(
+        [out.code === 0, main],
+        [lands, lands ? head : before],
+        name,
+      );
+    } finally {
+      await Deno.remove(dir, { recursive: true });
+    }
+  }
 });
 
 Deno.test("package: the pr stage records a push or a pull request, and the gates take either", async () => {

@@ -37,10 +37,11 @@ was; `push` delivers by pushing.
   the publish request names `pushedCommit` instead of `pullRequest`.
 - Step 12's after-publish acceptance commit has no PR to go to. It is pushed to
   `draft/NAME` and fast-forwarded to `main` without asking the owner again,
-  because its commands check, chained to the push, that its parent is
-  `origin/main` and that it changes only the request's `acceptance.json` under
-  `spec/`, which doesn't ship. Any other change stops it, so nothing unreviewed
-  reaches `main` this way.
+  because its commands check both its history and its content, chained to the
+  push: it is the only commit after `origin/main`, its first parent is
+  `origin/main`, and it changes only the request's `acceptance.json` under
+  `spec/`, which doesn't ship. A merge with another parent, an extra commit or
+  any other change stops it, so nothing unreviewed reaches `main` this way.
 - Step 13 has nothing to merge. It removes `draft/NAME` once `origin/main` holds
   the head.
 
