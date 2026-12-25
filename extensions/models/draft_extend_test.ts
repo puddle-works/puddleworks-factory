@@ -190,7 +190,16 @@ const requests = (ctx: Ctx) =>
 Deno.test("extend: writes the request's spec and plan in its own folder, and never touches the app's code", async () => {
   await withApp("flat", async (dir, ctx) => {
     const before = await snapshot(dir);
-    await run(ctx, { outcomeSpec: await requestB() });
+    await run(ctx, {
+      outcomeSpec: await requestB((b) => {
+        b.request.currentProcess = "Tom Reyes rings each supplier on Fridays.";
+        b.openQuestions = [{
+          question: "Which suppliers first?",
+          askedBy: "Tom Reyes",
+          askedAt: "2026-10-08T09:00:00.000Z",
+        }];
+      }),
+    });
     const after = await snapshot(dir);
     for (const [path, text] of Object.entries(before)) {
       if (path.startsWith("spec/")) continue;
@@ -205,6 +214,17 @@ Deno.test("extend: writes the request's spec and plan in its own folder, and nev
     // The repo may be public one day: names stay, addresses don't.
     assertEquals(after[`${B_DIR}/outcome-spec.v1.json`].includes("@"), false);
     assertEquals(saved.agreement.agreedBy, { name: "Owner", email: "" });
+    // #233 (ADR 0030): the request's own words stay on its page, and the
+    // asker is named by role.
+    assertEquals(
+      [saved.request.initialDescription, saved.request.currentProcess],
+      ["(on the request's page)", "(on the request's page)"],
+    );
+    assertEquals(saved.openQuestions, [{
+      question: "Which suppliers first?",
+      askedBy: "Builder",
+      askedAt: "2026-10-08T09:00:00.000Z",
+    }]);
     assertEquals(await outcomeSpecHash(saved), saved.agreement.specHash);
     const plan = after[`${B_DIR}/change-plan.v1.md`];
     assertStringIncludes(plan, "Send the reorder list to suppliers");

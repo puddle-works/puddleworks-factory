@@ -49,7 +49,8 @@ The copy keeps what Factory reads and leaves the request's own words on its page
 - Each open question's `askedBy` is the asker's role: a participant's role when
   the name, trimmed, is a participant's, "Owner" when it is the agreeing
   person's, and "Participant" otherwise. The question itself is copied as
-  before.
+  before. Both names are trimmed of the whitespace jq's `\s` matches, so the two
+  copies agree, and an asker with no name is "Participant".
 - Everything else is as before. `withoutPeople` and step 3's jq change together,
   and a test checks that they give the same copy.
 

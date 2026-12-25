@@ -136,6 +136,14 @@ function mapStrings(value: unknown, change: (s: string) => string): unknown {
   return value;
 }
 
+/**
+ * Leading and trailing whitespace as jq's `\s` takes it, which step 3 of the
+ * factory-build skill trims with: U+0085 counts and U+FEFF doesn't, unlike
+ * JavaScript's own `\s` and `trim()`.
+ */
+const JQ_SPACE =
+  /^[\t-\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+|[\t-\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+$/g;
+
 /** What the copy for an app's repo says in place of the request's own words. */
 export const ON_PAGE = "(on the request's page)";
 
@@ -172,12 +180,15 @@ export function withoutPeople(spec: OutcomeSpec): OutcomeSpec {
   }) as OutcomeSpec;
   // Whoever asked an open question is named by role, as the people list
   // names them, and anyone else as "Participant" (#233, ADR 0030).
+  // Trimmed as step 3's jq trims, so both name an asker alike.
+  const trim = (name: string | null | undefined) =>
+    (name ?? "").replace(JQ_SPACE, "");
   const roles = [
-    ...spec.participants.map((p) => [p.name.trim(), roleName(p.role)]),
-    [spec.agreement.agreedBy.name.trim(), "Owner"],
+    ...spec.participants.map((p) => [trim(p.name), roleName(p.role)]),
+    [trim(spec.agreement.agreedBy.name), "Owner"],
   ];
-  const roleOf = (name: string) =>
-    roles.find(([n]) => n === name.trim())?.[1] ?? "Participant";
+  const roleOf = (name: string | null | undefined) =>
+    roles.find(([n]) => n === trim(name))?.[1] ?? "Participant";
   return {
     ...hidden,
     // The request's own words, how the requester works today included, stay
