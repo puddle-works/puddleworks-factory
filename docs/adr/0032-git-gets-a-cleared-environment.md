@@ -84,7 +84,12 @@ proxy or a CA certificate store given by environment variables.
   line, which is git's suggestion to run
   `git config --global --add safe.directory` and the checkout's path; that
   doesn't help here. Instead, run the Factory as the user who owns the checkout,
-  or make a fresh clone as yourself and point the Factory at it.
+  or make a fresh clone as yourself and point the Factory at it. Likewise, a
+  file ignored only in global config, such as `.DS_Store` or an editor's folder,
+  counts as uncommitted to the local reads, so `round` refuses to start and
+  `result`'s clean check refuses a published result, while `visibility`'s
+  uncommitted check, which goes through the history check's git, still hides it:
+  ignore it in the checkout's `.gitignore` or `.git/info/exclude`, or remove it.
 - Tests plant a global config that hides an untracked file, sets
   `core.fsmonitor` and sets `core.hooksPath`: the local reads' clean check still
   sees the file and neither command runs, while the history check still follows
