@@ -1081,7 +1081,7 @@ Deno.test("package: the README and skill say the draft adds a ci.yml and keeps a
   const skill = await flat(".claude/skills/factory-build/SKILL.md");
   assertEquals(
     readme.includes(
-      "An existing `LICENSE` or `.github/workflows/ci.yml` is kept",
+      "An existing `LICENSE`, `.github/workflows/ci.yml` or `spec/factory.json` is kept",
     ),
     true,
     "README",

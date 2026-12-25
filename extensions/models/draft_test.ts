@@ -1099,6 +1099,29 @@ Deno.test("method: render's starter profile serves the newest outcome spec's req
   }
 });
 
+// Review F5: a folder where the draft writes a file is refused in plain
+// words, naming the path in the repo, before anything is written.
+Deno.test("method: a folder at spec/factory.json is refused plainly, and nothing is written", async () => {
+  const dir = await appRepo();
+  try {
+    await Deno.mkdir(`${dir}/spec/factory.json`, { recursive: true });
+    const ctx = makeContext();
+    const err = await assertRejects(
+      async () =>
+        model.methods.render.execute(await approved(renderArgs(dir)), ctx),
+      Error,
+      "spec/factory.json is a folder in the checkout, where the draft writes a file",
+    );
+    assertEquals(err.message.includes(dir), false, err.message);
+    assertEquals(ctx.writes, []);
+    const names = [];
+    for await (const e of Deno.readDir(dir)) names.push(e.name);
+    assertEquals(names.sort(), [".git", ".swamp.yaml", "spec"]);
+  } finally {
+    await Deno.remove(dir, { recursive: true });
+  }
+});
+
 Deno.test("method: a checkout path that reads as a secret writes no file and no resource", async () => {
   const parent = await Deno.makeTempDir({ prefix: "app-parent-" });
   const dir = `${parent}/sk-${"a".repeat(32)}`;
