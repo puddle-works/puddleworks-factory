@@ -13,6 +13,8 @@ decision Y344 (a) for the owner under AUTO-REC, so result refuses such a
 checkout too (the owner can still reverse it with Y344 b). Numbered 0031 because
 #233 holds 0030.
 
+It ships in 2026.12.25.2, one release with ADRs 0026 to 0031 (Y345 a).
+
 ## Context
 
 `result` with `publishedVersion` records the version on the build result and on

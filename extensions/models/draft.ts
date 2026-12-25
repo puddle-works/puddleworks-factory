@@ -4703,9 +4703,17 @@ export const model = {
     {
       toVersion: "2026.12.25.2",
       description:
-        "Supports approved Amp project origins, checks the checkout again " +
-        "when recording a result, and records unchecked repo visibility. " +
-        "No data migration required.",
+        "One release for #220, #232, #225 part 2, #233, #235 and #236. " +
+        "Supports approved Amp project origins and adds pushCheck, checks " +
+        "the checkout again when recording a result, and records unchecked " +
+        "repo visibility (#220). render and extend write a starter builder " +
+        "profile, spec/factory.json, which readiness checks (#232). round " +
+        "and readiness get back to ready at the published version when only " +
+        "spec/ changed (#225 part 2). The spec copy leaves the request's own " +
+        "words on its page (#233). result records a published version only " +
+        "for a ready build at buildRef's content (#235). A folder at " +
+        "manifest.yaml is refused in plain words (#236). Existing records " +
+        "are valid as they are: no data migration required.",
       upgradeAttributes: (old: Record<string, unknown>) => old,
     },
   ],

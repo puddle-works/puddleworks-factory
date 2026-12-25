@@ -9,6 +9,8 @@ manager's AUTO-REC choices Y336 a to Y339 a (2026-12-25), which the owner can
 undo with "Y336 b" and so on. This records the contract and its wiring into
 `render`, `extend`, readiness and the change plan.
 
+It ships in 2026.12.25.2, one release with ADRs 0026 to 0031 (Y345 a).
+
 ## Context
 
 #168 planned a profile of builder knowledge in each app repo,
