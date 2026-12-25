@@ -84,13 +84,15 @@ async function pathProblem(root: string, path: string): Promise<string | null> {
 }
 
 /**
- * What in the checkout's spec/factory.json stops readiness. None when the
- * checkout has no profile: whether that blocks is decided elsewhere.
+ * What in the checkout's spec/factory.json stops readiness, and whether there
+ * is none. A missing profile blocks only when `required`, for an app whose
+ * draft wrote one (Y337); an older app's draft wrote none.
  */
 export async function profileBlockers(
   root: string,
   files: Array<{ path: string; text: string }>,
-): Promise<string[]> {
+  { required = false }: { required?: boolean } = {},
+): Promise<{ blockers: string[]; missing: boolean }> {
   const text = files.find((f) => f.path === PROFILE_FILE)?.text;
   if (text === undefined) {
     // Only plain text files are read: one that is there but wasn't read
@@ -99,15 +101,41 @@ export async function profileBlockers(
     try {
       info = await Deno.lstat(`${root}/${PROFILE_FILE}`);
     } catch {
-      return [];
+      return {
+        blockers: required
+          ? [
+            `${PROFILE_FILE} is missing, but this app's draft wrote one: put ` +
+            "it back, completed, as the Factory's " +
+            "docs/contracts/factory-profile.md says.",
+          ]
+          : [],
+        missing: true,
+      };
     }
     if (info.isDirectory) {
-      return [`${PROFILE_FILE} is a folder: the profile must be a JSON file.`];
+      return {
+        blockers: [
+          `${PROFILE_FILE} is a folder: the profile must be a JSON file.`,
+        ],
+        missing: false,
+      };
     }
-    return [
-      `${PROFILE_FILE} is there but wasn't read (a symlink, binary or over 512 KB).`,
-    ];
+    return {
+      blockers: [
+        `${PROFILE_FILE} is there but wasn't read (a symlink, binary or over 512 KB).`,
+      ],
+      missing: false,
+    };
   }
+  return { blockers: await checkProfile(root, files, text), missing: false };
+}
+
+/** What in a profile that was read stops readiness. */
+async function checkProfile(
+  root: string,
+  files: Array<{ path: string; text: string }>,
+  text: string,
+): Promise<string[]> {
   let value: unknown;
   try {
     value = JSON.parse(text);

@@ -67,6 +67,9 @@ newest outcome spec in the checkout, which the skill copies there before
 `render` runs; with none, it serves none. A profile already there is kept. The
 builder completes the starter, and readiness checks it.
 
+**A missing profile blocks only where the draft wrote one (Y337 a).** The draft
+record's `files` says whether it did.
+
 ## Consequences
 
 - The contract can be reviewed and settled before any method depends on it.
@@ -81,8 +84,11 @@ builder completes the starter, and readiness checks it.
   `serves`, and `serves` names no other. An outcome spec whose request can't be
   told, and a profile readiness can't read (a symlink, binary, over 512 KB or a
   folder), block too rather than being skipped. Each problem names
-  `spec/factory.json` and blocks. Whether a missing profile blocks is decided
-  with the starter; until then it doesn't. A reuse build lists the profile as
-  not applicable, since Factory didn't build that repo.
+  `spec/factory.json` and blocks.
+- A missing profile blocks only an app whose draft record lists
+  `spec/factory.json` (Y337 a): `render` wrote one, so it being gone is a
+  mistake. An app drafted before that passes, so no older app is newly blocked,
+  and readiness's summary says `Builder profile: none`. A reuse build lists the
+  profile as not applicable, since Factory didn't build that repo.
 - A later change to the shape is a new version, `factory-profile/v2`, as with
   the other contracts.

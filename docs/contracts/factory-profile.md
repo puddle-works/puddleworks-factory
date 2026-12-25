@@ -35,10 +35,11 @@ inputs, settings and workflows keep their names and behaviour. The builder
 completes it.
 
 `readiness` checks a profile that is in the checkout (see **The check**), and a
-reuse build lists it as not applicable. Writing a starter in `extend`, deciding
-whether a missing one blocks, and reading it in the change plan come later
-(puddleworks-factory#232). Until then an app without a profile isn't blocked for
-it.
+reuse build lists it as not applicable. A missing profile blocks when the app's
+draft record lists `spec/factory.json`, since `render` wrote one. An app drafted
+before that has none in its record: it passes, and readiness's summary says
+`Builder profile: none`. Writing a starter in `extend`, and reading the profile
+in the change plan, come later (puddleworks-factory#232).
 
 ## Shape
 

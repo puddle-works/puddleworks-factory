@@ -2591,6 +2591,25 @@ interface RepoFile {
 }
 
 /**
+ * Readiness's facts about the builder profile: what blocks, and whether the
+ * app has none though its draft, from before render wrote one, needs none.
+ */
+async function profileFacts(
+  root: string,
+  files: RepoFile[],
+  drafted: string[] | undefined,
+): Promise<{ profile: string[]; noProfile?: true }> {
+  const required = (drafted ?? []).includes(PROFILE_FILE);
+  const { blockers, missing } = await profileBlockers(root, files, {
+    required,
+  });
+  return {
+    profile: blockers,
+    ...(missing && !required ? { noProfile: true } : {}),
+  };
+}
+
+/**
  * The request of the newest outcome spec in a checkout's spec folders, as a
  * list for a starter profile's `serves`: none when there is no outcome spec
  * with a version and a request id (#232, Y336).
@@ -6497,7 +6516,7 @@ export const model = {
             : { path: reviewFile, text: reviewText },
           ...(reuse ? { notApplicable: REUSE_NOT_APPLICABLE } : {
             appDefinition: await appDefinitionBlockers(root, files, swamp),
-            profile: await profileBlockers(root, files),
+            ...(await profileFacts(root, files, build.draft.files)),
           }),
           visibility,
           quality,
