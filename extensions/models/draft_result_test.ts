@@ -21,7 +21,16 @@ import {
   stubRegistry,
 } from "../lib/registry_testing.ts";
 import { parseBuildResultV2 as parseBuildResult } from "../contracts/build_result_v2.ts";
-import { appCheckout, approved, builtAs } from "../lib/target_testing.ts";
+import {
+  appCheckout,
+  approved,
+  builtAs,
+  gitIn,
+  tied,
+} from "../lib/target_testing.ts";
+import { FAKE_HASH, fakeQuality } from "../lib/evidence_testing.ts";
+import { realGit } from "../lib/git.ts";
+import type { SwampRun } from "../lib/recipe_check.ts";
 
 const EXAMPLE_TEXT = await Deno.readTextFile(
   new URL("../../docs/contracts/app-spec.v1.example.json", import.meta.url),
@@ -30,11 +39,14 @@ const EXAMPLE_TEXT = await Deno.readTextFile(
 const REPO = "https://github.com/example/my-apps";
 const PR = "https://github.com/example/my-apps/pull/42";
 
-/** A context that keeps what is written, so a later method can read it. */
+/**
+ * A context that keeps what is written, so a later method can read it. Its
+ * git and swamp answer result's tie to buildRef (#235) as `tied` does.
+ */
 function makeContext() {
   const store = new Map<string, Record<string, unknown>>();
   const writes: Array<{ specName: string; name: string }> = [];
-  return {
+  const ctx = {
     globalArgs: { typeScope: "@puddleworks" },
     logger: { debug: () => {}, info: () => {}, warning: () => {} },
     writeResource(
@@ -52,6 +64,7 @@ function makeContext() {
     store,
     writes,
   };
+  return tied(ctx);
 }
 
 async function withDraft(
@@ -505,7 +518,7 @@ function readinessListing(
     version = "2026.10.26.1",
     minutes = 1,
     blockers = [] as string[],
-    contentHash = "c0ffee" as string | null | undefined,
+    contentHash = FAKE_HASH as string | null | undefined,
   } = {},
 ) {
   ctx.store.set("readiness-obsidian-puddle-scanner", {
@@ -643,7 +656,7 @@ async function publishAs(
   using _fetch = stubRegistry(reg);
   return await model.methods.result.execute(
     resultArgs({ publishedVersion: version, publishedVisibility: visibility }),
-    { ...ctx, runSwamp: registrySwamp(reg) },
+    { ...ctx, runSwamp: registrySwamp(reg, ctx.runSwamp) },
   );
 }
 
@@ -737,6 +750,138 @@ Deno.test("result: with publishedVersion, a readiness check with no content hash
         "records no content hash",
       );
     }
+  });
+});
+
+// #235, Q235-TIE (a): the ready check must be of the content buildRef names.
+// The checkout readiness checked must be at buildRef, and swamp must score it
+// with the content hash readiness recorded.
+
+/** Commit everything in `dir`, and give the new HEAD. */
+async function commitAll(dir: string, message: string): Promise<string> {
+  await gitIn(dir, "config", "user.email", "test@example.com");
+  await gitIn(dir, "config", "user.name", "Test");
+  await gitIn(dir, "config", "commit.gpgsign", "false");
+  await gitIn(dir, "config", "core.hooksPath", ".git/hooks");
+  await gitIn(dir, "add", "-A");
+  await gitIn(dir, "commit", "-q", "--allow-empty", "-m", message);
+  return (await gitIn(dir, "rev-parse", "HEAD")).trim();
+}
+
+/** ctx with git itself, and a quality run that reports `hash`, counted. */
+function untied(ctx: ReturnType<typeof makeContext>, hash = FAKE_HASH) {
+  const quality: string[] = [];
+  const runSwamp: SwampRun = (args, cwd) => {
+    if (args[0] !== "extension" || args[1] !== "quality") {
+      throw new Error(`unexpected swamp call in a test: ${args.join(" ")}`);
+    }
+    quality.push(cwd ?? "");
+    if (hash === "fails") {
+      return Promise.resolve({ code: 1, stdout: "", stderr: "Error: boom" });
+    }
+    return fakeQuality(args)!.then((out) => ({
+      ...out,
+      stdout: out.stdout.replace(FAKE_HASH, hash),
+    }));
+  };
+  return { ctx: { ...ctx, runGit: realGit, runSwamp }, quality };
+}
+
+const publishedArgs = (buildRef: string) =>
+  resultArgs({
+    buildRef,
+    publishedVersion: "2026.10.26.1",
+    publishedVisibility: "public",
+  });
+
+Deno.test("result: with publishedVersion, a buildRef that isn't the checked checkout's HEAD is refused", async () => {
+  await withDraft(async (dir, ctx) => {
+    using _registry = stubRegistry(
+      fakeRegistry({ public: { [PKG]: ["2026.10.26.1"] } }),
+    );
+    const first = await commitAll(dir, "first");
+    const head = await commitAll(dir, "second");
+    readinessListing(ctx, dir, []);
+    const t = untied(ctx);
+    const e = await refused(
+      ctx,
+      () => model.methods.result.execute(publishedArgs(first), t.ctx),
+      `buildRef is commit ${first}, not ${head}, the HEAD of ${dir} that readiness checked`,
+    );
+    assertStringIncludes(e.message, "run readiness");
+    // A name for no commit, or one that looks like an option, is refused.
+    for (const ref of ["no-such-branch", "--all"]) {
+      await refused(
+        ctx,
+        () => model.methods.result.execute(publishedArgs(ref), t.ctx),
+        `buildRef doesn't name a commit in ${dir}`,
+      );
+    }
+    // Nothing was scored: the commit is checked first.
+    assertEquals(t.quality, []);
+  });
+});
+
+Deno.test("result: with publishedVersion, a checkout whose content hash isn't the one readiness checked is refused", async () => {
+  await withDraft(async (dir, ctx) => {
+    using _registry = stubRegistry(
+      fakeRegistry({ public: { [PKG]: ["2026.10.26.1"] } }),
+    );
+    const head = await commitAll(dir, "built");
+    readinessListing(ctx, dir, [], { contentHash: "ef".repeat(32) });
+    const t = untied(ctx);
+    const e = await refused(
+      ctx,
+      () => model.methods.result.execute(publishedArgs(head), t.ctx),
+      `swamp scores ${dir} as content ${FAKE_HASH.slice(0, 12)}, not ${
+        "ef".repeat(6)
+      }, the content readiness checked`,
+    );
+    assertStringIncludes(e.message, "run readiness");
+    assertEquals(t.quality, [dir]);
+    // A quality run that fails says to run result again.
+    const failing = untied(ctx, "fails");
+    const f = await refused(
+      ctx,
+      () => model.methods.result.execute(publishedArgs(head), failing.ctx),
+      "swamp extension quality failed: Error: boom",
+    );
+    assertStringIncludes(f.message, "run result again");
+  });
+});
+
+Deno.test("result: with publishedVersion, the checked HEAD by hash or by name, with its content hash, is recorded", async () => {
+  for (const by of ["hash", "name"]) {
+    await withDraft(async (dir, ctx) => {
+      using _registry = stubRegistry(
+        fakeRegistry({ public: { [PKG]: ["2026.10.26.1"] } }),
+      );
+      const head = await commitAll(dir, "built");
+      readinessListing(ctx, dir, []);
+      const t = untied(ctx);
+      await model.methods.result.execute(
+        publishedArgs(by === "hash" ? head : "main"),
+        t.ctx,
+      );
+      assertEquals(
+        (ctx.store.get(RESULT) as { published: unknown }).published,
+        { version: "2026.10.26.1", visibility: "public" },
+        by,
+      );
+      // One quality run, of the checkout readiness checked.
+      assertEquals(t.quality, [dir], by);
+    });
+  }
+});
+
+Deno.test("result: without publishedVersion, neither git nor swamp is asked about buildRef", async () => {
+  await withDraft(async (dir, ctx) => {
+    readinessListing(ctx, dir, []);
+    const t = untied(ctx);
+    // draft/... names no commit in this checkout: nothing is committed.
+    await model.methods.result.execute(resultArgs(), t.ctx);
+    assertEquals(ctx.store.has(RESULT), true);
+    assertEquals(t.quality, []);
   });
 });
 

@@ -24,8 +24,10 @@ import {
   cleanHistory,
   NAMES_FILE,
   readyInHand,
+  tied,
 } from "../lib/target_testing.ts";
 import {
+  FAKE_HASH,
   fakeQuality,
   finishSkeleton,
   passingTests,
@@ -476,7 +478,7 @@ Deno.test("recipe through the model: readiness checks it and the build result re
         publishedVersion: "2026.12.03.1",
         publishedVisibility: "private",
       }),
-      ctx,
+      tied(ctx),
     );
     // The recipe as its tag says, with the agreed whenEmpty as its empty.
     assertEquals(ctx.store.get("build-result-my-app")!.recipe, {
@@ -490,7 +492,8 @@ Deno.test("recipe through the model: readiness checks it and the build result re
 
 /**
  * The build in hand passed readiness, as a published build did (#235): its
- * latest check, if any, keeps the checkout and recipe it found.
+ * latest check, if any, keeps the checkout and recipe it found, with the
+ * content hash `tied` gives result.
  */
 const passed = (ctx: ReturnType<typeof makeContext>) => {
   const checked = ctx.store.get("readiness-my-app");
@@ -499,7 +502,7 @@ const passed = (ctx: ReturnType<typeof makeContext>) => {
     ...checked,
     ready: true,
     blockers: [],
-    contentHash: "c0ffee",
+    contentHash: FAKE_HASH,
   });
 };
 
@@ -515,7 +518,7 @@ const publishedResult = async (ctx: ReturnType<typeof makeContext>) => {
       publishedVersion: "2026.12.03.1",
       publishedVisibility: "private",
     }),
-    ctx,
+    tied(ctx),
   );
   return {
     recipe: ctx.store.get("build-result-my-app")!.recipe,
@@ -686,7 +689,7 @@ const publishedWith = async (
       publishedVisibility: "public",
       examples,
     }),
-    ctx,
+    tied(ctx),
   );
   const result = ctx.store.get("build-result-my-app")!;
   return {
@@ -849,7 +852,7 @@ Deno.test("recipe through the model: a blank whenEmpty blocks readiness, so no p
               publishedVersion: "2026.12.03.1",
               publishedVisibility: "private",
             }),
-            ctx,
+            tied(ctx),
           ),
         Error,
         "no empty answer",

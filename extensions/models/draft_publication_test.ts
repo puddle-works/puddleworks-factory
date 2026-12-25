@@ -21,6 +21,7 @@ import {
   builtAs,
   cleanHistory,
   readyInHand,
+  tied,
 } from "../lib/target_testing.ts";
 import { fakeRegistry, registrySwamp } from "../lib/registry_testing.ts";
 
@@ -429,7 +430,7 @@ const result = (ctx: ReturnType<typeof context>, visibility: string) => {
       publishedVersion: "2026.12.04.1",
       publishedVisibility: visibility,
     }),
-    { ...ctx, runSwamp: registrySwamp(PUBLISHED, ctx.runSwamp) },
+    tied({ ...ctx, runSwamp: registrySwamp(PUBLISHED, ctx.runSwamp) }),
   );
 };
 const published = (ctx: ReturnType<typeof context>) =>

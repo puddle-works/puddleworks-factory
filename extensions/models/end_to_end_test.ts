@@ -26,6 +26,7 @@ import {
   gitCheckout,
   gitIn,
   NAMES_FILE,
+  tiedGit,
 } from "../lib/target_testing.ts";
 import {
   fakeType,
@@ -334,7 +335,7 @@ Deno.test("end to end: an approved spec goes to a recorded publish, each step's 
       publishedVersion: version,
       publishedVisibility: "private",
       out,
-    }, resumed);
+    }, tiedGit(resumed));
     const result = JSON.parse(await Deno.readTextFile(out));
     assertEquals(result.repository, REPO);
     assertEquals(result.buildRef, COMMIT);

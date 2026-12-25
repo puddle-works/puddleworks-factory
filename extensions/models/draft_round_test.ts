@@ -26,6 +26,7 @@ import {
   gitIn,
   NAMES_FILE,
   readyInHand,
+  tied,
 } from "../lib/target_testing.ts";
 import {
   fakeType,
@@ -619,7 +620,7 @@ async function publish(
   const version = await versionOf(w.dir);
   registry.published = [...(registry.published ?? []), version];
   readyInHand(ctx.store, NAME, version);
-  await result(ctx, {
+  await result(tied(ctx), {
     buildRef,
     publishedVersion: version,
     publishedVisibility: "private",
@@ -915,7 +916,7 @@ Deno.test("round: a publish at a version no round reviewed still ends the build'
     const buildRef = await w.commit("Release 2099.1.1.1");
     registry.published = ["2099.1.1.1"];
     readyInHand(ctx.store, NAME, "2099.1.1.1");
-    await result(ctx, {
+    await result(tied(ctx), {
       buildRef,
       publishedVersion: "2099.1.1.1",
       publishedVisibility: "private",

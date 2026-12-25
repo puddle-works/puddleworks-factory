@@ -22,6 +22,7 @@ import {
   checkoutInHand,
   cleanHistory,
   readyInHand,
+  tied,
 } from "../lib/target_testing.ts";
 import { roundRecord } from "../lib/evidence_testing.ts";
 import { outcomeSpecHash } from "../lib/spec_source.ts";
@@ -119,7 +120,7 @@ const publish = async (ctx: Ctx, version = "2026.11.10.1") => {
       publishedVersion: version,
       publishedVisibility: "private",
     }),
-    ctx,
+    tied(ctx),
   );
 };
 
@@ -1134,7 +1135,7 @@ Deno.test("extend: a later request's publication is its own record, run from its
           publishedVersion: "2026.12.04.2",
           publishedVisibility,
         }),
-        ctx,
+        tied(ctx),
       );
     ctx.store.set(`publication-${NAME}`, { ...first, after: "public" });
     const refused = await assertRejects(
