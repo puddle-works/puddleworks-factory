@@ -383,8 +383,10 @@ run `git` in the checkout and fetch from origin, which stores no branch or tag.
 Every check that reads the checkout with `git` gives it only what it needs,
 never your whole environment, so a `GIT_DIR` or similar setting can't make it
 read another repo, except `pushCheck`, which checks the push you are about to
-run and so gives git your whole environment, as that push will. For the fetch
-that includes an ssh agent, proxy settings and where your CA certificates are
+run and so gives git your environment, as that push will, but refuses while
+`GIT_DIR`, `GIT_WORK_TREE`, `GIT_COMMON_DIR`, `GIT_INDEX_FILE`,
+`GIT_OBJECT_DIRECTORY` or `GIT_NAMESPACE` is set. For the history check's fetch,
+git also gets an ssh agent, proxy settings and where your CA certificates are
 ([ADR 0032](https://github.com/puddle-works/puddleworks-factory/blob/main/docs/adr/0032-git-gets-a-cleared-environment.md)).
 Old test code and addresses on commits other than this branch's new ones are
 listed as `history-to-see`, for a person to look at. That includes the Initial

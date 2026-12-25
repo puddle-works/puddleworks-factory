@@ -31,6 +31,7 @@ import { parseFactoryProfile } from "../contracts/factory_profile_v1.ts";
 import type { AppSpec } from "../contracts/app_spec_v1.ts";
 import { skeletonLeftovers } from "../lib/readiness.ts";
 import { scanFile } from "../lib/visibility.ts";
+import { realGit } from "../lib/git.ts";
 import {
   appCheckout,
   approved,
@@ -1411,6 +1412,104 @@ Deno.test("pushCheck: binds the approved Amp checkout to the exact Git branch, h
   } finally {
     await Deno.remove(dir, { recursive: true });
   }
+});
+
+// #237 (Y350 c): a variable that picks the repo, work tree, index, objects or
+// refs git uses would make the push read and move something other than the
+// checkout pushCheck checked, so pushCheck refuses while one is set. Other
+// git settings, such as GIT_SSH_COMMAND, still reach the push and its check.
+async function withPushCheck(
+  f: (
+    run: () => Promise<unknown>,
+    seen: { gitRuns: number; writes: number },
+  ) => Promise<void>,
+) {
+  const repository = "https://ampcode.com/@puddleworks/behavior-upgrade-check";
+  const { dir, commit } = await gitCheckout(
+    repository,
+    "push-check-env-",
+    "draft/test",
+  );
+  try {
+    const rendered = makeContext();
+    await model.methods.render.execute(
+      await approved({ ...renderArgs(dir), repository }),
+      rendered,
+    );
+    const draft = rendered.writes[0].data;
+    const head = await commit();
+    let gitRuns = 0;
+    const context = {
+      ...makeContext(),
+      readResource: (name: string) =>
+        Promise.resolve(name === OBSIDIAN.name ? draft : null),
+      runGit: (args: string[], cwd: string) => {
+        gitRuns++;
+        return realGit(args, cwd);
+      },
+    };
+    const request = {
+      name: OBSIDIAN.name,
+      targetDir: dir,
+      branch: "draft/test",
+      head,
+      destination: `${repository}.git`,
+    };
+    await f(() => model.methods.pushCheck.execute(request, context), {
+      get gitRuns() {
+        return gitRuns;
+      },
+      get writes() {
+        return context.writes.length;
+      },
+    });
+  } finally {
+    await Deno.remove(dir, { recursive: true });
+  }
+}
+
+async function withEnv<T>(name: string, value: string, f: () => Promise<T>) {
+  const before = Deno.env.get(name);
+  Deno.env.set(name, value);
+  try {
+    return await f();
+  } finally {
+    if (before === undefined) Deno.env.delete(name);
+    else Deno.env.set(name, before);
+  }
+}
+
+for (
+  const name of [
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_COMMON_DIR",
+    "GIT_INDEX_FILE",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_NAMESPACE",
+  ]
+) {
+  Deno.test(`pushCheck: refuses while ${name} is set, naming only the variable, and runs no git`, async () => {
+    await withPushCheck(async (run, seen) => {
+      const e = await withEnv(
+        name,
+        "/tmp/elsewhere-value",
+        () => assertRejects(run, Error, `${name} is set`),
+      );
+      assertEquals(e.message.includes("elsewhere-value"), false);
+      assertEquals(e.message.includes("/"), false, e.message);
+      assertEquals(seen.gitRuns, 0);
+      assertEquals(seen.writes, 0);
+    });
+  });
+}
+
+Deno.test("pushCheck: other git variables, such as GIT_SSH_COMMAND and GIT_ASKPASS, are still allowed", async () => {
+  await withPushCheck(async (run, seen) => {
+    await withEnv("GIT_SSH_COMMAND", "ssh -o BatchMode=yes", run);
+    await withEnv("GIT_ASKPASS", "/bin/false", run);
+    assertEquals(seen.writes, 2);
+  });
 });
 
 // cbfc6d1 review F3: a GitHub fetch origin with an Amp pushurl passes the
