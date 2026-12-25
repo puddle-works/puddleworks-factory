@@ -695,7 +695,7 @@ function summarise(
   if (facts.noProfile) {
     lines.push(
       "Builder profile: none, since this app's draft didn't write one; " +
-        "extend writes a starter",
+        "extend or profile writes a starter",
     );
   }
   if (r.notApplicable) {

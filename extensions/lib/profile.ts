@@ -29,9 +29,11 @@ function json(text: string | undefined): unknown {
 /**
  * The ids of the app's requests: each outcome spec's `request.id` in the
  * checkout's spec folders, and each later request's id in the app spec.
- * `unknown` lists the outcome specs whose request can't be told.
+ * `unknown` lists the outcome specs whose request can't be told. Readiness
+ * needs each in some method's `serves`, and the profile method's starter
+ * serves them (#234, Y354).
  */
-function requestIds(
+export function requestIds(
   files: Array<{ path: string; text: string }>,
 ): { ids: string[]; unknown: string[] } {
   const ids = new Set<string>();
