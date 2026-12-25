@@ -277,3 +277,25 @@ export function tied<C extends object>(
     },
   };
 }
+
+/**
+ * A copy of checkout `dir` at `name` inside `parent`, which the checkout
+ * recheck still takes for `dir`'s checkout: its `.git` holds only `dir`'s
+ * config and HEAD, which git doesn't take for a repo. So only
+ * GIT_CEILING_DIRECTORIES keeps git from reading `parent` for it (#237).
+ */
+export async function folderIn(
+  parent: string,
+  dir: string,
+  name = "inner",
+): Promise<string> {
+  const inner = `${parent}/${name}`;
+  const cp = await new Deno.Command("cp", { args: ["-a", dir, inner] })
+    .output();
+  if (cp.code !== 0) throw new Error(`cp -a ${dir} ${inner} failed`);
+  await Deno.remove(`${inner}/.git`, { recursive: true });
+  await Deno.mkdir(`${inner}/.git`);
+  await Deno.copyFile(`${dir}/.git/config`, `${inner}/.git/config`);
+  await Deno.writeTextFile(`${inner}/.git/HEAD`, "ref: refs/heads/main\n");
+  return inner;
+}
