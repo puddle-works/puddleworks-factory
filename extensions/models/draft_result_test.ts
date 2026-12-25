@@ -1095,6 +1095,37 @@ Deno.test("result: with publishedVersion, git isn't read from a repo above the c
   });
 });
 
+// Stack review L1: a folder the checkout recheck accepts (its own
+// .swamp.yaml, and a .git with only config and HEAD, which git doesn't take
+// for a repo) still mustn't let the tie read the repo above it. Only the
+// tie's GIT_CEILING_DIRECTORIES stops git there.
+Deno.test("result: with publishedVersion, a checkout whose .git isn't a repo doesn't tie to the repo above", async () => {
+  await withDraft(async (dir, ctx) => {
+    using _registry = stubRegistry(
+      fakeRegistry({ public: { [PKG]: ["2026.10.26.1"] } }),
+    );
+    const inner = `${dir}/inner`;
+    await Deno.mkdir(`${inner}/.git`, { recursive: true });
+    await Deno.copyFile(`${dir}/.swamp.yaml`, `${inner}/.swamp.yaml`);
+    await Deno.copyFile(`${dir}/manifest.yaml`, `${inner}/manifest.yaml`);
+    await Deno.copyFile(`${dir}/.git/config`, `${inner}/.git/config`);
+    await Deno.writeTextFile(`${inner}/.git/HEAD`, "ref: refs/heads/main\n");
+    // The repo above holds the folder's files, clean, so only the ceiling
+    // keeps the tie from taking that repo's commit for the checkout's.
+    const above = await commitAll(dir, "above");
+    readinessListing(ctx, inner, []);
+    const t = untied(ctx);
+    for (const ref of [above, "HEAD"]) {
+      await refused(
+        ctx,
+        () => model.methods.result.execute(publishedArgs(ref), t.ctx),
+        "buildRef doesn't name a commit in the checkout readiness checked",
+      );
+    }
+    assertEquals(t.quality, []);
+  });
+});
+
 Deno.test("result: with publishedVersion, GIT_DIR and GIT_WORK_TREE don't point the tie at another repo", async () => {
   await withDraft(async (dir, ctx) => {
     using _registry = stubRegistry(
