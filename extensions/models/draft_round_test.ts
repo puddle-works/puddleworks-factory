@@ -310,13 +310,25 @@ Deno.test("round: starts a review for an Amp-hosted project", async () => {
 // cbfc6d1 review F4 (M7): an Amp project has no ci.yml to accept a warning
 // in, so every dry-run warning blocks its round.
 Deno.test("round: a dry-run warning blocks an Amp project's round", async () => {
-  await withDraft(async (_w, ctx, registry) => {
+  await withDraft(async (w, ctx, registry) => {
     registry.warnings = {
       safety: [{
         ruleId: "deno-command",
         message: "Line 4 uses Deno.Command()",
       }],
     };
+    await assertRejects(() => round(ctx), Error, "[deno-command]");
+    assertEquals(record(ctx), undefined);
+    // Stack review N1: a ci.yml in an Amp checkout is not its contract, so a
+    // warning it accepts still blocks.
+    await Deno.mkdir(`${w.dir}/.github/workflows`, { recursive: true });
+    await Deno.writeTextFile(
+      `${w.dir}/.github/workflows/ci.yml`,
+      "jobs:\n  publish:\n    uses: puddle-works/puddle-tooling/.github/" +
+        "workflows/publish.yml@v0.2.3\n    with:\n" +
+        "      accepted-warnings: deno-command\n",
+    );
+    await w.commit("a ci.yml that accepts the warning");
     await assertRejects(() => round(ctx), Error, "[deno-command]");
     assertEquals(record(ctx), undefined);
   }, "https://ampcode.com/@puddleworks/behavior-upgrade-check");

@@ -1956,6 +1956,27 @@ Deno.test("method: overwrite=true replaces existing files", async () => {
   }
 });
 
+// Stack review G5: an Amp app's factory-test.json is the builder's once
+// written, so a re-render, even with overwrite=true, keeps their edit.
+Deno.test("method: an Amp app's edited factory-test.json is kept on re-render", async () => {
+  const repository = "https://ampcode.com/@puddleworks/behavior-upgrade-check";
+  const dir = await appCheckout(repository);
+  try {
+    const args = { ...renderArgs(dir), repository };
+    await model.methods.render.execute(await approved(args), makeContext());
+    const edited = JSON.stringify({ testPermissions: ["--allow-read"] }) +
+      "\n";
+    await Deno.writeTextFile(`${dir}/factory-test.json`, edited);
+    await model.methods.render.execute(
+      await approved({ ...args, overwrite: true }),
+      makeContext(),
+    );
+    assertEquals(await Deno.readTextFile(`${dir}/factory-test.json`), edited);
+  } finally {
+    await Deno.remove(dir, { recursive: true });
+  }
+});
+
 Deno.test("method: refuses a target that is not a swamp repo checkout", async () => {
   // The real path: macOS's default temp folder is behind a symlink, which
   // render refuses before it looks for .swamp.yaml.

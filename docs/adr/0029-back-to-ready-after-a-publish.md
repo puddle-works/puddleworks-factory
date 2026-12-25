@@ -23,13 +23,14 @@ What the code did before this change:
 
 - **The record can reach N without changing what shipped.** An app's `spec/`
   folder isn't in its package: the manifest ships only the README, the licence,
-  the app definition, the model and the workflows. Part 1's way out (delete
-  `outcome-spec.vN.json` and run `revise` again, in the build's own checkout)
-  records N with its change plan and rewrites `spec/app-spec.json`. The content
-  hash stays the one published at P, and the record keeps its `targetDir`. The
-  throwaway worktree in the issue was needed only because revise refused before
-  part 1. Using it moves `targetDir`, which is why the visibility check then
-  said it was "for another checkout".
+  the app definition, the model and the workflows, and for an Amp project its
+  `factory-test.json`. Part 1's way out (delete `outcome-spec.vN.json` and run
+  `revise` again, in the build's own checkout) records N with its change plan
+  and rewrites `spec/app-spec.json`. The content hash stays the one published at
+  P, and the record keeps its `targetDir`. The throwaway worktree in the issue
+  was needed only because revise refused before part 1. Using it moves
+  `targetDir`, which is why the visibility check then said it was "for another
+  checkout".
 - **readiness then blocked on the review round.** It counts only the rounds of
   the build in progress, and after `result` records P as published, that build
   starts after the last round of P. So the round that reviewed this exact

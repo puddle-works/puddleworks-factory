@@ -4846,7 +4846,7 @@ export const model = {
         "for an app spec, read from a file, an https URL or " +
         "inline JSON, into the root of the app's own repo checkout. The manifest and " +
         "ci.yml say public unless visibility=private; nothing is published. An " +
-        "existing LICENSE, ci.yml or spec/factory.json is kept, but for ci.yml's visibility: line; other files are not " +
+        "existing LICENSE, ci.yml, factory-test.json or spec/factory.json is kept, but for ci.yml's visibility: line; other files are not " +
         "overwritten unless overwrite=true.",
       arguments: RenderArgsSchema,
       execute: method(async (args: RenderArgs, context: MethodContext) => {

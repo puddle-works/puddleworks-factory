@@ -399,16 +399,18 @@ swamp data query 'behavior("puddleworks-factory") && name == "review-rounds-obsi
 
 A round starts only when the publish dry run has nothing but the review left to
 fix, and the version isn't published yet, so publishing can't need another
-round. A warning the app accepts on purpose is named in `ci.yml`'s
-`accepted-warnings:`, as the publish job takes it. `kind` is `review` for a
-round, with `round` its number; round 2 names the round before in `base`, the
-files changed since in `changed` (an acceptance map committed with the fixes
-included), and the round before's report in `previous`. That report is never
-committed, since the fixes change its content hash, so `round` reads it and then
-removes it from the checkout; a committed report is left alone. The skill runs
-rounds up to the eighth without asking you, fixing what each finds; you are
-asked only to publish. A ninth round fails until you agree and it is run with
-`--input grant=true`, and each one after needs a yes of its own
+round. A warning a GitHub app accepts on purpose is named in `ci.yml`'s
+`accepted-warnings:`, as the publish job takes it. An Amp project accepts none:
+every dry-run warning blocks its round, even with a `ci.yml` in its checkout.
+`kind` is `review` for a round, with `round` its number; round 2 names the round
+before in `base`, the files changed since in `changed` (an acceptance map
+committed with the fixes included), and the round before's report in `previous`.
+That report is never committed, since the fixes change its content hash, so
+`round` reads it and then removes it from the checkout; a committed report is
+left alone. The skill runs rounds up to the eighth without asking you, fixing
+what each finds; you are asked only to publish. A ninth round fails until you
+agree and it is run with `--input grant=true`, and each one after needs a yes of
+its own
 ([ADR 0006](https://github.com/puddle-works/puddleworks-factory/blob/main/docs/adr/0006-claude-runs-review-rounds.md)).
 The same content again is the same round. After a version is published, the next
 version is a new build: `result` with `publishedVersion` records the version on
