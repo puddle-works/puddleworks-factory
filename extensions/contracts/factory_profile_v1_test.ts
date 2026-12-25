@@ -98,7 +98,24 @@ Deno.test("factory-profile: every path must stay inside the app repo, in every f
   ];
   for (const [where, set] of paths) {
     for (
-      const bad of ["/etc/passwd", "../other-app/x.ts", "a/../../b", "a\\b"]
+      const bad of [
+        "/etc/passwd",
+        "../other-app/x.ts",
+        "a/../../b",
+        "a\\b",
+        // Review F2: absolute or drive-relative on Windows, NUL, an option
+        // to git, untrimmed, and the repo root itself.
+        "C:/Windows/x",
+        "C:x",
+        "c:",
+        "a\u0000b",
+        "-rf",
+        " ",
+        " a.ts",
+        "a.ts ",
+        ".",
+        "./",
+      ]
     ) {
       const problems = problemsOf(edited((p) => set(p, bad)));
       assertEquals(problems.length, 1, `${where} = ${bad}: ${problems}`);
@@ -107,6 +124,14 @@ Deno.test("factory-profile: every path must stay inside the app repo, in every f
     }
     // A name with dots in it is not a way out.
     assertEquals(problemsOf(edited((p) => set(p, "a/..b/c..d.ts"))), [], where);
+    // A dash or colon later in a name, or a folder of the root, is fine.
+    for (const good of ["a/-b.ts", "a/c:d.ts", "./a.ts", "docs/"]) {
+      assertEquals(
+        problemsOf(edited((p) => set(p, good))),
+        [],
+        `${where} = ${good}`,
+      );
+    }
   }
 });
 
@@ -137,6 +162,11 @@ Deno.test("factory-profile: a field it doesn't know is refused, not dropped", ()
       ["(top level)", (p: typeof EXAMPLE) => p.purpose = "x"],
       ["methods.0", (p: typeof EXAMPLE) => p.methods[0].readonly = true],
       ["home", (p: typeof EXAMPLE) => p.home.Never = []],
+      // Review F1: every nested object is strict.
+      ["newMethods", (p: typeof EXAMPLE) => p.newMethods.test = "x"],
+      ["reuse.0", (p: typeof EXAMPLE) => p.reuse[0].why = "x"],
+      ["fixtures.0", (p: typeof EXAMPLE) => p.fixtures[0].why = "x"],
+      ["invariants.0", (p: typeof EXAMPLE) => p.invariants[0].test = "x"],
     ] as const
   ) {
     const problems = problemsOf(edited(edit));
@@ -156,6 +186,7 @@ Deno.test("factory-profile: what a builder must fill in can't be left out or bla
       ["home.for", (p: typeof EXAMPLE) => p.home.for = "  "],
       ["invariants.0.text", (p: typeof EXAMPLE) => p.invariants[0].text = ""],
       ["reuse.0.what", (p: typeof EXAMPLE) => p.reuse[0].what = " "],
+      ["home.never.0", (p: typeof EXAMPLE) => p.home.never[0] = " "],
       [
         "extension",
         (p: typeof EXAMPLE) => p.extension = "obsidian-puddle-scanner",
