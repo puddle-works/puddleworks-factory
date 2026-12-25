@@ -639,7 +639,8 @@ point them to "Keep my email addresses private" at
 https://github.com/settings/emails. Offer to replace the commit before anything
 else is pushed: on yes, run
 `git -C APP commit --amend --no-edit --reset-author` and
-`git -C APP push --force-with-lease origin HEAD:main`. Nothing else is in the
+`case "REPO" in https://github.com/*) ;; *) echo "not GitHub: a person pushes (step 5)" >&2; false ;; esac && git -C APP push --force-with-lease origin HEAD:main`.
+Nothing else is in the
 repo yet, so nothing is lost. If they say no, say it again in step 12's
 question.
 
@@ -812,22 +813,23 @@ visibility workflow on the commit with `RV=unknown` and `D=public`, which reads
 its whole history, and stop unless `canBePublic` is true with no `problems`.
 Then record the exact push with `pushCheck`, which compares the checkout,
 branch, head and Git's own push destination (`pushurl` and URL rewrites
-included) with the approved project:
+included) with the approved project. First print the full commit with
+`git -C W rev-parse HEAD` and keep it as `PUSH_HEAD`, written in like `NAME`,
+since a shell variable would be gone by the next Bash call:
 
 ```bash
-H=$(git -C W rev-parse HEAD)
 swamp behavior run puddleworks-factory pushCheck --input name=NAME \
-  --input branch=draft/NAME --input head=$H --input destination=REPO.git --json | jq -r .status
+  --input branch=draft/NAME --input head=PUSH_HEAD --input destination=REPO.git --json | jq -r .status
 ```
 
 On `succeeded`, show the person the project, the branch, the full commit and
-the command, `git -C W push origin "$H:refs/heads/draft/NAME"`, which names
+the command, `git -C W push origin PUSH_HEAD:refs/heads/draft/NAME`, which names
 the remote branch so no push setting can send it elsewhere, and ask them to push it
 themselves. When they say it is pushed, check the project has that commit,
 then carry on:
 
 ```bash
-[ "$(git -C W ls-remote origin refs/heads/draft/NAME | cut -f1)" = "$H" ] && echo pushed
+[ "$(git -C W ls-remote origin refs/heads/draft/NAME | cut -f1)" = PUSH_HEAD ] && echo pushed
 ```
 
 A failed `pushCheck` says what differs: fix it, or ask the user; never push

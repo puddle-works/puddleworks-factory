@@ -3027,7 +3027,14 @@ Deno.test("package: every push the skill makes is held to GitHub and checked wit
   );
   assertStringIncludes(
     flat,
-    '`git -C W push origin "$H:refs/heads/draft/NAME"`',
+    "`git -C W push origin PUSH_HEAD:refs/heads/draft/NAME`",
+  );
+  // The commit is written in too, not kept in $H between Bash calls, and
+  // step 4's force push to a new repo's main is guarded like the rest.
+  assertEquals(/\$H\b/.test(skill), false, "no command reads $H");
+  assertStringIncludes(
+    flat,
+    `${guard} git -C APP push --force-with-lease origin HEAD:main`,
   );
   type Gate = { type: string; config: { expr?: string; message?: string } };
   const { definition } = parse(

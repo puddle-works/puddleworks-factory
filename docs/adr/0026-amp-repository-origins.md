@@ -59,10 +59,10 @@ For an Amp project:
   mirror set for origin, and records the request, with the destination as its
   host and path (`github.com/OWNER/NAME`), never the raw URL. The skill shows
   that request to a person with a push command that names the remote branch in
-  full, `git push origin "$H:refs/heads/draft/NAME"`. The person pushes by hand,
-  and the skill checks the project has the commit before carrying on. Before
-  each such push the visibility checks run with a public decision, so the whole
-  outgoing history is read.
+  full, `git push origin PUSH_HEAD:refs/heads/draft/NAME`, with the full commit
+  written in. The person pushes by hand, and the skill checks the project has
+  the commit before carrying on. Before each such push the visibility checks run
+  with a public decision, so the whole outgoing history is read.
 - There is no PR, no GitHub CI, no merge and no push to `main`: `readiness` and
   `result` refuse `pullRequest` and `pushedCommit` for it. The publish question
   names the branch and full commit instead of a PR, and says Factory doesn't
