@@ -177,8 +177,16 @@ async function readText(
     }
   }
   const path = safeText(source);
-  // A missing file, or one stat can't see, is left to the read to report.
-  const info = await io.stat?.(source).catch(() => undefined);
+  // A symlink loop isn't a regular file (#238). A missing file, or one stat
+  // can't see otherwise, is left to the read to report. The type is checked
+  // by path and the file is then read by path, so a named pipe swapped in
+  // between could still make the read wait; Deno can't open a file without
+  // waiting on a pipe, so reading through one handle wouldn't close that.
+  const info = await io.stat?.(source).catch((e: unknown) =>
+    e instanceof Deno.errors.FilesystemLoop
+      ? { isFile: false, isDirectory: false }
+      : undefined
+  );
   if (info?.isDirectory) {
     throw new Error(
       `${path} is a folder, not a spec file. Pass the spec file's path, or ` +

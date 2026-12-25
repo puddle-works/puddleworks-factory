@@ -102,6 +102,25 @@ Deno.test("spec source: a folder or a named pipe given as the spec is refused pl
   }
 });
 
+Deno.test("spec source: a symlink loop given as the spec is refused plainly", async () => {
+  const dir = await Deno.realPath(
+    await Deno.makeTempDir({ prefix: "factory-spec-" }),
+  );
+  try {
+    const loop = `${dir}/spec.json`;
+    await Deno.symlink(`${dir}/back.json`, loop);
+    await Deno.symlink(loop, `${dir}/back.json`);
+    const e = await assertRejects(() => loadOutcomeSpec(loop, realIo), Error);
+    assertEquals(
+      e.message,
+      `${loop} isn't a regular file, so it can't be read as a spec. Pass ` +
+        "the spec file's path, or the spec itself.",
+    );
+  } finally {
+    await Deno.remove(dir, { recursive: true });
+  }
+});
+
 Deno.test("spec source: a YAML file is read too", async () => {
   const { spec } = await loadAppSpec(
     "/specs/scanner.yaml",

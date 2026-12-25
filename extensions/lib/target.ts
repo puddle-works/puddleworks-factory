@@ -120,10 +120,15 @@ function parent(path: string): string | null {
 }
 
 /**
- * What is at `path`, found without reading it, so a named pipe is never
- * waited on: nothing, a folder, a regular file this user can or can't read,
+ * What is at `path`, found without reading it, so a named pipe found there is
+ * never waited on: nothing, a folder, a regular file this user can or can't read,
  * or anything else (a pipe, a socket, a device, or a symlink that loops,
  * leads nowhere or leads to anything but a regular file).
+ *
+ * The type is checked by path, and the file is then opened here, and read by
+ * its caller, by path again. A named pipe swapped in between could still make
+ * either wait. Reading through this open handle wouldn't close that: Deno can't
+ * open a file without waiting on a pipe, so the open here has the same gap.
  */
 async function kindOf(
   path: string,
