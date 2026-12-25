@@ -11,7 +11,8 @@ description: >-
   request the app already has is @puddleworks/puddleworks-factory-revise. It
   refuses while the records say the build in hand is open (review rounds, or
   nothing published for it since it was drafted or revised): record its publish
-  first, or set leave to leave it. It stops, writing nothing, when the request
+  first, or set leave to leave it. An app of ours this model never drafted is
+  adopted only with adopt set, on the user's yes. It stops, writing nothing, when the request
   needs something on the app's out-of-scope list (needsOutOfScope).
 version: 1
 
@@ -40,6 +41,16 @@ inputs:
         Set to true only on the user's yes: leave the build in hand, which is
         not published and will not be. Without it the workflow refuses while
         that build is open. What was left is kept in the requests record.
+      default: false
+    adopt:
+      type: boolean
+      description: >-
+        Set to true only on the user's yes: adopt an app of ours this swamp
+        repo's model never drafted, such as one built before Factory or from
+        another swamp repo, with targetDir its checkout. Its draft record is
+        written from the checkout's manifest.yaml and spec/app-spec.json; with
+        no app spec, a starter is written there and the workflow stops until
+        it is agreed. It changes nothing for an app this model drafted.
       default: false
     needsOutOfScope:
       type: array
@@ -85,5 +96,6 @@ jobs:
             outcomeSpec: ${{ inputs.outcomeSpec }}
             targetDir: ${{ inputs.targetDir }}
             leave: ${{ inputs.leave }}
+            adopt: ${{ inputs.adopt }}
             needsOutOfScope: ${{ inputs.needsOutOfScope }}
             assessment: ${{ inputs.assessment }}

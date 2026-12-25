@@ -1274,3 +1274,126 @@ Deno.test("extend: with no assessment named, the plan says to name the closest m
     assertEquals(plan.includes("Closest method:"), false);
   });
 });
+
+// puddleworks-factory#231: an app of ours this model never drafted, such as
+// one built before Factory or from another swamp repo, is adopted on the
+// user's yes, from the checkout's manifest and app spec.
+Deno.test("extend: an app with no draft record here is adopted only on adopt=true, and its record says where each field came from", async () => {
+  await withApp("folders", async (dir) => {
+    const ctx = makeContext(); // another swamp repo: nothing recorded
+    const before = await snapshot(dir);
+    const b = await requestB();
+    const refused = await assertRejects(
+      () => run(ctx, { outcomeSpec: b, targetDir: dir }),
+      Error,
+      "adopt=true",
+    );
+    assertStringIncludes(refused.message, "No draft of");
+    await assertRejects(
+      () => run(ctx, { outcomeSpec: b, adopt: true }),
+      Error,
+      "targetDir",
+    );
+    assertEquals(ctx.store.size, 0);
+    assertEquals(await snapshot(dir), before);
+
+    await run(ctx, { outcomeSpec: b, adopt: true, targetDir: dir });
+    const draft = ctx.store.get(NAME)! as Record<string, unknown> & {
+      adopted: { adoptedAt: string; version: string; from: object };
+    };
+    const manifest = before["manifest.yaml"];
+    const version = manifest.match(/^version: "(.+)"$/m)![1];
+    assertEquals(draft.name, NAME);
+    assertEquals(draft.targetDir, dir);
+    assertEquals(draft.repository, REPO);
+    assertEquals(draft.modelType, `@puddleworks/${NAME}`);
+    assertEquals(
+      draft.entryPointRef,
+      `@puddleworks/${JSON.parse(APP_SPEC).delivery.entryPointRef}`,
+    );
+    assertEquals(draft.files, []);
+    assertEquals("renderedAt" in draft, false);
+    assertEquals(draft.adopted.version, version);
+    assertEquals(draft.adopted.from, {
+      name: "manifest.yaml",
+      targetDir: "targetDir",
+      version: "manifest.yaml",
+      repository: "manifest.yaml",
+      visibility: "manifest.yaml",
+      modelType: "typeScope and name",
+      entryPointRef: "spec/app-spec.json",
+    });
+    assertEquals(requests(ctx).first, A_ID);
+    assertEquals(requests(ctx).building, B_ID);
+    assertEquals(
+      Object.keys(await snapshot(dir)).filter((p) => p.startsWith(B_DIR))
+        .sort(),
+      [`${B_DIR}/change-plan.v1.md`, `${B_DIR}/outcome-spec.v1.json`],
+    );
+  }, false);
+});
+
+Deno.test("extend: adoption refuses a checkout whose manifest or app spec is another app's, and writes nothing", async () => {
+  await withApp("folders", async (dir) => {
+    const ctx = makeContext();
+    const b = await requestB();
+    const manifest = await Deno.readTextFile(`${dir}/manifest.yaml`);
+    await Deno.writeTextFile(
+      `${dir}/manifest.yaml`,
+      manifest.replace(/^name: .*$/m, 'name: "@puddleworks/another-app"'),
+    );
+    const before = await snapshot(dir);
+    const e = await assertRejects(
+      () => run(ctx, { outcomeSpec: b, adopt: true, targetDir: dir }),
+      Error,
+      "@puddleworks/another-app",
+    );
+    assertStringIncludes(e.message, "manifest.yaml");
+    assertEquals(ctx.store.size, 0);
+    assertEquals(await snapshot(dir), before);
+  });
+});
+
+Deno.test("extend: adopting an app with no app spec writes a starter and stops until it is agreed", async () => {
+  await withApp("none", async (dir) => {
+    const ctx = makeContext();
+    await Deno.remove(`${dir}/spec/app-spec.json`);
+    const b = await requestB();
+    const adopt = () =>
+      run(ctx, { outcomeSpec: b, adopt: true, targetDir: dir });
+    const e = await assertRejects(adopt, Error, "starter");
+    assertStringIncludes(e.message, "spec/app-spec.json");
+    assertStringIncludes(e.message, "Nothing was recorded");
+    const starter = JSON.parse(
+      await Deno.readTextFile(`${dir}/spec/app-spec.json`),
+    );
+    assertEquals(starter.name, NAME);
+    assertEquals(typeof starter.starter, "string");
+    const manifest = await Deno.readTextFile(`${dir}/manifest.yaml`);
+    const description = manifest.match(/^description: "(.+)"$/m)![1];
+    assertEquals(starter.specification.purpose, description);
+    // Not agreed yet: nothing recorded, nothing of the request written.
+    assertEquals(ctx.store.size, 0);
+    assertEquals(
+      Object.keys(await snapshot(dir)).filter((p) => p.startsWith(B_DIR)),
+      [],
+    );
+    // Run again as it is: still the starter, still refused.
+    await assertRejects(adopt, Error, "starter");
+    assertEquals(ctx.store.size, 0);
+    // Completed but the starter line kept: still refused.
+    await Deno.writeTextFile(
+      `${dir}/spec/app-spec.json`,
+      JSON.stringify({ ...JSON.parse(APP_SPEC), starter: starter.starter }),
+    );
+    await assertRejects(adopt, Error, "starter");
+    // Agreed: completed, and the starter line removed.
+    await Deno.writeTextFile(`${dir}/spec/app-spec.json`, APP_SPEC);
+    await adopt();
+    assertEquals(requests(ctx).building, B_ID);
+    assertEquals(
+      (ctx.store.get(NAME) as { adopted?: unknown }).adopted !== undefined,
+      true,
+    );
+  }, false);
+});

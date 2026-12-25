@@ -676,6 +676,15 @@ swamp workflow run @puddleworks/puddleworks-factory-extend \
   --input assessment=send-orders
 ```
 
+`extend` works on an app this swamp repo's Factory drafted. One of our apps
+built before Factory, or from another swamp repo, can be adopted on the user's
+yes: run `extend` with `adopt=true` and `targetDir` set to the app's checkout.
+Factory then writes the app's record from its `manifest.yaml` and
+`spec/app-spec.json`, noting where each part came from. An app with no
+`spec/app-spec.json` gets a starter one, from its manifest and README, and
+`extend` stops until it is filled in and agreed
+([ADR 0025](https://github.com/puddle-works/puddleworks-factory/blob/main/docs/adr/0025-extend-adopts-an-app-with-no-draft-record.md)).
+
 `assess` points here on its own
 ([ADR 0010](https://github.com/puddle-works/puddleworks-factory/blob/main/docs/adr/0010-extend-keeps-app-spec-v1-and-request-folders.md)).
 When the builder marks a candidate method of one of our own extensions as the

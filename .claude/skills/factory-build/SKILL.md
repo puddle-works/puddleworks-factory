@@ -2152,11 +2152,27 @@ manifest or docs. On `failed`:
 | `request.id` … `can't be used as it is`       | The Factory would hide part of the id in its records   | A new export, or an app of its own: the message says which      |
 | `request.id` … `is too long`                  | The id is past 120 characters as a folder's name       | A new export, or an app of its own: the message says which      |
 | `Rename it (git mv`                           | The first request's folder isn't named from its id     | Rename it as the message says, commit, run it again             |
-| `No draft`                                    | This swamp repo's model didn't build the app           | Run it from the one that did                                    |
+| `No draft`                                    | This swamp repo's model didn't build the app           | Run it from the one that did, or adopt the app: see below       |
+| `starter`                                     | Adopting an app with no `spec/app-spec.json`           | Complete the starter and agree it: see below                    |
 | `spec/app-spec.json` (missing, or not valid)  | The app's own spec can't be read or brought up to date | Fix it in `W`, then run it again                                |
 | `rules out today`                             | `needsOutOfScope` listed something                     | Agree it with the user, change the app spec, run it again       |
 | `No assessment can be read`                   | `assessment` names no record                           | Use step 2's `A`, or leave `assessment` blank                   |
 | `not to extend NAME`                          | The assessment is of another app, or another verdict   | Use this request's assessment for this app                      |
+
+**Adopting an app this model never drafted.** One of our extensions built
+before Factory, or from another swamp repo, has no draft record here, so
+extend says `No draft`. If the request still belongs in it, ask the user
+whether to adopt it, naming the app and its repo. Only on their yes, run the
+same command with `--input adopt=true` (with `targetDir=W`, which adoption
+needs). Extend then writes its draft record from `W/manifest.yaml` (name,
+version, repository, visibility) and `W/spec/app-spec.json`, says in it where
+each field came from, and carries on as for any app. If `W` has no
+`spec/app-spec.json`, it writes a starter there from the manifest and README,
+records nothing and stops with `starter`. Fill the starter in with what the
+app does today, from its code and README, and show it to the user as step 3
+does. On their yes, set `recordedBy` and `recordedAt` to theirs, delete the
+`starter` line, commit it on the branch, and run extend again with
+`adopt=true`. Steps 6 to 13 then run as for any later request.
 
 Commit what it wrote untouched, so the diff shows it:
 

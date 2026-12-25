@@ -45,6 +45,7 @@
 import { z } from "npm:zod@4";
 import { parse as parseYaml } from "jsr:@std/yaml@1.0.12";
 import {
+  APP_SPEC_V1,
   type AppSpec,
   type DeliveryMethod,
   parseAppSpec,
@@ -1640,6 +1641,15 @@ const ExtendArgsSchema = z.object({
    */
   leave: z.boolean().default(false),
   /**
+   * The user's yes to adopting an app of ours this model never drafted, such
+   * as one built before Factory or from another swamp repo (#231). Without a
+   * draft record extend refuses unless it is given, with targetDir the app's
+   * checkout. The draft record is then written from the checkout's
+   * manifest.yaml and spec/app-spec.json, and says it was adopted. With a
+   * draft record it changes nothing.
+   */
+  adopt: z.boolean().default(false),
+  /**
    * What the request needs that is on the app's out-of-scope list today, as
    * the builder judged it (#168). Any item stops extend: agree taking it off
    * with the user first, then run extend again without it.
@@ -3081,7 +3091,9 @@ async function openBuild(
       } and is not published yet`,
     );
   }
-  if (inHand === null) {
+  // An adopted app Factory never drafted has no build of its own in hand,
+  // only what is published (#231).
+  if (inHand === null && draft.renderedAt !== undefined) {
     const result = AnyBuildResultSchema.safeParse(
       await context.readResource?.(
         `${RESOURCE_PREFIX.buildResult}${draft.name}`,
@@ -3256,6 +3268,158 @@ async function appSpecObject(
     );
   }
   return { path, value };
+}
+
+/**
+ * The draft record extend adopts an app of ours with when this model never
+ * drafted it (#231, ADR 0025): from the checkout's manifest.yaml and agreed
+ * spec/app-spec.json, saying where each field came from. With no app spec it
+ * writes a starter from the manifest and README, for the builder to complete
+ * and the user to agree, and stops.
+ */
+async function adoptedDraft(
+  root: string,
+  name: string,
+  typeScope: string,
+): Promise<DraftRecord> {
+  const modelType = `${typeScope}/${name}`;
+  let manifest: Record<string, unknown> | null = null;
+  try {
+    const read = parseYaml(await Deno.readTextFile(`${root}/manifest.yaml`));
+    if (read && typeof read === "object") {
+      manifest = read as Record<string, unknown>;
+    }
+  } catch { /* said below */ }
+  const text = (key: string) =>
+    typeof manifest?.[key] === "string" ? manifest[key] as string : null;
+  if (!manifest) {
+    throw new Error(
+      `${root}/manifest.yaml can't be read as YAML, so ${name} can't be ` +
+        "adopted from it. Nothing was written.",
+    );
+  }
+  if (text("name") !== modelType) {
+    throw new Error(
+      `${root}/manifest.yaml names ${
+        JSON.stringify(manifest.name ?? null)
+      }, not ${modelType}, so this checkout is not ${name}'s and can't be ` +
+        "adopted as it. Nothing was written.",
+    );
+  }
+  const version = text("version");
+  const repository = text("repository");
+  if (!version || !repository) {
+    throw new Error(
+      `${root}/manifest.yaml has no ${
+        version ? "repository" : "version"
+      }, which adopting ${name} takes from it. Nothing was written.`,
+    );
+  }
+  checkLink("repository", repository, REPO_EXAMPLE);
+  await checkTarget(root, repository);
+  const appSpecPath = `${root}/spec/app-spec.json`;
+  if (!(await exists(appSpecPath))) {
+    const readme = await exists(`${root}/README.md`)
+      ? await Deno.readTextFile(`${root}/README.md`)
+      : "";
+    const title = readme.match(/^# (.+)$/m)?.[1].trim();
+    const paragraph = readme.split(/\n\s*\n/).map((p) => p.trim()).find((p) =>
+      p !== "" && !/^[#<!|`>-]/.test(p)
+    )?.replace(/\s+/g, " ");
+    const starter = {
+      apiVersion: APP_SPEC_V1,
+      kind: "AppSpec",
+      name,
+      title: title ?? name,
+      starter: "Written by extend from manifest.yaml and README.md. Complete " +
+        `it with what ${name} does today, agree it with the user, then ` +
+        "delete this line.",
+      specification: {
+        purpose: text("description") ?? paragraph ?? "",
+        inputs: [],
+        output: "",
+        outOfScope: [],
+        recordedBy: "",
+        recordedAt: "",
+      },
+      delivery: { method: "" },
+    };
+    await writeSpec(root, [], [[
+      "spec/app-spec.json",
+      JSON.stringify(starter, null, 2) + "\n",
+    ]]);
+    throw new Error(
+      `${name} has no spec/app-spec.json, so extend wrote a starter one ` +
+        "there from manifest.yaml and README.md. Complete it with what " +
+        `${name} does today, agree it with the user (recordedBy and ` +
+        'recordedAt are theirs), delete its "starter" line, commit it, then ' +
+        "run extend again with adopt=true. Nothing was recorded.",
+    );
+  }
+  const { value } = await appSpecObject(root, "extend");
+  if ("starter" in value) {
+    throw new Error(
+      `${appSpecPath} is still the starter extend wrote: complete it, agree ` +
+        'it with the user, delete its "starter" line, then run extend again ' +
+        "with adopt=true. Nothing was recorded.",
+    );
+  }
+  const checked = parseAppSpec(value);
+  if (!checked.ok) {
+    throw new Error(
+      `${appSpecPath} is not a valid app spec, so ${name} can't be adopted ` +
+        `from it. Nothing was recorded:\n- ${checked.problems.join("\n- ")}`,
+    );
+  }
+  if (checked.spec.name !== name) {
+    throw new Error(
+      `${appSpecPath} is the app spec of ${checked.spec.name}, not ${name}. ` +
+        "Nothing was recorded.",
+    );
+  }
+  const visibility = manifest.visibility === "public" ||
+      manifest.visibility === "private"
+    ? manifest.visibility
+    : undefined;
+  const { source } = checked.spec;
+  const entryPointRef = checked.spec.delivery.entryPointRef;
+  // Scoped as render scopes it: a slug, or one already under the scope.
+  const ref = entryPointRef ?? name;
+  const slug = ref.startsWith(`${typeScope}/`)
+    ? ref.slice(typeScope.length + 1)
+    : ref;
+  if (!SLUG.test(slug)) {
+    throw new Error(
+      `${appSpecPath}'s delivery.entryPointRef "${ref}" must be a slug or ` +
+        `${typeScope}/<slug>. Nothing was recorded.`,
+    );
+  }
+  return {
+    name,
+    specSource: appSpecPath,
+    ...(source ? { source } : {}),
+    targetDir: root,
+    repository,
+    ...(visibility ? { visibility } : {}),
+    modelType,
+    entryPointRef: `${typeScope}/${slug}`,
+    files: [],
+    overwrote: [],
+    adopted: {
+      adoptedAt: new Date().toISOString(),
+      version,
+      from: {
+        name: "manifest.yaml",
+        targetDir: "targetDir",
+        version: "manifest.yaml",
+        repository: "manifest.yaml",
+        ...(visibility ? { visibility: "manifest.yaml" } : {}),
+        modelType: "typeScope and name",
+        entryPointRef: entryPointRef ? "spec/app-spec.json" : "name",
+        ...(source ? { source: "spec/app-spec.json" } : {}),
+      },
+    },
+  };
 }
 
 /**
@@ -3994,7 +4158,10 @@ export const model = {
         "readiness and result take pushedCommit, the URL of the reviewed " +
         "commit pushed to the default branch, for a build delivered without " +
         "a pull request (#228); readiness records it and the build result " +
-        "carries it. Arguments only: no data migration required.",
+        "carries it. extend takes adopt, the user's yes to adopting an app " +
+        "this model never drafted (#231): the draft resource gains adopted, " +
+        "and an adopted app's record has no renderedAt. Existing records are " +
+        "valid as they are: no data migration required.",
       upgradeAttributes: (old: Record<string, unknown>) => old,
     },
   ],
@@ -4537,9 +4704,11 @@ export const model = {
             build.record(RESOURCE_PREFIX.readiness),
           ),
         );
-        // A check from before the latest render was of other phrases.
+        // A check from before the latest render, or the adoption, was of
+        // other phrases.
         const checkedNow = readiness.data &&
-          readiness.data.assessedAt > built.renderedAt;
+          readiness.data.assessedAt >
+            (built.renderedAt ?? built.adopted?.adoptedAt ?? "");
         const examples = args.examples?.length
           ? args.examples
           : checkedNow
@@ -5073,6 +5242,11 @@ export const model = {
         "the request's assessment under, the plan names the closest method and the " +
         "fit checks it failed; it also lists what must stay compatible and the " +
         "app's invariants, each needing a test. " +
+        "With no draft record here, adopt=true, the user's yes, and targetDir " +
+        "the app's checkout adopt one of our apps this model never drafted: " +
+        "its draft record is written from the checkout's manifest.yaml and " +
+        "spec/app-spec.json and says where each field came from; with no app " +
+        "spec, a starter is written there and extend stops until it is agreed. " +
         "It never touches the app's code, " +
         "tests, manifest or docs: the builder works from the plan.",
       arguments: ExtendArgsSchema,
@@ -5084,13 +5258,31 @@ export const model = {
         const raw = context.readResource
           ? await context.readResource(args.name)
           : null;
-        const draft = raw ? DraftSchema.safeParse(raw) : null;
-        if (!draft?.success) {
+        const found = raw ? DraftSchema.safeParse(raw) : null;
+        if (!found?.success && (raw || !args.adopt)) {
           throw new Error(
             `No draft of "${args.name}" has been rendered by this model instance. ` +
-              "Run @puddleworks/puddleworks-factory-build for the spec first.",
+              "Run @puddleworks/puddleworks-factory-build for the spec first. " +
+              (raw ? "" : "If it is one of our extensions built before " +
+                "Factory or from another swamp repo, run extend again with " +
+                "targetDir its checkout and adopt=true, the user's yes to " +
+                "adopting it: the draft record is then written from the " +
+                "checkout's manifest.yaml and spec/app-spec.json."),
           );
         }
+        if (!found?.success && !args.targetDir) {
+          throw new Error(
+            `Adopting ${args.name} needs targetDir, its checkout, since there ` +
+              "is no draft record to take it from. Nothing was written.",
+          );
+        }
+        // Adopted on the user's yes when this model never drafted it (#231).
+        const adopted = found?.success ? null : await adoptedDraft(
+          args.targetDir!.replace(/\/+$/, ""),
+          args.name,
+          scopeOf(context.globalArgs?.typeScope),
+        );
+        const draft = { data: found?.success ? found.data : adopted! };
         const root = (args.targetDir ?? draft.data.targetDir).replace(
           /\/+$/,
           "",
@@ -5260,10 +5452,27 @@ export const model = {
           ]);
         }
         await writeSpec(root, moves, writes);
-        const handle = await context.writeResource(
-          "requests",
-          `${RESOURCE_PREFIX.requests}${args.name}`,
-          record,
+        const handles = [];
+        if (adopted) {
+          handles.push(
+            await context.writeResource(
+              "draft",
+              args.name,
+              checkedResource("draft", adopted),
+            ),
+          );
+          context.logger.info(
+            "Adopted {name} from {targetDir}, on adopt=true: its draft record " +
+              "is from the checkout's manifest.yaml and spec/app-spec.json",
+            { name: args.name, targetDir: root },
+          );
+        }
+        handles.push(
+          await context.writeResource(
+            "requests",
+            `${RESOURCE_PREFIX.requests}${args.name}`,
+            record,
+          ),
         );
         logLeft(context, args.name, recorded?.left, left);
         context.logger.info(
@@ -5272,7 +5481,7 @@ export const model = {
             : "Wrote request {id}'s spec and plan for {name} to {dir}",
           { name: args.name, id, dir },
         );
-        return { dataHandles: [handle] };
+        return { dataHandles: handles };
       }),
     },
     planReview: {

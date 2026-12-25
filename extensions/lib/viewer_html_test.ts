@@ -404,3 +404,23 @@ Deno.test("viewer html: a public decision is shown as decided, and an older reco
   );
   assertStringIncludes(page({}), "Recommends private");
 });
+
+// puddleworks-factory#231: an adopted app was never rendered, so its draft
+// card says when it was adopted.
+Deno.test("viewer html: an adopted app's draft says Adopted, with when", () => {
+  const adopted = draft(NAME, {
+    renderedAt: undefined,
+    adopted: {
+      adoptedAt: "2026-10-22T09:00:00.000Z",
+      version: "2026.10.20.1",
+      from: { name: "manifest.yaml" },
+    },
+  });
+  delete adopted.renderedAt;
+  const html = appPage(app([record("draft", NAME, adopted)]), READ_AT);
+  assertStringIncludes(html, "Adopted ");
+  assertEquals(html.includes("Rendered "), false);
+  assertEquals(html.includes("undefined"), false);
+  const rendered = appPage(app([record("draft", NAME, draft(NAME))]), READ_AT);
+  assertStringIncludes(rendered, "Rendered ");
+});

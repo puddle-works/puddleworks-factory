@@ -48,8 +48,22 @@ export const DraftSchema = z.object({
     /** Why none was written. */
     reason: z.string().optional(),
   }).optional(),
-  renderedAt: z.iso.datetime(),
-});
+  /** When render drafted it, or revise last changed it. Absent when adopted. */
+  renderedAt: z.iso.datetime().optional(),
+  /**
+   * An app of ours this model never drafted, which extend adopted on the
+   * user's yes (adopt=true, #231): when, the manifest's version then, and
+   * where each field of this record came from.
+   */
+  adopted: z.object({
+    adoptedAt: z.iso.datetime(),
+    version: z.string().min(1),
+    from: z.record(z.string(), z.string()),
+  }).optional(),
+}).refine(
+  (d) => d.renderedAt !== undefined || d.adopted !== undefined,
+  "a draft was either rendered (renderedAt) or adopted",
+);
 
 /**
  * A build that writes a recipe or workflow into a repo Factory didn't build

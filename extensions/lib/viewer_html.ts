@@ -402,7 +402,12 @@ function Draft({ app }: { app: App }) {
   return h(
     Section,
     { id: "draft", heading: "Draft" },
-    h("p", { class: "card-meta" }, "Rendered ", safe(formatTime(d.renderedAt))),
+    h(
+      "p",
+      { class: "card-meta" },
+      d.renderedAt === undefined ? "Adopted " : "Rendered ",
+      safe(formatTime(d.renderedAt ?? d.adopted?.adoptedAt ?? "")),
+    ),
     h(Facts, {
       rows: [
         ["Type", code(d.modelType)],

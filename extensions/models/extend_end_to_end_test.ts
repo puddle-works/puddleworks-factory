@@ -917,3 +917,60 @@ Deno.test("extend end to end: a later request's unpublished checkout is not file
     );
   });
 });
+
+// puddleworks-factory#231: an app this swamp repo never drafted is adopted
+// by extend, then reviewed, checked and recorded for its request as any
+// later request is.
+Deno.test("extend end to end: an adopted app's request is reviewed, ready and recorded with its own source", async () => {
+  await builtForA(A_DIR, async (dir) => {
+    // Another swamp repo: none of the records of A's build are here.
+    const store: Store = new Map();
+    const b = await requestB();
+    await run("extend", {
+      name: NAME,
+      outcomeSpec: JSON.stringify(b),
+      targetDir: dir,
+      adopt: true,
+    }, contextOver(store, dir));
+    assertEquals(
+      (store.get(NAME) as { adopted?: unknown }).adopted !== undefined,
+      true,
+    );
+    await implementB(dir);
+    await run("visibility", {
+      name: NAME,
+      quality: 100,
+      repoVisibility: "private",
+      namesFile: NAMES_FILE,
+    }, contextOver(store, dir));
+    const rounds = await review(dir, store, `review-rounds-${NAME}.${B_ID}`);
+    assertEquals([rounds.latest.kind, rounds.latest.round], ["review", 1]);
+    await checkReady(dir, store, rounds.latest.file);
+    const ready = store.get(`readiness-${NAME}.${B_ID}`)! as {
+      ready: boolean;
+      summary: string;
+      criteria: Array<{ id: string; ok: boolean }>;
+    };
+    assertEquals(ready.ready, true, ready.summary);
+    assertEquals(ready.criteria.map((c) => [c.id, c.ok]), [["L1", true]]);
+    await run("result", {
+      name: NAME,
+      buildRef: COMMIT,
+      pullRequest: PR,
+      publishedVersion: "2026.12.04.1",
+      publishedVisibility: "private",
+    }, contextOver(store, dir));
+    const result = store.get(`build-result-${NAME}.${B_ID}`)! as {
+      source: unknown;
+      published: { version: string };
+      recipe: { phrases: string[] };
+    };
+    assertEquals(result.source, {
+      url: b.request.url,
+      version: 1,
+      specHash: b.agreement.specHash,
+    });
+    assertEquals(result.published.version, "2026.12.04.1");
+    assertEquals(result.recipe.phrases, [B_PHRASE]);
+  });
+});
