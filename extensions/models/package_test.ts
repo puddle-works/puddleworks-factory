@@ -2536,6 +2536,96 @@ Deno.test("package: step 3's copy is the one revise and extend write, and names 
   }
 });
 
+// #233 review F2, F3: step 3's jq and withoutPeople name each asker the same
+// way at the edges: an agreeing person who isn't a participant, padding on
+// either name, one name listed twice, whitespace jq and JavaScript each trim
+// differently, and an asker with no name.
+Deno.test("package: step 3's copy and withoutPeople name each open question's asker alike", async () => {
+  const filter = /\njq '([^']*\(email hidden\)[^']*)' OUTCOME/.exec(
+    await Deno.readTextFile(SKILL),
+  )![1];
+  const example = JSON.parse(
+    await Deno.readTextFile(
+      new URL("docs/contracts/outcome-spec.v1.example.json", ROOT),
+    ),
+  );
+  const asked = (names: unknown[]) =>
+    names.map((askedBy) => ({ question: "Which day?", askedBy, askedAt: "t" }));
+  const cases: Array<{
+    why: string;
+    edit: (s: typeof example) => void;
+    roles: string[];
+  }> = [{
+    why: "the agreeing person isn't a participant",
+    edit: (s) => {
+      s.agreement.agreedBy = { name: "Dana Lee", email: "" };
+      s.openQuestions = asked(["Dana Lee", "Priya Shah"]);
+    },
+    roles: ["Owner", "Owner"],
+  }, {
+    why: "the asker's name is padded",
+    edit: (s) => {
+      s.openQuestions = asked([" Tom Reyes\t", "\u00a0Priya Shah"]);
+    },
+    roles: ["Builder", "Owner"],
+  }, {
+    why: "a participant's name is padded",
+    edit: (s) => {
+      s.participants.push({
+        role: "team_lead",
+        name: "  Sam Okafor ",
+        email: "",
+      });
+      s.openQuestions = asked(["Sam Okafor"]);
+    },
+    roles: ["Team lead"],
+  }, {
+    why: "one name is listed twice, with different roles",
+    edit: (s) => {
+      s.participants.push({ role: "reviewer", name: "Tom Reyes", email: "" });
+      s.openQuestions = asked(["Tom Reyes"]);
+    },
+    roles: ["Builder"],
+  }, {
+    // jq's \s takes U+0085 and not U+FEFF, where JavaScript's trim does
+    // the opposite.
+    why: "whitespace only one of jq and JavaScript trims",
+    edit: (s) => {
+      s.openQuestions = asked(["\ufeffTom Reyes", "Tom Reyes\u0085"]);
+    },
+    roles: ["Participant", "Builder"],
+  }, {
+    why: "an asker with no name, outside the contract",
+    edit: (s) => {
+      s.openQuestions = [
+        { question: "Which day?", askedAt: "t" },
+        ...asked([null]),
+      ];
+    },
+    roles: ["Participant", "Participant"],
+  }];
+  const file = await Deno.makeTempFile({ suffix: ".json" });
+  try {
+    for (const c of cases) {
+      const spec = structuredClone(example);
+      c.edit(spec);
+      await Deno.writeTextFile(file, JSON.stringify(spec));
+      const out = await new Deno.Command("jq", { args: [filter, file] })
+        .output();
+      assertEquals(out.success, true, c.why);
+      const copy = JSON.parse(new TextDecoder().decode(out.stdout));
+      assertEquals(
+        copy.openQuestions.map((q: { askedBy: string }) => q.askedBy),
+        c.roles,
+        c.why,
+      );
+      assertEquals(withoutPeople(spec), copy, c.why);
+    }
+  } finally {
+    await Deno.remove(file);
+  }
+});
+
 Deno.test("package: names are searched for before the first push, and a pushed branch can be cleaned", async () => {
   const five = await section("Step 5:");
   const order = ["SP/names.txt", "grep -rniE", "push -u origin draft/NAME"]

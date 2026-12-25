@@ -216,6 +216,13 @@ const call = (ctx: Ctx, method: string, args: Record<string, unknown>) => {
 
 Deno.test("reuse: records what stands in for the draft, and copies the outcome spec to the scratch folder", async () => {
   await withExisting(async (w, ctx) => {
+    const asked = structuredClone(OUTCOME);
+    asked.openQuestions = [{
+      question: "Which day?",
+      askedBy: "Sam Okafor",
+      askedAt: "2026-10-08T09:00:00.000Z",
+    }];
+    await Deno.writeTextFile(w.outcome, JSON.stringify(asked));
     await reuse(ctx, w);
     const record = ctx.store.get(`reuse-${NAME}`)!;
     assertEquals(record.extension, PKG);
@@ -233,6 +240,15 @@ Deno.test("reuse: records what stands in for the draft, and copies the outcome s
     // The agreed spec, without email addresses, where the reviewer reads it.
     const copy = await Deno.readTextFile(`${w.sp}/outcome-spec.v1.json`);
     assertEquals(copy.includes("priya@example.com"), false);
+    // #233 (ADR 0030): the request's own words stay on its page, and the
+    // asker is named by role.
+    const kept = JSON.parse(copy);
+    assertEquals(
+      [kept.request.initialDescription, kept.request.currentProcess],
+      ["(on the request's page)", "(on the request's page)"],
+    );
+    assertEquals(kept.openQuestions[0].askedBy, "Participant");
+    assertEquals(copy.includes("Sam Okafor"), false);
     assertEquals(
       JSON.parse(copy).agreement.specHash,
       OUTCOME.agreement.specHash,
