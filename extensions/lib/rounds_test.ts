@@ -269,29 +269,70 @@ Deno.test("rounds: before round 8 a change needs another round; after it, what s
   );
 });
 
-// puddleworks-factory#225 part 2 (ADR 0029): after a publish, its own round
-// holds again for the same content, when what ships names the spec version
-// on record (Y335).
+// puddleworks-factory#225 part 2 (ADR 0029): after a publish, the round it
+// was published from holds again for the same content, when each shipped
+// recipe tag names the spec version its own request is recorded at (Y335).
 Deno.test("rounds: after a publish, its round holds again only for its content and the spec version its tags name", () => {
+  const A = "https://capture.example/requests/a";
+  const B = "https://capture.example/requests/b";
   const rs = [round(1, H1), round(2, H2)];
+  const tag = (url: string, version?: number) => ({
+    file: `workflows/${url.slice(-1)}.yaml`,
+    url,
+    ...(version === undefined ? {} : { version }),
+  });
   const at = (over: Partial<Parameters<typeof publishedRound>[0]> = {}) =>
     publishedRound({
       rounds: rs,
       published: "1.0",
       version: "1.0",
       contentHash: H2,
-      tagVersions: [2],
-      recorded: 2,
+      tags: [tag(A, 2)],
+      sources: [{ url: A, version: 2 }],
       ...over,
     });
   assertEquals(at().round, rs[1]);
   // No shipped tag names a version: nothing that ships says otherwise.
-  assertEquals(at({ tagVersions: [] }).round, rs[1]);
+  assertEquals(at({ tags: [] }).round, rs[1]);
+  assertEquals(at({ tags: [tag(A)] }).round, rs[1]);
   assertEquals(at({ published: null }).round, null);
+  // Only the published version: a later round of another version is not it,
+  // even of the same content.
   assertEquals(at({ version: "1.1" }).round, null);
+  assertEquals(
+    at({ version: "1.1", rounds: [round(1, H2, { version: "1.1" })] }).round,
+    null,
+  );
   assertEquals(at({ contentHash: H3 }).round, null);
-  assertEquals(at({ tagVersions: [2, 1] }), { round: null, tagVersions: [1] });
-  assertEquals(at({ recorded: null }), { round: null, tagVersions: [2] });
+  // Only the round it was published from, the last of its version: an
+  // earlier round of it is of content that didn't ship (F1).
+  assertEquals(at({ contentHash: H1 }).round, null);
+  assertEquals(
+    at({ rounds: [round(1, H2), round(2, H1)] }).round,
+    null,
+  );
+  assertEquals(at({ tags: [tag(A, 2), tag(A, 1)] }), {
+    round: null,
+    stale: [tag(A, 1)],
+  });
+  assertEquals(at({ sources: [{ url: A }] }), {
+    round: null,
+    stale: [tag(A, 2)],
+  });
+  // Each tag is held to its own request's record: request B moved to
+  // version 2 while its tag still says 1 (F2).
+  const later = [{ url: A, version: 1 }, { url: B, version: 2 }];
+  assertEquals(at({ tags: [tag(A, 1), tag(B, 1)], sources: later }), {
+    round: null,
+    stale: [tag(B, 1)],
+  });
+  // Requests at different versions, each tag at its own: it holds.
+  assertEquals(
+    at({ tags: [tag(A, 1), tag(B, 2)], sources: later }).round,
+    rs[1],
+  );
+  // A tag of a request none on record has is refused.
+  assertEquals(at({ tags: [tag(B, 2)] }), { round: null, stale: [tag(B, 2)] });
   // readiness counts it, and says so; any other content still needs a round.
   assertEquals(
     roundCheck([], "1.0", H2, rs[1]).line,

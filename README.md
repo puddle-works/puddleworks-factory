@@ -416,13 +416,15 @@ the rounds, and the count starts again after it. If that publish left the draft
 record behind the agreed spec, and only `spec/` changed since, the app can be
 made ready again at the published version: in the build's own checkout, delete
 the outcome spec `revise` names when it refuses, run `revise` again, commit
-`spec/`, and `round` answers with the published version's round instead of
-refusing, records nothing and counts nothing. readiness counts it, and `result`
-with `publishedVersion` set to that version writes the build result at the
-agreed spec version. That holds only while `version-exists` is the dry run's one
-blocker, and every shipped recipe tag names the spec version on record;
-otherwise `round` names the files that name another version and asks for the
-next version
+`spec/`, and `round` answers with the round that version was published from
+instead of refusing, records nothing and counts nothing. readiness counts it,
+and `result` with `publishedVersion` set to that version writes the build result
+at the agreed spec version. That holds only while `version-exists` is the dry
+run's one blocker, the checkout is the exact content that round reviewed (not an
+earlier round of the same version), and each shipped recipe tag names its own
+request at the spec version that request is recorded at; otherwise `round` names
+the files that name another version, or a request not on record, and asks for
+the next version
 ([ADR 0029](https://github.com/puddle-works/puddleworks-factory/blob/main/docs/adr/0029-back-to-ready-after-a-publish.md)).
 A change that only bumps the version (the manifest's `version:`, a behavior's
 `version:` and a no-op upgrade to it) is `carried`: `round` writes the last

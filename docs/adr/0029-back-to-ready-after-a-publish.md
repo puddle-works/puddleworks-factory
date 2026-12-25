@@ -44,13 +44,15 @@ What the code did before this change:
 ## Decision
 
 **round recognises the published round (Y332 a).** round answers with the round
-of P that reviewed this content, instead of refusing, when all of these hold:
+P was published from, instead of refusing, when all of these hold:
 
 - `version-exists` is the publish dry run's only blocker;
 - the manifest version is the one `result` recorded as published;
-- a recorded round is of that version and this content hash;
-- every shipped recipe tag names, in its `source`, the spec version the draft
-  record is at (Y335 a, below).
+- the last recorded round of that version, the one it was published from, is of
+  this content hash. An earlier round of P doesn't count: its content didn't
+  ship, even if the checkout is back to it;
+- every shipped recipe tag names, in its `source`, a request on record, at the
+  spec version that request's record is at (Y335 a, below).
 
 round then records nothing new and counts no round against the limit. readiness
 counts the same round, with the line "the review of P as published, since only
@@ -69,12 +71,16 @@ the checkout's `spec/` files (committed), readiness and the build result. The
 review rounds don't change. P stays the published version.
 
 **The spec-only path needs what ships to name N (Y335 a).** A recipe workflow's
-tag says which spec version it was built for, and the tag ships. When a shipped
-tag names a version other than the one on record, the content would have to
-change to say N, so the hash would change. round then refuses, names each file
-and the version it names, and says to choose the next version. This also covers
-the case where the tags name N but the record does not yet: run the way out
-first.
+tag says which request, by its page in `source.url`, and which version of its
+spec it was built for, and the tag ships. Each tag is held to the record of its
+own request: the first request's in the draft, or a later request's in the
+requests record. So in an app another request changed, each request's tag is
+held to that request's version, whichever request is being built. When a shipped
+tag names a version other than its request's record, the content would have to
+change to say it, so the hash would change. round then refuses, names each file
+and the version it names, and says to choose the next version. A tag whose
+request is on no record is refused the same way. This also covers the case where
+the tags name N but the record does not yet: run the way out first.
 
 **revise keeps its `targetDir` as it is (Y333 a).** The way out is revise in the
 build's own checkout, and the skill says so. No new argument.
@@ -103,9 +109,10 @@ That is tracked in its own issue, linked from #225.
   N for the version that is live.
 - A build that changed anything that ships still needs the next version and a
   round, or a bump-only carry when only the version changed.
-- round and readiness now read the shipped recipe tags' `source` version. A tag
-  that can't be read, or has no version, names none and doesn't block this path;
-  readiness's own recipe check still says what is wrong with it.
+- round and readiness now read the shipped recipe tags' `source`. A tag that
+  can't be read, or has no source, names nothing and doesn't block this path;
+  readiness's own recipe check still says what is wrong with it. A tag with a
+  source but no version is held only to its request being on record.
 - The other options were turned down. Counting the round in readiness alone (b)
   would have needed the skill to say to skip round in one case. Taking the
   examples from the published readiness (c) would have reported checks of a

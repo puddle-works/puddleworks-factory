@@ -130,6 +130,7 @@ import {
   readDryRun,
   reportFile,
   type ReviewRound,
+  type ShippedTag,
 } from "../lib/rounds.ts";
 import {
   checkPushRequest,
@@ -2368,22 +2369,26 @@ async function listedRecipes(root: string): Promise<string[]> {
 }
 
 /**
- * The spec version each shipped recipe's tag names in its `source`, by file:
- * what ships still says which version of the spec it was built for (Y335).
- * A tag with no source, or no version in it, names none.
+ * The request and spec version each shipped recipe's tag names in its
+ * `source`, by file: what ships still says which request, at which version
+ * of its spec, it was built for (Y335). A tag with no source names none.
  */
-async function shippedTagVersions(
-  root: string,
-): Promise<Array<{ file: string; version: number }>> {
-  const out: Array<{ file: string; version: number }> = [];
+async function shippedTags(root: string): Promise<ShippedTag[]> {
+  const out: ShippedTag[] = [];
   for (const file of await listedRecipes(root)) {
     try {
       const wf = parseYaml(await Deno.readTextFile(`${root}/${file}`)) as {
         tags?: { puddlerouterRecipe?: unknown };
       };
-      const tag = JSON.parse(String(wf?.tags?.puddlerouterRecipe));
-      const version = tag?.source?.version;
-      if (typeof version === "number") out.push({ file, version });
+      const source = JSON.parse(String(wf?.tags?.puddlerouterRecipe))?.source;
+      if (typeof source?.url !== "string") continue;
+      out.push({
+        file,
+        url: source.url,
+        ...(typeof source.version === "number"
+          ? { version: source.version }
+          : {}),
+      });
     } catch {
       // A tag that can't be read names no version; readiness says why.
     }
@@ -2867,6 +2872,8 @@ interface Build {
   later: LaterRequest | null;
   /** The app's requests record, when a later request has changed it. */
   recorded: RequestsRecord | null;
+  /** Each request's source as recorded: the first request's, then each later one's. */
+  sources: SpecSource[];
   /** The instance name of one of this request's records. */
   record: (prefix: string) => string;
 }
@@ -2893,7 +2900,11 @@ async function buildOf(
     );
   }
   const record = (prefix: string) => recordName(prefix, draft.name, id);
-  if (later === null) return { draft, later, recorded, record };
+  const sources = [
+    ...(draft.source ? [draft.source] : []),
+    ...(recorded?.requests ?? []).map((r) => r.source),
+  ];
+  if (later === null) return { draft, later, recorded, sources, record };
   const { recipe: _first, source: _source, ...app } = draft;
   return {
     draft: {
@@ -2916,6 +2927,7 @@ async function buildOf(
     },
     later,
     recorded,
+    sources,
     record,
   };
 }
@@ -2972,6 +2984,7 @@ async function anchorOf(
       },
       later: null,
       recorded: null,
+      sources: [reuse.source],
       record: (prefix: string) => recordName(prefix, name, null),
     },
     reuse,
@@ -6316,16 +6329,11 @@ export const model = {
         const rounds = recorded?.rounds ?? [];
         const published = recorded?.published ?? null;
         const endedAfter = recorded?.endedAfter;
-        // After a publish, when only spec/ changed, the published version's
-        // own round answers, so the records can be brought back to ready at
-        // that version (#225 part 2, ADR 0029). Only when being published is
-        // the dry run's one blocker, and what ships names the spec version
-        // on record.
-        const tags = dry.contentHash && dry.versionExists &&
-            dry.blockers.length === 1
-          ? await shippedTagVersions(root)
-          : [];
-        const recordedAt = build.draft.source?.version ?? null;
+        // After a publish, when only spec/ changed, the round it was
+        // published from answers, so the records can be brought back to
+        // ready at that version (#225 part 2, ADR 0029). Only when being
+        // published is the dry run's one blocker, and what ships names each
+        // request at the spec version on record.
         const again = dry.contentHash && dry.versionExists &&
             dry.blockers.length === 1
           ? publishedRound({
@@ -6333,8 +6341,8 @@ export const model = {
             published,
             version,
             contentHash: dry.contentHash,
-            tagVersions: tags.map((t) => t.version),
-            recorded: recordedAt,
+            tags: await shippedTags(root),
+            sources: build.sources,
           })
           : null;
         if ((dry.blockers.length && !again?.round) || !dry.contentHash) {
@@ -6342,14 +6350,20 @@ export const model = {
           const why = dry.contentHash
             ? dry.blockers
             : [...dry.blockers, failure(push, pushed)];
-          const stale = again && !again.round && again.tagVersions.length
+          const stale = again && !again.round && again.stale.length
             ? [
               `${version} is published with this content, but ${
-                tags.filter((t) => t.version !== recordedAt).map((t) =>
-                  `${t.file} names version ${t.version} of the spec`
-                ).join(", ")
-              }, and ${args.name} is recorded at ${
-                recordedAt === null ? "no version" : `version ${recordedAt}`
+                again.stale.map((t) => {
+                  const held = build.sources.find((s) => s.url === t.url);
+                  return held
+                    ? `${t.file} names version ${t.version} of the spec, ` +
+                      `and its request is recorded at ${
+                        held.version === undefined
+                          ? "no version"
+                          : `version ${held.version}`
+                      }`
+                    : `${t.file} names a request that is not on record`;
+                }).join(", ")
               }: what ships must change, so it needs the next version.`,
             ]
             : [];
@@ -6659,9 +6673,9 @@ export const model = {
           recorded?.published ?? null,
           recorded?.endedAfter,
         );
-        // After a publish, the published version's round counts again when
+        // After a publish, the round it was published from counts again when
         // round would answer with it: the same content, and what ships names
-        // the spec version on record (#225 part 2, ADR 0029).
+        // each request at the spec version on record (#225 part 2, ADR 0029).
         const version = await manifestVersionIn(root);
         const hash = "error" in quality ? null : quality.contentHash;
         const again = version && hash
@@ -6670,8 +6684,8 @@ export const model = {
             published: recorded?.published ?? null,
             version,
             contentHash: hash,
-            tagVersions: (await shippedTagVersions(root)).map((t) => t.version),
-            recorded: build.draft.source?.version ?? null,
+            tags: await shippedTags(root),
+            sources: build.sources,
           }).round
           : null;
         const readiness = assessReadiness({
