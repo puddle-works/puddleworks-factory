@@ -2561,6 +2561,7 @@ On `failed`:
 | `starter`                                     | Adopting an app with no `spec/app-spec.json`                      | Complete the starter and agree it, as for extend          |
 | `spec/app-spec.json` (missing, or not valid)  | The app's own spec can't be read, so no starter can be made       | Fix it in `W`, then run it again                          |
 | `manifest.yaml is a folder in the checkout`   | `W/manifest.yaml` is a folder; nothing was written                | Move the folder out of the way, then run it again         |
+| `appeared while profile was running`          | Something made `W/spec/factory.json` while it ran; it was kept   | Run it again: it then keeps that profile or says what is wrong |
 
 Adopting works as for extend: only on the user's yes, run it with
 `--input adopt=true` and `targetDir=W`. The draft record is written from

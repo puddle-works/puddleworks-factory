@@ -6,7 +6,10 @@ Accepted (2026-12-25), as the manager's AUTO-REC choices Y352 a to Y358 a on
 [puddleworks-factory#234](https://github.com/puddle-works/puddleworks-factory/issues/234).
 The owner can undo any of them with "Y352 b" to "Y358 b". Y354 a replaces the
 issue's Direction for `serves`, which named the newest outcome spec's request.
-The release it ships in is decided later.
+The write of the starter follows Y361 a (2026-12-25), which applies until the
+owner decides Y361; "Y361 b" would only turn a profile that appears during the
+run into the kept outcome, instead of a refusal. The release it ships in is
+decided later.
 
 ## Context
 
@@ -55,6 +58,12 @@ manifest or docs, and records no request.
 - **With no draft record, `adopt=true` and a usable profile, the app is still
   adopted (Y357 a)**, since `adopt=true` is the user's yes to adopting it. The
   profile is kept and the method says so.
+- **The starter is never written over a profile that appeared since the check
+  (Y361 a).** It is written only if no file is there by then. If one appeared
+  while the method ran, it is left as it is, nothing is written or recorded, and
+  the method says
+  `spec/factory.json appeared while profile was running;
+  nothing was written, run profile again.`
 - **There is no open-build check (Y358 a).** Unlike `extend`, the method doesn't
   refuse while the build in hand is open: it writes only `spec/factory.json` and
   changes no request's record, so nothing is filed under another request.

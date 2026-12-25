@@ -13,6 +13,7 @@ import {
   assertRejects,
   assertStringIncludes,
 } from "jsr:@std/assert@1.0.19";
+import { stub } from "jsr:@std/testing@1.0.21/mock";
 import { model } from "./draft.ts";
 import { parseFactoryProfile } from "../contracts/factory_profile_v1.ts";
 import { profileBlockers } from "../lib/profile.ts";
@@ -422,6 +423,41 @@ Deno.test("profile: adopting an app with no app spec writes the starter app spec
     await assertRejects(() => Deno.lstat(`${dir}/${PROFILE}`));
     assertEquals(ctx.store.size, 0);
   }, { outcome: false });
+});
+
+// Y361 a (review H1): a spec/factory.json that appears after the check, and
+// before the starter is written, is never replaced.
+Deno.test("profile: a profile that appears while it runs is left as it is, and nothing is written", async () => {
+  await withOlderApp(async (dir, ctx) => {
+    const planted = "planted while profile ran\n";
+    const mkdir = Deno.mkdir.bind(Deno);
+    // The starter's folder is made just before the write: plant one there.
+    const made = stub(
+      Deno,
+      "mkdir",
+      async (path: string | URL, options?: Deno.MkdirOptions) => {
+        await mkdir(path, options);
+        if (String(path) === `${dir}/spec`) {
+          await Deno.writeTextFile(`${dir}/${PROFILE}`, planted);
+        }
+      },
+    );
+    const records = stored(ctx);
+    try {
+      const e = await assertRejects(() => run(ctx), Error);
+      assertEquals(
+        e.message,
+        "spec/factory.json appeared while profile was running; nothing was " +
+          "written, run profile again.",
+      );
+    } finally {
+      made.restore();
+    }
+    assertEquals(made.calls.length > 0, true);
+    assertEquals(await Deno.readTextFile(`${dir}/${PROFILE}`), planted);
+    assertEquals(stored(ctx), records);
+    assertEquals(listed(ctx), false);
+  });
 });
 
 // Review H3: an app spec no starter can be made from is refused by its path

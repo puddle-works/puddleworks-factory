@@ -2746,11 +2746,18 @@ async function checkDraftTarget(
   await checkTarget(root, draft.repository);
 }
 
-/** Write text to path, creating its directory first when it names one. */
-async function writeFileIn(path: string, text: string): Promise<void> {
+/**
+ * Write text to path, creating its directory first when it names one. With
+ * createNew, a file already at path is an AlreadyExists error, not replaced.
+ */
+async function writeFileIn(
+  path: string,
+  text: string,
+  options: { createNew?: boolean } = {},
+): Promise<void> {
   const slash = path.lastIndexOf("/");
   if (slash > 0) await Deno.mkdir(path.slice(0, slash), { recursive: true });
-  await Deno.writeTextFile(path, text);
+  await Deno.writeTextFile(path, text, options);
 }
 
 /** A JSON file holding a list, each item checked against schema. */
@@ -6233,7 +6240,19 @@ export const model = {
             draft.modelType.split("/")[0],
             requestIds(files).ids,
           );
-          await writeSpec(root, [], [[PROFILE_FILE, starter]]);
+          // Never over one that appeared since the check (Y361).
+          await checkOutputPath(root, PROFILE_FILE);
+          try {
+            await writeFileIn(`${root}/${PROFILE_FILE}`, starter, {
+              createNew: true,
+            });
+          } catch (e) {
+            if (!(e instanceof Deno.errors.AlreadyExists)) throw e;
+            throw new Error(
+              `${PROFILE_FILE} appeared while profile was running; nothing ` +
+                "was written, run profile again.",
+            );
+          }
         } else {
           // One that parses is the builder's, even when readiness blocks it
           // (Y355); anything else is refused with readiness's reason (Y353).
