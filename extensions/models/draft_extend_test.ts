@@ -213,6 +213,67 @@ Deno.test("extend: writes the request's spec and plan in its own folder, and nev
   });
 });
 
+// #232, Y336 and Y338: an app with no builder profile gets a starter from
+// extend, serving its requests, and the plan says to complete it first.
+Deno.test("extend: an app with no profile gets a starter, and the plan says to complete it first", async () => {
+  await withApp("folders", async (dir, ctx) => {
+    await Deno.remove(`${dir}/spec/factory.json`);
+    await run(ctx, { outcomeSpec: await requestB() });
+    const after = await snapshot(dir);
+    const profile = JSON.parse(after["spec/factory.json"]);
+    assertEquals(profile.kind, "FactoryProfile");
+    assertEquals(profile.methods[0].serves, [A_ID, B_ID]);
+    assertEquals(
+      profile.methods[0].model,
+      `extensions/models/${NAME.replaceAll("-", "_")}.ts`,
+    );
+    // Readiness requires it from now on, as for an app render wrote one for.
+    assertEquals(
+      (ctx.store.get(NAME)!.files as string[]).includes("spec/factory.json"),
+      true,
+    );
+    const plan = after[`${B_DIR}/change-plan.v1.md`];
+    assertStringIncludes(plan, "## The builder profile");
+    assertStringIncludes(
+      plan,
+      "extend wrote a starter spec/factory.json: complete it before planning",
+    );
+    assertStringIncludes(
+      plan,
+      `- newMethods.model (unfinished): ${profile.newMethods.model}`,
+    );
+    assertStringIncludes(
+      plan,
+      `- INV1 (unfinished): ${profile.invariants[0].text}`,
+    );
+  });
+});
+
+Deno.test("extend: a profile already there is kept, and the plan quotes where code goes, what to reuse and its invariants", async () => {
+  await withApp("folders", async (dir, ctx) => {
+    const path = `${dir}/spec/factory.json`;
+    const mine = JSON.parse(await Deno.readTextFile(path));
+    mine.reuse = [{ path: "extensions/models/", what: "The vault walk" }];
+    mine.invariants = [{ id: "NO-WRITE", text: "Never edit the vault" }];
+    const text = JSON.stringify(mine, null, 2) + "\n";
+    await Deno.writeTextFile(path, text);
+    await run(ctx, { outcomeSpec: await requestB() });
+    const after = await snapshot(dir);
+    assertEquals(after["spec/factory.json"], text);
+    const plan = after[`${B_DIR}/change-plan.v1.md`];
+    assertStringIncludes(plan, "## The builder profile");
+    assertStringIncludes(plan, "From spec/factory.json:");
+    assertStringIncludes(
+      plan,
+      `- New methods' model: ${mine.newMethods.model}`,
+    );
+    assertStringIncludes(plan, "- Reuse extensions/models/: The vault walk");
+    assertStringIncludes(plan, "- NO-WRITE: Never edit the vault");
+    assertStringIncludes(plan, `Add request ${B_ID} to the serves`);
+    assertEquals(plan.includes("(unfinished)"), false);
+  });
+});
+
 // The change plan is written into the app's repo, which may be public one day,
 // so an email in the request's own text is hidden there as in the spec copy.
 Deno.test("extend: an email in the request's text is hidden in the change plan and the copy", async () => {

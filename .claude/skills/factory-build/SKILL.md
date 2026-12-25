@@ -348,7 +348,10 @@ each method that might do the job, judge five fit checks, true or false:
 
 For a method of one of our own extensions, also judge `home`: the request falls
 within that extension's stated domain (its `spec/app-spec.json` purpose), needs
-nothing on its out-of-scope list and breaks none of what it promises. A method
+nothing on its out-of-scope list and breaks none of what it promises. When its
+repo has a builder profile, `spec/factory.json`, judge against its `home`
+(`for`, and each `never` line) and its invariants too; `assess` takes your
+judgment, and never reads the profile itself. A method
 that fails a check can still be home: that is the change to make. Leave `home`
 out, or false, for anyone else's extension.
 
@@ -2302,7 +2305,19 @@ what the app is today; listed the request in `W/spec/app-spec.json`'s
 step 5 does before you commit. In an app built before
 requests had folders, it also moved the first request's files from `W/spec/`
 into that request's folder, as plain renames. It changes no code, tests,
-manifest or docs. On `failed`:
+manifest or docs.
+
+For an app with no builder profile, it also wrote a starter
+`W/spec/factory.json`, serving the app's first request and every request in
+its app spec, this one too, and listed it in the draft record, so readiness
+needs it from now on. Commit the starter on its own, as the branch's first
+commit, then complete it as step 5 says before you plan: the change plan's
+`## The builder profile` lists its values as unfinished. For an app that has a
+profile, extend leaves it as it is, and that section quotes where new code
+goes, what to reuse and its invariants; add this request to the `serves` of
+each method that does what it asks.
+
+On `failed`:
 
 | Message contains                              | Meaning                                                | What unblocks it                                                |
 | --------------------------------------------- | ------------------------------------------------------ | --------------------------------------------------------------- |

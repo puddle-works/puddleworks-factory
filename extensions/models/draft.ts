@@ -72,8 +72,10 @@ import {
   type ChangeAt,
   changePlan,
   extensionPlan,
+  type PlanProfile,
   specChanges,
 } from "../lib/revision.ts";
+import { parseFactoryProfile } from "../contracts/factory_profile_v1.ts";
 import {
   firstDirOf,
   FLAT_DIR,
@@ -1213,7 +1215,8 @@ locally; this repository has no GitHub CI requirement.`
 }
 
 /** The file name of the recipe workflow. */
-const recipeFileName = (n: Names) => `workflow-${n.slug}-recipe.yaml`;
+const recipeFileName = (n: { slug: string }) =>
+  `workflow-${n.slug}-recipe.yaml`;
 
 /** How to finish the recipe, or why there is none; empty when none was asked for. */
 function recipeSection(input: AppSpec, n: Names, fit: RecipeFit): string {
@@ -1462,17 +1465,7 @@ export function renderDraft(
       // The builder profile's starter (#232, ADR 0028), which the builder
       // completes; one already there is the builder's.
       path: PROFILE_FILE,
-      content: JSON.stringify(
-        starterProfile(input, {
-          extension: n.modelType,
-          model: `extensions/models/${n.fileBase}.ts`,
-          tests: `extensions/models/${n.fileBase}_test.ts`,
-          workflow: `workflows/workflow-${n.slug}.yaml`,
-          ...(recipeFits ? { recipe: `workflows/${recipeFileName(n)}` } : {}),
-        }, opts.serves ?? []),
-        null,
-        2,
-      ) + "\n",
+      content: starterText(input, scope, opts.serves ?? []),
       existing: "keep",
     },
     ...(recipeFits
@@ -2588,6 +2581,69 @@ async function sha256(text: string): Promise<string> {
 interface RepoFile {
   path: string;
   text: string;
+}
+
+/**
+ * The starter builder profile, as the file's text, for an app laid out as the
+ * draft lays it out (#232): render writes it with the draft, and extend for an
+ * app that has none.
+ */
+function starterText(input: AppSpec, scope: string, serves: string[]): string {
+  const ref = input.delivery.entryPointRef ?? input.name;
+  const slug = ref.startsWith(`${scope}/`) ? ref.slice(scope.length + 1) : ref;
+  const base = `extensions/models/${input.name.replaceAll("-", "_")}`;
+  const fit = recipeFit(input.specification);
+  const profile = starterProfile(input, {
+    extension: `${scope}/${input.name}`,
+    model: `${base}.ts`,
+    tests: `${base}_test.ts`,
+    workflow: `workflows/workflow-${slug}.yaml`,
+    ...(fit && "pattern" in fit
+      ? { recipe: `workflows/${recipeFileName({ slug })}` }
+      : {}),
+  }, [...new Set(serves)]);
+  return JSON.stringify(profile, null, 2) + "\n";
+}
+
+/**
+ * The app's builder profile as extend finds it: the starter to write when the
+ * checkout has none, and what the change plan says of it (#232, Y338).
+ */
+async function profileFor(
+  root: string,
+  files: RepoFile[],
+  app: AppSpec,
+  { scope, serves }: { scope: string; serves: string[] },
+): Promise<{ starter: string | null; plan: PlanProfile }> {
+  const there = files.find((f) => f.path === PROFILE_FILE);
+  let present = there !== undefined;
+  if (!present) {
+    try {
+      await Deno.lstat(`${root}/${PROFILE_FILE}`);
+      present = true; // there, but not a file read: readiness says why
+    } catch { /* none */ }
+  }
+  if (!present) {
+    const starter = starterText(app, scope, serves);
+    const parsed = parseFactoryProfile(JSON.parse(starter));
+    return {
+      starter,
+      plan: parsed.ok
+        ? { kind: "starter", profile: parsed.profile }
+        : { kind: "broken" },
+    };
+  }
+  let value: unknown = null;
+  try {
+    value = JSON.parse(there?.text ?? "");
+  } catch { /* broken */ }
+  const parsed = parseFactoryProfile(value);
+  return {
+    starter: null,
+    plan: parsed.ok ? { kind: "kept", profile: parsed.profile } : {
+      kind: "broken",
+    },
+  };
 }
 
 /**
@@ -5754,6 +5810,16 @@ export const model = {
               `so nothing was written:\n- ${checked.problems.join("\n- ")}`,
           );
         }
+        // The builder profile (#232): a starter for an app with none, the
+        // first thing on the branch, which the plan says to complete first;
+        // one already there is the builder's, and the plan quotes it (Y338).
+        const profile = await profileFor(root, files, checked.spec, {
+          scope: draft.data.modelType.split("/")[0],
+          serves: [
+            ...(firstId ? [firstId] : []),
+            ...(checked.spec.requests ?? []).map((r) => r.id),
+          ],
+        });
         const examples = now.specification.recipe?.examples ?? [];
         const record = checkedResource("requests", {
           name: args.name,
@@ -5805,9 +5871,11 @@ export const model = {
               },
               withoutPeople(now),
               where,
+              profile.plan,
             ),
           ]);
         }
+        if (profile.starter) writes.unshift([PROFILE_FILE, profile.starter]);
         if (!old) {
           writes.push([
             `${dir}/outcome-spec.v${to}.json`,
@@ -5816,14 +5884,22 @@ export const model = {
         }
         await writeSpec(root, moves, writes);
         const handles = [];
-        if (adopted) {
+        // A starter extend wrote is required from now on (Y337), as one
+        // render wrote is: the draft record lists it.
+        const listed = profile.starter &&
+            !draft.data.files.includes(PROFILE_FILE)
+          ? { ...draft.data, files: [...draft.data.files, PROFILE_FILE] }
+          : null;
+        if (adopted || listed) {
           handles.push(
             await context.writeResource(
               "draft",
               args.name,
-              checkedResource("draft", adopted),
+              checkedResource("draft", listed ?? adopted!),
             ),
           );
+        }
+        if (adopted) {
           context.logger.info(
             "Adopted {name} from {targetDir}, on adopt=true: its draft record " +
               "is from the checkout's manifest.yaml and spec/app-spec.json",
