@@ -7,7 +7,7 @@ Accepted (2026-12-25), for
 part 2. It takes option (a) of each open question the proposal had (Y332 a to
 Y335 a). Part 1 (Y320 a) is decided and stays as it is.
 
-It ships in 2026.12.25.2, one release with ADRs 0026 to 0031 (Y345 a).
+It ships in 2026.12.25.2, one release with ADRs 0024 to 0031 (Y345 a).
 
 ## Context
 

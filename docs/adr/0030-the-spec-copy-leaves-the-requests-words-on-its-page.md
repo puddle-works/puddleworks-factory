@@ -6,7 +6,7 @@ Accepted (2026-12-25), for
 [puddleworks-factory#233](https://github.com/puddle-works/puddleworks-factory/issues/233),
 split out of #225. It takes option (a) of the question about it (Y342 a).
 
-It ships in 2026.12.25.2, one release with ADRs 0026 to 0031 (Y345 a).
+It ships in 2026.12.25.2, one release with ADRs 0024 to 0031 (Y345 a).
 
 ## Context
 

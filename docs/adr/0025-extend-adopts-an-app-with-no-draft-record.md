@@ -2,8 +2,8 @@
 
 ## Status
 
-Accepted (2026-12-25), for Factory 2026.12.25.1. It answers the two open
-questions of
+Accepted (2026-12-25), for Factory 2026.12.25.1, which was not published; it
+ships in 2026.12.25.2 (Y345 a). It answers the two open questions of
 [puddleworks-factory#231](https://github.com/puddle-works/puddleworks-factory/issues/231),
 split out of #168.
 
