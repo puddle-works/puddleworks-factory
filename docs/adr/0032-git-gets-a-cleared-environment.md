@@ -51,9 +51,13 @@ proxy or a CA certificate store given by environment variables.
 - A git setting in the environment can't point a check at another repo. Tests
   set `GIT_DIR` and `GIT_WORK_TREE` to another repo for `round`, `visibility`,
   the history check, `result`'s tie and its replacement-checkout check, and a
-  test checks which variables the history check's git receives.
-- Settings in `~/.gitconfig` and `~/.ssh` still apply, through `HOME`, so a
-  credential helper or ssh key set there still works for the fetch.
+  test checks which variables the history check's git receives, and another
+  checks the exact names `checkoutEnv` gives the other reads.
+- Because `HOME` passes through, the user's global git config (`~/.gitconfig`)
+  still reaches every git in decision 1, the local reads as well as the history
+  check, so a credential helper or other setting there still applies.
+- ssh finds `~/.ssh` from the password database, not through `HOME`, so an ssh
+  key or `~/.ssh/config` still works for the fetch whatever `HOME` is.
 - Someone who reaches origin only through `GIT_SSH_COMMAND` or `GIT_ASKPASS` in
   the environment must put that in `~/.gitconfig` or `~/.ssh/config` instead.
 - A variable git or ssh needs that isn't in the list doesn't reach them; adding
