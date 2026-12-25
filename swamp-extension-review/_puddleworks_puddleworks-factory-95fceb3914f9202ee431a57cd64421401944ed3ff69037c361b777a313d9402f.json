@@ -1,0 +1,82 @@
+{
+  "extension": "@puddleworks/puddleworks-factory",
+  "version": "2026.12.25.2",
+  "reviewedAt": "2026-12-25T21:09:15Z",
+  "dimensions": [
+    {
+      "id": "credentials-secrets",
+      "verdict": "pass",
+      "note": "Release head 1b4eba536584bc34e873e2db58a64aced772f3ac (branch puck/factory-stack-236, content hash 95fceb39..., matched by two fresh-clone dry runs). The coordinator's signed-in git-history-secrets run on this head found 0 findings over 584 commits, with 14 allowed (cited from the coordinator's report; this reviewer stayed signed out and did not rerun it). Match-only scans of the added lines of every stack delta (8b52cad..c411054, c411054..a74de7a, a74de7a..f6466d0, f6466d0..02d44fb, 02d44fb..1b4eba5) found 0 key, PEM, token or home-path shapes; the only emails are fixture @x.io/@example.com addresses. checkPushRequest never echoes git's output (a configured URL could hold a credential), and the pushCheck record is refused if it can't be written without sensitive data (draft.ts:4115-4118). #235's H1 keeps the checkout path out of a failed git's refusal. tieGit runs git with only PATH, HOME and GIT_CEILING_DIRECTORIES (draft.ts:1760-1768)."
+    },
+    {
+      "id": "logging-quality",
+      "verdict": "pass",
+      "note": "pushCheck logs its start and outcome and no URL (test 'pushCheck: logs its start and its outcome, and no URL' passes at the head). round logs why a committed report is passed over (#161). Refusals name the fix in plain words: round's 'names version ... needs the next version', readiness's 'Builder profile: none ...' summary line, result's 'Nothing was recorded', and 'manifest.yaml is a folder in the checkout ...' with no machine path. The per-branch reviews of #220 68ce91b, #232 ea27fcc, #225p2 5847665, #233 9613614, #235 2e8e07c and #236 cc61f74 checked each branch's log and refusal text; this reviewer's stack reviews found no change to them from combining."
+    },
+    {
+      "id": "error-handling",
+      "verdict": "pass",
+      "note": "Every refusal reviewed on the stack fails before any write. round refuses unless version-exists is the dry run's only blocker, the version is the recorded publish, the last round of it has this hash and every shipped tag matches its request's record (mutants Q1, Q2, Q8, R1, R2 caught at c411054). result's recheck (checkDraftTarget/checkTarget, draft.ts:5303-5304) runs before any git or swamp; then readyProblem (:1626), the tie and the Y344 clean and unchecked-flag checks (mutants T2-T6 caught at f6466d0). Amp apps accept no dry-run warnings, even with a ci.yml (audit matrix and mutant X1 caught at a74de7a). A folder at manifest.yaml is refused before adoption reads it (#236)."
+    },
+    {
+      "id": "testing-completeness",
+      "verdict": "pass",
+      "note": "Full suite at 02d44fb, offline (unshare -rn), deno 2.9.7, deno test -A --permit-no-files as CI: 1158 passed, 2 failed, both environmental (no zsh on the reviewer's machine; a file-permission test run as mapped root). With the 13 zsh variants not registered there, that is 1173, the builder's count. 1b4eba5 changes only ADR prose. deno fmt --check and deno check clean; deno lint 113, unchanged. Mutants across the stack reviews: 12/13 at c411054 (the survivor, X1, was then killed by a74de7a's test), 2/2 at a74de7a, 5/6 at f6466d0 (the survivor, T1, was killed by 02d44fb's new test, confirmed). Probes through the real methods: back to ready for GitHub and Amp; an app published by the pre-#232 Factory and brought back by the stack's (not blocked); a profile emptied and refilled after a publish. Known low gap, filed as #240 and out of scope: the pushCheck test at draft_test.ts:1417 reads the user's global git config (a false failure with two github.com insteadOf keys, reproduced; no false pass). The tests' general stand-in store still accepts 'latest'. Two tests (draft_extend_test.ts:1553, draft_reuse_test.ts:263) use a store that refuses it, as swamp does."
+    },
+    {
+      "id": "idempotency-resilience",
+      "verdict": "pass",
+      "note": "round answers the same content with the same round and, on the back-to-ready path, records nothing and counts nothing (republish_test reviewAgain asserts the rounds are unchanged; probe S2 kept rounds.length 1 across two answers). render and extend keep an existing spec/factory.json and factory-test.json, even with overwrite=true (a74de7a test, mutant G5m caught). extend's starter is written only when no profile is there. revise compares withoutPeople copies, so an old copy and a new ON_PAGE copy compare equal."
+    },
+    {
+      "id": "api-contracts",
+      "verdict": "pass",
+      "note": "New contract puddleworks.dev/factory-profile/v1 (docs/contracts/factory-profile.md and its example) agrees with factory_profile_v1.ts and ADR 0028. build-result/v2 gains optional pushedCommit, never with pullRequest. The new pushCheck method's arguments are strict (branch, head as a 40- or 64-hex commit, destination). The dry-run reading of accepted warnings matches publish.sh for GitHub and accepts none for Amp. Not run against real swamp (reviewers stay signed out). The coordinator's signed-in dry run reported 2026.12.25.2 with no failures, 4 accepted deno-command warnings and only the missing review report as a warning."
+    },
+    {
+      "id": "resource-management",
+      "verdict": "pass",
+      "note": "The stack's new git calls go through gitRunner, with stdin null and a timeout (git.ts:22-56). tieGit clears the environment. swamp calls go through the existing runner. Tests remove their temp checkouts in finally blocks. The per-branch reviews found no leaked process, socket or handle, and the stack reviews found none added by combining."
+    },
+    {
+      "id": "published-surface-hygiene",
+      "verdict": "pass",
+      "note": "FB-009 across the release: README, SKILL and ADRs 0024-0031 were checked against the code at each stack step. Fixed in the stack: ADR 0029's list of what ships (a74de7a); the README now says only a GitHub app accepts ci.yml warnings and an Amp project accepts none (a74de7a); render's description now lists factory-test.json (a74de7a); ADRs 0024 and 0025 now say 2026.12.25.1 was not published and ships in 2026.12.25.2 (1b4eba5). Nothing else in the tree says 2026.12.25.1 shipped, except the correct upgrade history (draft.ts:4692, web.ts:178-180). prose-term-lint on this head: 1 finding, the known recurring SKILL.md:708 [puddle] term (cited from the coordinator's signed-in run; not rerun). ADRs 0026-0031 each have Status, Context, Decision and Consequences. No new prose names the owner, a host or a home path."
+    },
+    {
+      "id": "schema-strictness",
+      "verdict": "pass",
+      "note": "The new schemas are strict where they take outside input: FactoryProfileSchema and its parts are z.strictObject, and factory-test.json's config is z.strictObject with permissions limited to LOCAL_PERMISSION. PushCheckArgsSchema pins head and destination shapes. Widened only on purpose: repoVisibility adds 'unknown'. Optional additions are pushedCommit, adopted/renderedAt, targetDir and adopt (default false). typeScope is unchanged: required, with no default. No instance setting was added, so swamp's injected settings meet no new strict schema."
+    },
+    {
+      "id": "lifetime-gc",
+      "verdict": "na",
+      "note": "No dimension-specific code in this release: no records expire and nothing is collected. The new pushCheck resource is one record per app name, overwritten by the next check."
+    },
+    {
+      "id": "crud-completeness",
+      "verdict": "na",
+      "note": "The release adds one record type (push-check.<name>) written by pushCheck and read by the push steps, and no delete or list operations. The dimension doesn't apply to these records."
+    },
+    {
+      "id": "preflight-checks",
+      "verdict": "pass",
+      "note": "Every method still refuses a missing typeScope before any read, write or call. result rechecks the checkout against the draft's approved repository before any git or swamp (draft.ts:5303-5304), and nothing in #235 reads git or runs swamp before that (checked at f6466d0). round refuses an unclean checkout and every dry-run blocker before starting a round. pushCheck rechecks branch, head and git's effective push destination before a person pushes, and refuses remote.origin.push or mirror settings. extend refuses a folder at manifest.yaml before adoption reads it. No setting was made required, so the stale-instance case doesn't arise."
+    },
+    {
+      "id": "instance-names",
+      "verdict": "pass",
+      "note": "The only new data name is pushCheck's 'push-check.' + name (names.ts:30, draft.ts:4120-4123), which is never 'latest'. App names equal to swamp's reserved 'latest' are refused before writing (names.ts:37-50; draft_extend_test.ts:1553 and draft_reuse_test.ts:263 use stores that refuse it, as swamp does). The general stand-in store in other tests still accepts 'latest', unchanged from 2026.12.24.8."
+    },
+    {
+      "id": "data-access",
+      "verdict": "pass",
+      "note": "The released code reads only the build's own checkout, its records and swamp's dry run and quality. #233's spec copy keeps request.initialDescription and currentProcess on the request's page and names askers by role, so the public app repo gets neither (mutants M15b, M16 and the JQ_WHITESPACE drift mutants caught at c411054). The tie reads git only in the checked checkout: no repo above it (GIT_CEILING_DIRECTORIES, now tested by 02d44fb) and no GIT_DIR/GIT_WORK_TREE (clearEnv). checkPushRequest honours global and system insteadOf on purpose, because git applies them to the real push."
+    },
+    {
+      "id": "version-upgrades",
+      "verdict": "pass",
+      "note": "manifest.yaml:3, the draft model's version (draft.ts:4144), the web model's version (web.ts:29) and both models' last upgrade entries (draft.ts:4703, web.ts:185) all say 2026.12.25.2. From 2026.12.24.8, swamp runs the 2026.12.25.1 and 2026.12.25.2 entries. Both are identity upgrades (old => old) and say no data migration. That is true by schema comparison with main 23f696c: the only new stored resource is pushCheck, repoVisibility gains 'unknown', and every other change is optional, so every 2026.12.24.8 record still parses. The draft entry's description accurately lists #220, #232, #225 part 2, #233, #235 and #236. Real-swamp upgrade runs were not made (reviewer signed out)."
+    }
+  ]
+}
