@@ -186,3 +186,45 @@ export function checkoutInHand(
   return later?.targetDir ??
     (store.get(name) as { targetDir: string }).targetDir;
 }
+
+/**
+ * Record a ready readiness check of the build in hand of app `name` at
+ * `version`, as readiness writes one after the latest render or adoption: a
+ * build result records a published version only for a build that was ready
+ * (#235). A reuse build's checkout is the one its reuse record names.
+ */
+export function readyInHand(
+  store: {
+    get(key: string): unknown;
+    set(key: string, value: Record<string, unknown>): unknown;
+  },
+  name: string,
+  version: string,
+): void {
+  const recorded = store.get(`requests-${name}`) as {
+    building?: string | null;
+    requests?: Array<{ id: string }>;
+  } | undefined;
+  const later = recorded?.requests?.find((r) => r.id === recorded.building);
+  store.set(later ? `readiness-${name}.${later.id}` : `readiness-${name}`, {
+    name,
+    targetDir: store.get(name)
+      ? checkoutInHand(store, name)
+      : (store.get(`reuse-${name}`) as { targetDir: string }).targetDir,
+    ...(later ? { request: later.id } : {}),
+    ready: true,
+    package: null,
+    version,
+    visibility: null,
+    recommendation: null,
+    reviewFile: "",
+    review: null,
+    criteria: [],
+    blockers: [],
+    contentHash: "c0ffee",
+    summary: "",
+    pullRequest: null,
+    commit: null,
+    assessedAt: new Date(Date.now() + 60_000).toISOString(),
+  });
+}

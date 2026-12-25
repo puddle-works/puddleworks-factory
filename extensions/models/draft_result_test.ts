@@ -297,10 +297,11 @@ Deno.test("result: a spec with no source gives a build result with none", async 
 });
 
 Deno.test("result: records the published version and visibility", async () => {
-  await withDraft(async (_dir, ctx) => {
+  await withDraft(async (dir, ctx) => {
     using _registry = stubRegistry(
       fakeRegistry({ public: { [PKG]: ["2026.10.26.1"] } }),
     );
+    readinessListing(ctx, dir, []);
     await model.methods.result.execute(
       resultArgs({
         publishedVersion: "2026.10.26.1",
@@ -498,7 +499,13 @@ function readinessListing(
   ctx: ReturnType<typeof makeContext>,
   dir: string,
   afterPublish: string[],
-  { ready = true, version = "2026.10.26.1", minutes = 1 } = {},
+  {
+    ready = true,
+    version = "2026.10.26.1",
+    minutes = 1,
+    blockers = [] as string[],
+    contentHash = "c0ffee" as string | null | undefined,
+  } = {},
 ) {
   ctx.store.set("readiness-obsidian-puddle-scanner", {
     name: "obsidian-puddle-scanner",
@@ -511,8 +518,9 @@ function readinessListing(
     reviewFile: "",
     review: null,
     criteria: [],
-    blockers: [],
+    blockers,
     afterPublish,
+    ...(contentHash === undefined ? {} : { contentHash }),
     summary: "",
     pullRequest: PR,
     commit: null,
@@ -565,68 +573,6 @@ Deno.test("result: a check readiness listed for after publishing can't be droppe
     );
     await model.methods.result.execute(published, ctx);
     assertEquals(ctx.writes.length, before + 1);
-  });
-});
-
-Deno.test("result: what readiness listed for the published version holds, from before a render too", async () => {
-  await withDraft(async (dir, ctx) => {
-    using _registry = stubRegistry(
-      fakeRegistry({ public: { [PKG]: ["2026.10.26.1"] } }),
-    );
-    const published = resultArgs({
-      publishedVersion: "2026.10.26.1",
-      publishedVisibility: "public",
-    });
-    const before = ctx.writes.length;
-    // Readiness of this version from before the latest render, no map.
-    readinessListing(ctx, dir, ["AC9"], { minutes: -60 });
-    const err = await assertRejects(
-      () => model.methods.result.execute(published, ctx),
-      Error,
-    );
-    assertStringIncludes(err.message, "AC9");
-    assertEquals(ctx.writes.length, before);
-    // Readiness of another version since the render: this build is that
-    // version, so 2026.10.26.1 wasn't published from it (ADR 0022).
-    readinessListing(ctx, dir, ["AC9"], { version: "2026.10.25.1" });
-    const other = await assertRejects(
-      () => model.methods.result.execute(published, ctx),
-      Error,
-      "publishedVersion 2026.10.26.1 is not the version this build is (2026.10.25.1, which readiness checked)",
-    );
-    assertStringIncludes(other.message, "run readiness on the build that was");
-    assertEquals(ctx.writes.length, before);
-    // Readiness of this version that listed nothing more holds.
-    readinessListing(ctx, dir, []);
-    await model.methods.result.execute(published, ctx);
-    assertEquals(ctx.writes.length, before + 1);
-  });
-});
-
-Deno.test("result: another version's after-publishing list from before the render doesn't hold this build", async () => {
-  await withDraft(async (dir, ctx) => {
-    using _registry = stubRegistry(
-      fakeRegistry({ public: { [PKG]: ["2026.10.26.1"] } }),
-    );
-    // Readiness checked 2026.10.25.1, listing AC9, before the build was
-    // rendered again as 2026.10.26.1: its list is that version's.
-    readinessListing(ctx, dir, ["AC9"], {
-      version: "2026.10.25.1",
-      minutes: -60,
-    });
-    const before = ctx.writes.length;
-    await model.methods.result.execute(
-      resultArgs({
-        publishedVersion: "2026.10.26.1",
-        publishedVisibility: "public",
-      }),
-      ctx,
-    );
-    assertEquals(ctx.writes.length, before + 1);
-    assertEquals(
-      (ctx.store.get(RESULT) as { published: unknown }).published,
-      { version: "2026.10.26.1", visibility: "public" },
-    );
   });
 });
 
@@ -714,49 +660,114 @@ async function refused(
   return e;
 }
 
-Deno.test("result: with no readiness since the render, a version the manifest doesn't say is refused", async () => {
+// #235: a published version is recorded only for a build whose latest
+// readiness check since the render is at that version and ready, with the
+// content hash it checked.
+Deno.test("result: with publishedVersion, no readiness check since the render is refused", async () => {
+  await withDraft(async (dir, ctx) => {
+    const reg = fakeRegistry({ public: { [PKG]: ["2026.10.26.1"] } });
+    const e = await refused(
+      ctx,
+      () => publishAs(ctx, reg, "2026.10.26.1", "public"),
+      "No readiness check of obsidian-puddle-scanner since its latest draft",
+    );
+    assertStringIncludes(e.message, "run readiness");
+    // One from before the latest render is of another build.
+    readinessListing(ctx, dir, [], { minutes: -60 });
+    await refused(
+      ctx,
+      () => publishAs(ctx, reg, "2026.10.26.1", "public"),
+      "No readiness check of obsidian-puddle-scanner since its latest draft",
+    );
+  });
+});
+
+Deno.test("result: with publishedVersion, a readiness check at another version is refused", async () => {
   await withDraft(async (dir, ctx) => {
     // The registry lists both: it only says that some version exists.
     const reg = fakeRegistry({
       public: { [PKG]: ["2026.10.26.1", "2026.10.26.2"] },
     });
-    const e = await refused(
-      ctx,
-      () => publishAs(ctx, reg, "2026.10.26.2", "public"),
-      "publishedVersion 2026.10.26.2 is not the version this build is (2026.10.26.1, in ",
-    );
-    assertStringIncludes(e.message, `${dir}/manifest.yaml`);
-    // Readiness from before the latest render is of another build.
-    readinessListing(ctx, dir, [], { version: "2026.10.26.2", minutes: -60 });
+    readinessListing(ctx, dir, []);
     await refused(
       ctx,
       () => publishAs(ctx, reg, "2026.10.26.2", "public"),
-      "(2026.10.26.1, in ",
-    );
-    // A manifest that can't be read says no version.
-    await Deno.remove(`${dir}/manifest.yaml`);
-    await refused(
-      ctx,
-      () => publishAs(ctx, reg, "2026.10.26.1", "public"),
-      "(none can be read)",
+      "publishedVersion 2026.10.26.2 is not the version this build is (2026.10.26.1, which readiness checked)",
     );
   });
 });
 
+Deno.test("result: with publishedVersion, a readiness check that isn't ready is refused, naming its blockers", async () => {
+  await withDraft(async (dir, ctx) => {
+    const reg = fakeRegistry({ public: { [PKG]: ["2026.10.26.1"] } });
+    readinessListing(ctx, dir, [], {
+      ready: false,
+      blockers: ["first", "second", "third", "fourth", "fifth"],
+    });
+    const e = await refused(
+      ctx,
+      () => publishAs(ctx, reg, "2026.10.26.1", "public"),
+      "The latest readiness check of obsidian-puddle-scanner, at 2026.10.26.1, isn't ready: 5 blockers",
+    );
+    assertStringIncludes(e.message, "first; second; third; and 2 more");
+    assertEquals(e.message.includes("fourth"), false);
+    // One blocker is said whole, with no count of more.
+    readinessListing(ctx, dir, [], { ready: false, blockers: ["only this"] });
+    const one = await refused(
+      ctx,
+      () => publishAs(ctx, reg, "2026.10.26.1", "public"),
+      "isn't ready: 1 blocker: only this.",
+    );
+    assertEquals(one.message.includes("more"), false);
+  });
+});
+
+Deno.test("result: with publishedVersion, a readiness check with no content hash is refused", async () => {
+  await withDraft(async (dir, ctx) => {
+    const reg = fakeRegistry({ public: { [PKG]: ["2026.10.26.1"] } });
+    // A record from before readiness kept the hash has none; null is none.
+    for (const contentHash of [undefined, null]) {
+      readinessListing(ctx, dir, [], { contentHash: null });
+      const record = ctx.store.get("readiness-obsidian-puddle-scanner")!;
+      if (contentHash === undefined) delete record.contentHash;
+      await refused(
+        ctx,
+        () => publishAs(ctx, reg, "2026.10.26.1", "public"),
+        "records no content hash",
+      );
+    }
+  });
+});
+
+// Step 13's result for a build that wasn't published reads no readiness.
+Deno.test("result: without publishedVersion, a readiness check that isn't ready doesn't stop it", async () => {
+  await withDraft(async (dir, ctx) => {
+    readinessListing(ctx, dir, [], {
+      ready: false,
+      blockers: ["not reviewed"],
+      contentHash: null,
+    });
+    await model.methods.result.execute(resultArgs(), ctx);
+    assertEquals(ctx.store.has(RESULT), true);
+  });
+});
+
 Deno.test("result: the build's version is matched whole, not as a prefix", async () => {
-  await withDraft(async (_dir, ctx) => {
+  await withDraft(async (dir, ctx) => {
+    readinessListing(ctx, dir, []);
     // The manifest says 2026.10.26.1; 2026.10.26.10 is listed, but isn't it.
     const reg = fakeRegistry({ public: { [PKG]: ["2026.10.26.10"] } });
     await refused(
       ctx,
       () => publishAs(ctx, reg, "2026.10.26.10", "public"),
-      "publishedVersion 2026.10.26.10 is not the version this build is (2026.10.26.1, in ",
+      "publishedVersion 2026.10.26.10 is not the version this build is (2026.10.26.1, which readiness checked)",
     );
   });
 });
 
 Deno.test("result: a public version the registry lists is recorded, on any page of the list", async () => {
-  await withDraft(async (_dir, ctx) => {
+  await withDraft(async (dir, ctx) => {
+    readinessListing(ctx, dir, []);
     const older = Array.from({ length: 4 }, (_, i) => `2026.10.2${i}.1`);
     const reg = fakeRegistry({
       public: { [PKG]: ["2026.10.26.2", ...older, "2026.10.26.1"] },
@@ -774,7 +785,8 @@ Deno.test("result: a public version the registry lists is recorded, on any page 
 });
 
 Deno.test("result: a public version the registry doesn't list is refused", async () => {
-  await withDraft(async (_dir, ctx) => {
+  await withDraft(async (dir, ctx) => {
+    readinessListing(ctx, dir, []);
     // Newer and older versions are there, but not this one: exactly.
     const reg = fakeRegistry({
       public: { [PKG]: ["2026.10.26.2", "2026.10.25.1", "2026.10.26.10"] },
@@ -804,6 +816,7 @@ Deno.test("result: a public version is matched whole, not as a prefix of another
   ) {
     await withDraft(async (dir, ctx) => {
       await builtAs(dir, version);
+      readinessListing(ctx, dir, [], { version: version });
       await refused(
         ctx,
         () =>
@@ -821,7 +834,8 @@ Deno.test("result: a public version is matched whole, not as a prefix of another
 
 Deno.test("result: a registry that answers 500 or redirects is unclear, and is never followed", async () => {
   for (const status of [500, 302]) {
-    await withDraft(async (_dir, ctx) => {
+    await withDraft(async (dir, ctx) => {
+      readinessListing(ctx, dir, []);
       const asked: Array<RequestInit | undefined> = [];
       using _fetch = stub(io, "fetch", (_url: string, init?: RequestInit) => {
         asked.push(init);
@@ -858,6 +872,7 @@ Deno.test("result: a private version is compared part by part as numbers, and mu
   // 2026.10.26.10 is newer than 2026.10.26.9, though it sorts first as text.
   await withDraft(async (dir, ctx) => {
     await builtAs(dir, "2026.10.26.10");
+    readinessListing(ctx, dir, [], { version: "2026.10.26.10" });
     await refused(
       ctx,
       () =>
@@ -872,6 +887,7 @@ Deno.test("result: a private version is compared part by part as numbers, and mu
   });
   await withDraft(async (dir, ctx) => {
     await builtAs(dir, "2026.10.26.9");
+    readinessListing(ctx, dir, [], { version: "2026.10.26.9" });
     await publishAs(
       ctx,
       fakeRegistry({ private: { [PKG]: "2026.10.26.10" } }),
@@ -886,6 +902,7 @@ Deno.test("result: a private version is compared part by part as numbers, and mu
   // A version swamp can't be compared with is refused before swamp is asked.
   await withDraft(async (dir, ctx) => {
     await builtAs(dir, "1.2.3");
+    readinessListing(ctx, dir, [], { version: "1.2.3" });
     const reg = fakeRegistry({ private: { [PKG]: "9999.12.31.1" } });
     await refused(
       ctx,
@@ -898,7 +915,8 @@ Deno.test("result: a private version is compared part by part as numbers, and mu
 
 Deno.test("result: a private version at or below the latest swamp reports is recorded", async () => {
   for (const latest of ["2026.10.26.1", "2026.10.26.2", "2026.11.1.1"]) {
-    await withDraft(async (_dir, ctx) => {
+    await withDraft(async (dir, ctx) => {
+      readinessListing(ctx, dir, []);
       const reg = fakeRegistry({ private: { [PKG]: latest } });
       await publishAs(ctx, reg, "2026.10.26.1", "private");
       assertEquals(
@@ -921,7 +939,8 @@ Deno.test("result: a private version newer than the latest swamp reports, or wit
       [null, "no published version"],
     ] as const
   ) {
-    await withDraft(async (_dir, ctx) => {
+    await withDraft(async (dir, ctx) => {
+      readinessListing(ctx, dir, []);
       const reg = fakeRegistry({ private: { [PKG]: latest } });
       await refused(
         ctx,
@@ -934,7 +953,8 @@ Deno.test("result: a private version newer than the latest swamp reports, or wit
 
 Deno.test("result: when the registry can't be asked or answers unclearly, nothing is recorded and it says to run again", async () => {
   for (const visibility of ["public", "private"] as const) {
-    await withDraft(async (_dir, ctx) => {
+    await withDraft(async (dir, ctx) => {
+      readinessListing(ctx, dir, []);
       const reg = fakeRegistry({ down: true });
       const e = await refused(
         ctx,
@@ -951,7 +971,8 @@ Deno.test("result: when the registry can't be asked or answers unclearly, nothin
     });
   }
   // A list or a version swamp gives that can't be read.
-  await withDraft(async (_dir, ctx) => {
+  await withDraft(async (dir, ctx) => {
+    readinessListing(ctx, dir, []);
     using _fetch = stub(
       io,
       "fetch",

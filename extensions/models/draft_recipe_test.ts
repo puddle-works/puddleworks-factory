@@ -7,7 +7,11 @@
  *
  * @module
  */
-import { assertEquals, assertStringIncludes } from "jsr:@std/assert@1.0.19";
+import {
+  assertEquals,
+  assertRejects,
+  assertStringIncludes,
+} from "jsr:@std/assert@1.0.19";
 import { parse } from "jsr:@std/yaml@1.0.12";
 import { model, renderDraft } from "./draft.ts";
 import { DRAFT_LINE, recipeFromWorkflow } from "../lib/recipes.ts";
@@ -19,6 +23,7 @@ import {
   builtAs,
   cleanHistory,
   NAMES_FILE,
+  readyInHand,
 } from "../lib/target_testing.ts";
 import {
   fakeQuality,
@@ -483,7 +488,23 @@ Deno.test("recipe through the model: readiness checks it and the build result re
   assertEquals(calls.filter((c) => c.includes("match")).length, 2);
 });
 
+/**
+ * The build in hand passed readiness, as a published build did (#235): its
+ * latest check, if any, keeps the checkout and recipe it found.
+ */
+const passed = (ctx: ReturnType<typeof makeContext>) => {
+  const checked = ctx.store.get("readiness-my-app");
+  if (!checked) return readyInHand(ctx.store, "my-app", "2026.12.03.1");
+  ctx.store.set("readiness-my-app", {
+    ...checked,
+    ready: true,
+    blockers: [],
+    contentHash: "c0ffee",
+  });
+};
+
 const publishedResult = async (ctx: ReturnType<typeof makeContext>) => {
+  passed(ctx);
   const warnings: string[] = [];
   ctx.logger.warning = (...args: unknown[]) =>
     void warnings.push(JSON.stringify(args));
@@ -653,6 +674,7 @@ const publishedWith = async (
   ctx: ReturnType<typeof makeContext>,
   examples: Array<{ phrase: string; passed: boolean }>,
 ) => {
+  passed(ctx);
   const warnings: string[] = [];
   ctx.logger.warning = (...args: unknown[]) =>
     void warnings.push(JSON.stringify(args));
@@ -810,7 +832,7 @@ Deno.test("recipe through the model: two recipes with one id leave the recipes o
   });
 });
 
-Deno.test("recipe through the model: a blank whenEmpty blocks readiness, and no recipe is reported", async () => {
+Deno.test("recipe through the model: a blank whenEmpty blocks readiness, so no published result is recorded", async () => {
   const base = spec().specification.recipe;
   await drafted(
     spec({ recipe: { ...base, whenEmpty: "" } }),
@@ -818,16 +840,21 @@ Deno.test("recipe through the model: a blank whenEmpty blocks readiness, and no 
       await finish(dir);
       const readiness = await readinessOf(dir, ctx);
       assertStringIncludes(readiness.blockers.join(" "), "no empty answer");
-      await model.methods.result.execute(
-        model.methods.result.arguments.parse({
-          name: "my-app",
-          buildRef: "draft/my-app",
-          publishedVersion: "2026.12.03.1",
-          publishedVisibility: "private",
-        }),
-        ctx,
+      await assertRejects(
+        () =>
+          model.methods.result.execute(
+            model.methods.result.arguments.parse({
+              name: "my-app",
+              buildRef: "draft/my-app",
+              publishedVersion: "2026.12.03.1",
+              publishedVisibility: "private",
+            }),
+            ctx,
+          ),
+        Error,
+        "no empty answer",
       );
-      assertEquals("recipe" in ctx.store.get("build-result-my-app")!, false);
+      assertEquals(ctx.store.has("build-result-my-app"), false);
     },
   );
 });

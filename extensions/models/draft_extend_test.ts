@@ -21,6 +21,7 @@ import {
   builtAs,
   checkoutInHand,
   cleanHistory,
+  readyInHand,
 } from "../lib/target_testing.ts";
 import { roundRecord } from "../lib/evidence_testing.ts";
 import { outcomeSpecHash } from "../lib/spec_source.ts";
@@ -110,6 +111,7 @@ async function snapshot(dir: string): Promise<Record<string, string>> {
 const publish = async (ctx: Ctx, version = "2026.11.10.1") => {
   // The checkout in hand is the build published as `version`.
   await builtAs(checkoutInHand(ctx.store, NAME), version);
+  readyInHand(ctx.store, NAME, version);
   return model.methods.result.execute(
     model.methods.result.arguments.parse({
       name: NAME,
@@ -305,6 +307,7 @@ Deno.test("extend: records the request as the one being built, and leaves the fi
     assertEquals([...ctx.store.keys()].sort(), [
       `build-result-${NAME}`,
       NAME,
+      `readiness-${NAME}`,
       `requests-${NAME}`,
     ]);
     const recorded = requests(ctx);
@@ -1004,6 +1007,7 @@ Deno.test("extend: a later request's publication is its own record, run from its
     // The later request's build result is checked against its own record,
     // not the first request's.
     await builtAs(checkoutInHand(ctx.store, NAME), "2026.12.04.2");
+    readyInHand(ctx.store, NAME, "2026.12.04.2");
     const result = (publishedVisibility: string) =>
       model.methods.result.execute(
         model.methods.result.arguments.parse({

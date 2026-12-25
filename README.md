@@ -502,10 +502,15 @@ Write the build result once the draft is pushed. Add `pullRequest` once the pull
 request is open or, with `delivery` set to `push`, `pushedCommit` instead: the
 URL of the reviewed commit on `main`, `.../commit/<full hash>`, which readiness
 takes too. Add `publishedVersion` with `publishedVisibility` once it is
-published. The version must be the one this build is: the version readiness
-checked since the latest render, or else the `version:` in the checkout's
-manifest. `result` then asks the registry, and records nothing when it doesn't
-stand behind the version
+published. **A published result needs a ready build:** the latest readiness
+check since the latest render must be at that version, ready, and must record
+the content hash it checked. Otherwise `result` names what is missing, or the
+check's blockers, and records nothing, so a build no review round covers can't
+be recorded as published
+([ADR 0031](https://github.com/puddle-works/puddleworks-factory/blob/main/docs/adr/0031-a-published-result-needs-a-ready-build.md)).
+A result with no `publishedVersion`, for a build the user stopped before
+publishing, reads no readiness and is written as before. `result` then asks the
+registry, and records nothing when it doesn't stand behind the version
 ([ADR 0022](https://github.com/puddle-works/puddleworks-factory/blob/main/docs/adr/0022-result-checks-the-registry.md)).
 For a public package the version must be in the registry's public list of
 versions, exactly. For a private one, which only its own collective can see,
