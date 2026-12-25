@@ -45,20 +45,21 @@ published.
    doesn't hold (Y344 a): edited, staged, deleted or untracked files, as
    `git status` lists them, and files git is told not to look at
    (`assume-unchanged` or `skip-worktree`, which `git ls-files -v` shows), since
-   `git status` doesn't list an edit to those. A git that fails to say is
-   refused too, saying to run result again. What a reviewer writes there is
-   allowed, as `round` allows it: `swamp-extension-review/` and the acceptance
-   maps under `spec/`, where step 12 writes the after-publishing entries before
-   committing them. `make publish` writes nothing in the checkout. Only then
-   does it score the checkout with `swamp extension quality`, the run readiness
-   takes its content hash from, and refuses when the hash isn't the one
-   readiness recorded, or when the run fails (saying to run result again). The
-   commit is checked first, so a wrong `buildRef` costs no quality run. git
-   reads that checkout alone: it doesn't search a repo above it, and runs with
-   only `PATH`, `HOME` and that limit in its environment, so `GIT_DIR`,
-   `GIT_WORK_TREE` or other git settings in result's environment can't point it
-   at another repo. The refusals don't repeat `buildRef`, which may hold a
-   token.
+   `git status` doesn't list an edit to those. A sparse checkout counts too,
+   since git marks the files it leaves out `skip-worktree`. A git that fails to
+   say is refused too, saying to run result again. What a reviewer writes there
+   is allowed, as `round` allows it: `swamp-extension-review/` and the
+   acceptance maps under `spec/`, where step 12 writes the after-publishing
+   entries before committing them. `make publish` writes nothing in the
+   checkout. Only then does it score the checkout with
+   `swamp extension quality`, the run readiness takes its content hash from, and
+   refuses when the hash isn't the one readiness recorded, or when the run fails
+   (saying to run result again). The commit is checked first, so a wrong
+   `buildRef` costs no quality run. git reads that checkout alone: it doesn't
+   search a repo above it, and runs with only `PATH`, `HOME` and that limit in
+   its environment, so `GIT_DIR`, `GIT_WORK_TREE` or other git settings in
+   result's environment can't point it at another repo. The refusals don't
+   repeat `buildRef`, which may hold a token.
 3. The manifest-version fallback of ADR 0022's decision 1 goes: with no ready
    check, nothing says the published build was ready.
 4. A result with no `publishedVersion` reads no readiness, asks git nothing and

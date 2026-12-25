@@ -949,7 +949,7 @@ Deno.test("result: with publishedVersion, an edit git is told not to look at is 
       await refused(
         ctx,
         () => model.methods.result.execute(publishedArgs(head), t.ctx),
-        "The checkout readiness checked has files git is told not to check: manifest.yaml",
+        "The checkout readiness checked has files git is told not to check: manifest.yaml (a sparse checkout",
       );
       await gitIn(
         dir,
@@ -963,7 +963,7 @@ Deno.test("result: with publishedVersion, an edit git is told not to look at is 
 });
 
 // Review G3: git failing to say what changed isn't a clean checkout.
-Deno.test("result: with publishedVersion, a git status that fails is refused", async () => {
+Deno.test("result: with publishedVersion, a git status or ls-files that fails is refused", async () => {
   await withDraft(async (dir, ctx) => {
     using _registry = stubRegistry(
       fakeRegistry({ public: { [PKG]: ["2026.10.26.1"] } }),
@@ -972,24 +972,28 @@ Deno.test("result: with publishedVersion, a git status that fails is refused", a
     readinessListing(ctx, dir, []);
     const t = untied(ctx);
     const git = tieRunner(dir);
-    const e = await refused(
-      ctx,
-      () =>
-        model.methods.result.execute(publishedArgs(head), {
-          ...t.ctx,
-          runGit: (args, cwd) =>
-            args[0] === "status"
-              ? Promise.resolve({
-                code: 128,
-                stdout: "",
-                stderr: "fatal: index broken",
-              })
-              : git(args, cwd),
-        }),
-      "can't say what changed in the checkout readiness checked",
-    );
-    assertStringIncludes(e.message, "fatal: index broken");
-    assertStringIncludes(e.message, "run result again");
+    for (const fails of ["status", "ls-files"]) {
+      const e = await refused(
+        ctx,
+        () =>
+          model.methods.result.execute(publishedArgs(head), {
+            ...t.ctx,
+            runGit: (args, cwd) =>
+              args[0] === fails
+                ? Promise.resolve({
+                  code: 128,
+                  stdout: "",
+                  stderr: `fatal: index broken in ${dir}/.git/index`,
+                })
+                : git(args, cwd),
+          }),
+        "can't say what changed in the checkout readiness checked",
+      );
+      assertStringIncludes(e.message, "fatal: index broken", fails);
+      assertStringIncludes(e.message, "run result again", fails);
+      // Review H1: git's own words, without the checkout's path.
+      assertEquals(e.message.includes(dir), false, e.message);
+    }
     assertEquals(t.quality, []);
   });
 });
