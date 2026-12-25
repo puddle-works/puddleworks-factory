@@ -995,6 +995,31 @@ Deno.test("result: with publishedVersion, a git status or ls-files that fails is
       // Review H1: git's own words, without the checkout's path.
       assertEquals(e.message.includes(dir), false, e.message);
     }
+    // #239: git's words are kept whole, even when they say "failed in", and
+    // when git gives no reason the refusal says so.
+    for (
+      const [stderr, kept] of [
+        [
+          `error: lock failed in ${dir}/.git: busy`,
+          "(error: lock failed in the checkout/.git: busy)",
+        ],
+        ["", "(no reason given)"],
+      ]
+    ) {
+      const e = await refused(
+        ctx,
+        () =>
+          model.methods.result.execute(publishedArgs(head), {
+            ...t.ctx,
+            runGit: (args, cwd) =>
+              args[0] === "status"
+                ? Promise.resolve({ code: 128, stdout: "", stderr })
+                : git(args, cwd),
+          }),
+        `can't say what changed in the checkout readiness checked ${kept}`,
+      );
+      assertEquals(e.message.includes(dir), false, e.message);
+    }
     assertEquals(t.quality, []);
   });
 });

@@ -1718,9 +1718,13 @@ async function tieProblem(
       .filter((path) => !REVIEW_OUTPUT.test(path));
   } catch (e) {
     // git's last word, without the command and the checkout's path
-    // (review H1).
-    const said = (e as Error).message.replace(/^git .* failed in /s, "")
-      .replace(`${checkout}: `, "").replaceAll(checkout, "the checkout");
+    // (review H1): only git()'s own prefix goes, so git's words stay whole
+    // (#239).
+    const message = (e as Error).message;
+    const prefix = ` failed in ${checkout}: `;
+    const at = message.startsWith("git ") ? message.indexOf(prefix) : -1;
+    const said = (at < 0 ? message : message.slice(at + prefix.length))
+      .replaceAll(checkout, "the checkout") || "no reason given";
     return `git can't say what changed in ${where} (${said}): run result ` +
       "again. Nothing was recorded.";
   }
