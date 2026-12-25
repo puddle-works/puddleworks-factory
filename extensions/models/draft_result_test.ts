@@ -1077,12 +1077,19 @@ Deno.test("result: with publishedVersion, git isn't read from a repo above the c
     await Deno.copyFile(`${dir}/manifest.yaml`, `${inner}/manifest.yaml`);
     readinessListing(ctx, inner, []);
     const t = untied(ctx);
+    // On the stack, the checkout recheck before anything is read (ADR 0026)
+    // refuses the folder first, so neither git nor swamp reads it (Y347 a).
+    // Its refusal doesn't say "Nothing was recorded", so this checks that
+    // here rather than with refused().
     for (const ref of [above, "HEAD"]) {
-      await refused(
-        ctx,
+      const before = ctx.writes.length;
+      await assertRejects(
         () => model.methods.result.execute(publishedArgs(ref), t.ctx),
-        "buildRef doesn't name a commit in the checkout readiness checked",
+        Error,
+        `${inner} does not look like an app repo checkout`,
       );
+      assertEquals(ctx.writes.length, before);
+      assertEquals(ctx.store.has(RESULT), false);
     }
     assertEquals(t.quality, []);
   });
