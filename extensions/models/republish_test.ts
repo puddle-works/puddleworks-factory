@@ -138,6 +138,8 @@ async function shipped(dir: string): Promise<string> {
 /** What the fake registry has published; the dry run refuses these. */
 interface Registry {
   published: string[];
+  /** Safety warnings the dry run also reports, each a blocker of its own. */
+  safety?: Array<{ ruleId: string; message: string }>;
 }
 
 function fakeSwamp(registry: Registry): SwampRun {
@@ -166,6 +168,7 @@ function fakeSwamp(registry: Registry): SwampRun {
               ruleId: "adversarial-review-report",
               skeleton: { extension: PKG, version },
             }],
+            ...(registry.safety ? { safety: registry.safety } : {}),
           },
         }),
         code: taken ? 1 : 0,
@@ -589,4 +592,72 @@ Deno.test("republish: after a publish, a ninth review round of the next build st
       "would pass the limit of 8",
     );
   });
+});
+
+// Review F1: P had two rounds, of content H1 and then H2, and was published
+// from H2. Undoing the change since brings back H1, which didn't ship: the
+// earlier round doesn't hold again. The record is set as two real rounds of
+// P would leave it, since round refuses a second one after the publish.
+Deno.test("republish: an earlier round of P, not the one P was published from, doesn't hold again", async () => {
+  await published(async ({ dir, commit }, ctx) => {
+    const record = rounds(ctx);
+    const first = record.rounds[0];
+    ctx.store.set(`review-rounds-${NAME}`, {
+      ...record,
+      rounds: [first, {
+        ...first,
+        round: 2,
+        contentHash: "e5".repeat(32),
+        commit: "e".repeat(40),
+        file: first.file.replace(first.contentHash, "e5".repeat(32)),
+      }],
+    });
+    await moveByHand(dir);
+    await commit("spec moved to v2 by hand");
+    await wayOut(dir, ctx);
+    await commit("revise to v2");
+    await assertRejects(
+      () => run(ctx, "round", {}),
+      Error,
+      "Choose the next version",
+    );
+    assertEquals(rounds(ctx).rounds.length, 2);
+    await readiness(ctx);
+    assertEquals(readinessOf(ctx).ready, false);
+    assert(
+      readinessOf(ctx).blockers.some((b) =>
+        b.includes("No review round is recorded")
+      ),
+      readinessOf(ctx).blockers.join("\n"),
+    );
+  }, 2);
+});
+
+// Review F3: the published round answers only when being published is the
+// dry run's one blocker, and the blocker it is.
+Deno.test("republish: another dry-run blocker beside version-exists still refuses the round", async () => {
+  await published(async ({ dir, commit }, ctx, registry) => {
+    await moveByHand(dir);
+    await commit("spec moved to v2 by hand");
+    await wayOut(dir, ctx);
+    await commit("revise to v2");
+    registry.safety = [{ ruleId: "deno-command", message: "Line 4 runs it" }];
+    const e = await assertRejects(() => run(ctx, "round", {}), Error);
+    assertStringIncludes(e.message, "[deno-command] Line 4 runs it");
+    assertStringIncludes(e.message, "already exists");
+  }, 2);
+});
+
+Deno.test("republish: one dry-run blocker that isn't version-exists still refuses the round", async () => {
+  await published(async ({ dir, commit }, ctx, registry) => {
+    await moveByHand(dir);
+    await commit("spec moved to v2 by hand");
+    await wayOut(dir, ctx);
+    await commit("revise to v2");
+    // The dry run doesn't say P exists, and finds something else.
+    registry.published = [];
+    registry.safety = [{ ruleId: "deno-command", message: "Line 4 runs it" }];
+    const e = await assertRejects(() => run(ctx, "round", {}), Error);
+    assertStringIncludes(e.message, "[deno-command] Line 4 runs it");
+  }, 2);
 });

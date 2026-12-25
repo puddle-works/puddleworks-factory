@@ -181,36 +181,47 @@ export function completeReportVersion(
   return ok ? report.version : null;
 }
 
+/** A shipped recipe tag's `source`: the request it says it was built for. */
+export interface ShippedTag {
+  /** The recipe workflow it is in. */
+  file: string;
+  /** The request's page, as the tag's source names it. */
+  url: string;
+  /** The spec version it names, if any. */
+  version?: number;
+}
+
 /**
- * After a publish, the published version's own round, when it still holds
- * for the checkout as it is (#225 part 2, ADR 0029): the version is the one
- * `result` recorded as published, a recorded round is of this exact content,
- * so nothing that ships changed since, and every spec version the shipped
- * recipe tags name is the one on record (Y335). Then the records can be
- * brought back to ready at that version: round answers with this round, and
- * readiness counts it. Null otherwise, or with `tagVersions` the versions
- * that don't match, so round can say why.
+ * After a publish, the round it was published from, when it still holds for
+ * the checkout as it is (#225 part 2, ADR 0029): the version is the one
+ * `result` recorded as published, the last round of that version (the one
+ * it was published from, as buildRounds takes it) is of this exact content,
+ * so nothing that ships changed since, and each shipped recipe tag names a
+ * request on record, at the spec version that request is recorded at
+ * (Y335). Then the records can be brought back to ready at that version:
+ * round answers with this round, and readiness counts it. Null otherwise,
+ * or with `stale` the tags that don't match, so round can say why.
  */
 export function publishedRound(input: {
   rounds: ReviewRound[];
   published: string | null;
   version: string;
   contentHash: string;
-  /** The spec versions the shipped recipe tags name. */
-  tagVersions: number[];
-  /** The spec version the draft record is at. */
-  recorded: number | null;
-}): { round: ReviewRound } | { round: null; tagVersions: number[] } {
-  const none = { round: null, tagVersions: [] };
+  tags: ShippedTag[];
+  /** Each request's source as its record holds it: the first's and each later one's. */
+  sources: Array<{ url: string; version?: number }>;
+}): { round: ReviewRound } | { round: null; stale: ShippedTag[] } {
+  const none = { round: null, stale: [] };
   if (input.published === null || input.version !== input.published) {
     return none;
   }
-  const round = input.rounds.findLast((r) =>
-    r.version === input.version && r.contentHash === input.contentHash
-  );
-  if (!round) return none;
-  const other = input.tagVersions.filter((v) => v !== input.recorded);
-  return other.length ? { round: null, tagVersions: other } : { round };
+  const round = input.rounds.findLast((r) => r.version === input.published);
+  if (!round || round.contentHash !== input.contentHash) return none;
+  const stale = input.tags.filter((t) => {
+    const held = input.sources.find((s) => s.url === t.url);
+    return !held || (t.version !== undefined && t.version !== held.version);
+  });
+  return stale.length ? { round: null, stale } : { round };
 }
 
 /** What to do about a round asked for now. */
