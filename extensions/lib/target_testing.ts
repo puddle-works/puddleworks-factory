@@ -299,3 +299,27 @@ export async function folderIn(
   await Deno.writeTextFile(`${inner}/.git/HEAD`, "ref: refs/heads/main\n");
   return inner;
 }
+
+/**
+ * Runs `fn` with HOME set to a new folder whose `.gitconfig` is `config`,
+ * for tests of what global git config reaches (Y351 a). Run any git the test
+ * itself needs before this, or inside it on purpose.
+ */
+export async function withGlobalConfig<T>(
+  config: (home: string) => string,
+  fn: (home: string) => Promise<T>,
+): Promise<T> {
+  const home = await Deno.realPath(
+    await Deno.makeTempDir({ prefix: "factory-home-" }),
+  );
+  await Deno.writeTextFile(`${home}/.gitconfig`, config(home));
+  const before = Deno.env.get("HOME");
+  Deno.env.set("HOME", home);
+  try {
+    return await fn(home);
+  } finally {
+    if (before === undefined) Deno.env.delete("HOME");
+    else Deno.env.set("HOME", before);
+    await Deno.remove(home, { recursive: true });
+  }
+}

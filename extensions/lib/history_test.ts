@@ -10,7 +10,13 @@
  */
 import { assertEquals, assertStringIncludes } from "jsr:@std/assert@1.0.19";
 import { type History, readHistory } from "./history.ts";
-import { folderIn, gitCheckout, gitIn, withOrigin } from "./target_testing.ts";
+import {
+  folderIn,
+  gitCheckout,
+  gitIn,
+  withGlobalConfig,
+  withOrigin,
+} from "./target_testing.ts";
 
 const REPO = "https://github.com/example/tide-times";
 
@@ -285,6 +291,20 @@ Deno.test("history: git gets what reaching origin needs, and no other setting", 
     ) {
       assertEquals(names.includes(gone), false, gone);
     }
+  });
+});
+
+// Y351 a: only the local reads go without global config. The history check
+// keeps it, so an insteadOf or credential helper set there still reaches
+// origin.
+Deno.test("history: git still reads global config, such as an insteadOf", async () => {
+  await withRepo(async (dir, commit, origin) => {
+    const head = await commit("built");
+    await gitIn(dir, "config", "--unset", `url.${origin}.insteadOf`);
+    await withGlobalConfig(
+      () => `[url "${origin}"]\n\tinsteadOf = ${REPO}.git\n`,
+      async () => assertEquals((await read(dir)).head, head),
+    );
   });
 });
 

@@ -8,8 +8,19 @@
  * @module
  */
 import { assertEquals, assertRejects } from "jsr:@std/assert@1.0.19";
-import { checkoutEnv, checkoutGit, gitRunner, realGit } from "./git.ts";
-import { withSlowGit } from "./target_testing.ts";
+import {
+  checkoutEnv,
+  checkoutGit,
+  gitRunner,
+  gitStatus,
+  realGit,
+} from "./git.ts";
+import {
+  gitCheckout,
+  gitIn,
+  withGlobalConfig,
+  withSlowGit,
+} from "./target_testing.ts";
 
 // puddleworks-factory#157: git killed at the time limit exits with nothing on
 // stderr, so without this the error only says that git failed.
@@ -32,9 +43,10 @@ Deno.test("git: one that fails in time keeps its own exit code and words", async
   assertEquals(out.stderr.includes("no-such-command"), true, out.stderr);
 });
 
-// #237 (review K3): the local reads get only PATH, HOME and the ceiling, even
+// #237 (review K3, Y351 a): the local reads get only PATH, HOME, the ceiling
+// and no global or system config, even
 // when an ssh agent, a proxy or a CA store is set; the history check adds those.
-Deno.test("git: checkoutEnv gives the local reads exactly PATH, HOME and the ceiling", async () => {
+Deno.test("git: checkoutEnv gives the local reads exactly PATH, HOME, the ceiling and no global config", async () => {
   const set = {
     SSH_AUTH_SOCK: "/tmp/agent.sock",
     HTTPS_PROXY: "http://proxy.example:3128",
@@ -48,9 +60,14 @@ Deno.test("git: checkoutEnv gives the local reads exactly PATH, HOME and the cei
   try {
     assertEquals(Object.keys(checkoutEnv("/work/app")).sort(), [
       "GIT_CEILING_DIRECTORIES",
+      "GIT_CONFIG_GLOBAL",
+      "GIT_CONFIG_NOSYSTEM",
       "HOME",
       "PATH",
     ]);
+    // No global or system config for the local reads (Y351 a).
+    assertEquals(checkoutEnv("/work/app").GIT_CONFIG_GLOBAL, "/dev/null");
+    assertEquals(checkoutEnv("/work/app").GIT_CONFIG_NOSYSTEM, "1");
     assertEquals(
       checkoutEnv("/work/app").GIT_CEILING_DIRECTORIES,
       "/work",
@@ -75,7 +92,13 @@ Deno.test("git: checkoutEnv gives the local reads exactly PATH, HOME and the cei
       const out = await checkoutGit(bin)(["status"], bin);
       const names = out.stdout.trim().split("\n").map((l) => l.split("=")[0])
         .filter((n) => !["PWD", "SHLVL", "_", "OLDPWD"].includes(n));
-      assertEquals(names.sort(), ["GIT_CEILING_DIRECTORIES", "HOME", "PATH"]);
+      assertEquals(names.sort(), [
+        "GIT_CEILING_DIRECTORIES",
+        "GIT_CONFIG_GLOBAL",
+        "GIT_CONFIG_NOSYSTEM",
+        "HOME",
+        "PATH",
+      ]);
     } finally {
       await Deno.remove(bin, { recursive: true });
     }
@@ -84,5 +107,60 @@ Deno.test("git: checkoutEnv gives the local reads exactly PATH, HOME and the cei
       if (v === undefined) Deno.env.delete(k);
       else Deno.env.set(k, v);
     }
+  }
+});
+
+// Y351 a: global config can hide a file from the clean check, or run a
+// command of its own while git only reads, so the local reads go without it.
+Deno.test("git: the local reads ignore global config that hides a file or runs a command", async () => {
+  const { dir, commit } = await gitCheckout(
+    "https://github.com/example/tide-times",
+    "factory-global-",
+  );
+  try {
+    await commit("built");
+    // gitCheckout's own hooksPath would win over the global one.
+    await gitIn(dir, "config", "--unset", "core.hooksPath");
+    await Deno.writeTextFile(`${dir}/secret.txt`, "left behind\n");
+    await withGlobalConfig(
+      (home) =>
+        `[core]\n\texcludesFile = ${home}/ignore\n` +
+        `\tfsmonitor = ${home}/fsmonitor.sh\n\thooksPath = ${home}/hooks\n`,
+      async (home) => {
+        const ran = `${home}/ran.txt`;
+        await Deno.writeTextFile(`${home}/ignore`, "secret.txt\n");
+        await Deno.mkdir(`${home}/hooks`);
+        for (
+          const script of [
+            `${home}/fsmonitor.sh`,
+            `${home}/hooks/post-index-change`,
+          ]
+        ) {
+          await Deno.writeTextFile(
+            script,
+            `#!/bin/sh\necho "$0" >> '${ran}'\nexit 1\n`,
+          );
+          await Deno.chmod(script, 0o755);
+        }
+        // An older timestamp than the index holds makes git status refresh
+        // the index and write it, which runs post-index-change.
+        const earlier = new Date(Date.now() - 60_000);
+        for (const entry of Deno.readDirSync(dir)) {
+          if (entry.isFile) {
+            Deno.utimeSync(`${dir}/${entry.name}`, earlier, earlier);
+          }
+        }
+        const status = await gitStatus(checkoutGit(dir), dir);
+        assertEquals(
+          status.flatMap((e) => e.paths).includes("secret.txt"),
+          true,
+          JSON.stringify(status),
+        );
+        const commands = await Deno.readTextFile(ran).catch(() => "");
+        assertEquals(commands, "");
+      },
+    );
+  } finally {
+    await Deno.remove(dir, { recursive: true });
   }
 });
