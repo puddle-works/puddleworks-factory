@@ -218,6 +218,12 @@ Deno.test("extend: writes the request's spec and plan in its own folder, and nev
 Deno.test("extend: an app with no profile gets a starter, and the plan says to complete it first", async () => {
   await withApp("folders", async (dir, ctx) => {
     await Deno.remove(`${dir}/spec/factory.json`);
+    // An app drafted before render wrote profiles: its record lists none, so
+    // the listing below is extend's own (review F4, M9).
+    const drafted = ctx.store.get(NAME)!;
+    drafted.files = (drafted.files as string[]).filter((f) =>
+      f !== "spec/factory.json"
+    );
     await run(ctx, { outcomeSpec: await requestB() });
     const after = await snapshot(dir);
     const profile = JSON.parse(after["spec/factory.json"]);
@@ -272,6 +278,34 @@ Deno.test("extend: a profile already there is kept, and the plan quotes where co
     assertStringIncludes(plan, `Add request ${B_ID} to the serves`);
     assertEquals(plan.includes("(unfinished)"), false);
   });
+});
+
+// Review F4 (M8, M19): a profile that is there but isn't a readable profile,
+// a symlink or not JSON, is never replaced, and the plan says to fix it.
+Deno.test("extend: a profile that is a symlink, or not JSON, is left alone, and the plan says to fix it", async () => {
+  for (const kind of ["symlink", "not JSON"]) {
+    await withApp("folders", async (dir, ctx) => {
+      const path = `${dir}/spec/factory.json`;
+      const good = await Deno.readTextFile(path);
+      await Deno.remove(path);
+      if (kind === "symlink") {
+        await Deno.writeTextFile(`${dir}/elsewhere.json`, good);
+        await Deno.symlink(`${dir}/elsewhere.json`, path);
+      } else await Deno.writeTextFile(path, "{ not json");
+      await run(ctx, { outcomeSpec: await requestB() });
+      assertEquals((await Deno.lstat(path)).isSymlink, kind === "symlink");
+      if (kind !== "symlink") {
+        assertEquals(await Deno.readTextFile(path), "{ not json");
+      }
+      const plan = await Deno.readTextFile(
+        `${dir}/${B_DIR}/change-plan.v1.md`,
+      );
+      assertStringIncludes(
+        plan.replace(/\s+/g, " "),
+        "spec/factory.json doesn't parse as a builder profile, so this plan quotes nothing from it",
+      );
+    });
+  }
 });
 
 // The change plan is written into the app's repo, which may be public one day,
