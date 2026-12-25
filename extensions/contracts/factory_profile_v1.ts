@@ -48,7 +48,11 @@ const MethodSchema = z.strictObject({
   recipe: RepoPath.optional(),
   /** True when it changes nothing outside its own data. */
   readOnly: z.boolean(),
-  /** The id of each request it serves, as its folder under spec/requests/ names it. */
+  /**
+   * The id of each request it serves: the outcome spec's `request.id` for the
+   * request the app was built for, and a later request's `requests[].id` in
+   * spec/app-spec.json.
+   */
   serves: z.array(Text),
 });
 

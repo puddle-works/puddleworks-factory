@@ -13,13 +13,16 @@ Factory owns this contract.
 - The schema and its check:
   [`extensions/contracts/factory_profile_v1.ts`](../../extensions/contracts/factory_profile_v1.ts)
 - Example, for the app spec example's app:
-  [`factory-profile.v1.example.json`](factory-profile.v1.example.json)
+  [`factory-profile.v1.example.json`](factory-profile.v1.example.json). That
+  app's example has no outcome spec, so the request id in its `serves` is a
+  placeholder.
 
 ## Who reads it
 
-The profile informs the builder; it decides nothing on its own. `assess` still
-takes `home` as an input, and the builder judges a request against the profile's
-`home` when choosing it ([ADR 0026](../adr/0026-a-builder-profile-contract.md)).
+The profile informs the builder; it decides nothing on its own. The builder will
+judge a request against the profile's `home` once the change plan reads the
+profile; `assess` takes `home` as an input, as today
+([ADR 0026](../adr/0026-a-builder-profile-contract.md)).
 
 This version is the contract alone. Writing a starter profile in `render` and
 `extend`, checking it in `readiness`, and reading it in the change plan come
@@ -28,30 +31,39 @@ later (puddleworks-factory#232). Until then no Factory method reads or writes
 
 ## Shape
 
-| Field                 | Required | Meaning                                                                      |
-| --------------------- | -------- | ---------------------------------------------------------------------------- |
-| `apiVersion`          | yes      | Always `puddleworks.dev/factory-profile/v1`                                  |
-| `kind`                | yes      | Always `FactoryProfile`                                                      |
-| `extension`           | yes      | The package, `@<scope>/<name>`                                               |
-| `home.for`            | yes      | What the extension is the home for, in a sentence                            |
-| `home.never`          | yes      | What never belongs in it, one line each. May be empty                        |
-| `methods`             | yes      | Every method the app has today. At least one                                 |
-| `methods[].name`      | yes      | The method's name on the model: a lowercase letter, then letters and digits  |
-| `methods[].model`     | yes      | The model file that defines it                                               |
-| `methods[].workflow`  | no       | The workflow that runs it                                                    |
-| `methods[].recipe`    | no       | The recipe workflow that routes phrases to it                                |
-| `methods[].readOnly`  | yes      | `true` when it changes nothing outside its own data                          |
-| `methods[].serves`    | yes      | The id of each request it serves, as its folder in `spec/requests/` is named |
-| `newMethods.model`    | yes      | Where a new method's model code goes                                         |
-| `newMethods.workflow` | yes      | Where its workflow goes                                                      |
-| `newMethods.tests`    | yes      | Where its tests go                                                           |
-| `reuse`               | yes      | Code to use rather than write again: `path` and `what` it is. May be empty   |
-| `fixtures`            | yes      | Test data a change's tests can use: `path` and `what` it is. May be empty    |
-| `invariants`          | yes      | What must stay true whatever changes: `id` and `text`. Each needs a test     |
+| Field                 | Required | Meaning                                                                     |
+| --------------------- | -------- | --------------------------------------------------------------------------- |
+| `apiVersion`          | yes      | Always `puddleworks.dev/factory-profile/v1`                                 |
+| `kind`                | yes      | Always `FactoryProfile`                                                     |
+| `extension`           | yes      | The package, `@<scope>/<name>`                                              |
+| `home.for`            | yes      | What the extension is the home for, in a sentence                           |
+| `home.never`          | yes      | What never belongs in it, one line each. May be empty                       |
+| `methods`             | yes      | Every method the app has today. At least one                                |
+| `methods[].name`      | yes      | The method's name on the model: a lowercase letter, then letters and digits |
+| `methods[].model`     | yes      | The model file that defines it                                              |
+| `methods[].workflow`  | no       | The workflow that runs it                                                   |
+| `methods[].recipe`    | no       | The recipe workflow that routes phrases to it                               |
+| `methods[].readOnly`  | yes      | `true` when it changes nothing outside its own data                         |
+| `methods[].serves`    | yes      | The id of each request it serves (see below)                                |
+| `newMethods.model`    | yes      | Where a new method's model code goes                                        |
+| `newMethods.workflow` | yes      | Where its workflow goes                                                     |
+| `newMethods.tests`    | yes      | Where its tests go                                                          |
+| `reuse`               | yes      | Code to use rather than write again: `path` and `what` it is. May be empty  |
+| `fixtures`            | yes      | Test data a change's tests can use: `path` and `what` it is. May be empty   |
+| `invariants`          | yes      | What must stay true whatever changes: `id` and `text`. Each needs a test    |
 
-Every path is relative to the app repo's root, never absolute and never through
-`..`; a folder may end in `/`. Method names are unique, and so are invariant
-ids. A request may be served by more than one method.
+A request's id in `serves` is the one its spec gives: the outcome spec's
+`request.id` for the request the app was built for, and `requests[].id` in
+`spec/app-spec.json` for a later one. It is not the name of a folder, since the
+first request of an older app has none and a folder name can escape characters
+of the id.
+
+Every path is relative to the app repo's root: never absolute (no leading `/`
+and no drive letter such as `C:`), never through `..`, never the root itself
+(`.`), with no backslash, no NUL, no leading `-` (which git would read as an
+option) and no spaces at either end. A folder may end in `/`. Method names are
+unique, and so are invariant ids. A request may be served by more than one
+method.
 
 A field the contract doesn't name is refused rather than dropped, so a misspelt
 field, or a fact copied from the app spec, shows up as a problem.
@@ -60,7 +72,7 @@ field, or a fact copied from the app spec, shows up as a problem.
 
 `parseFactoryProfile` reads parsed JSON and gives the profile, or a list of
 problems in plain language, each naming where it is, such as
-`methods.0.model: must be a path inside the app repo: relative, with no .. and no backslash`.
+`methods.0.model: must be a path inside the app repo: relative, with no .. and no backslash, no drive letter, not the repo root, no leading -, no NUL and no spaces at either end`.
 It checks the profile's own shape only. Whether each path exists in the
 checkout, and whether every request of the app is in some method's `serves`,
 needs the checkout, and comes with the readiness check.
