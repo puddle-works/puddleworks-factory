@@ -5,7 +5,8 @@
 Accepted (2026-12-25), for
 [puddleworks-factory#237](https://github.com/puddle-works/puddleworks-factory/issues/237).
 The manager took decision Y346 (a) for the owner under AUTO-REC; the owner can
-still reverse it with Y346 b or Y346 c.
+still reverse it with Y346 b or Y346 c. Decision 4 is Y350 (c), taken the same
+way; the owner can reverse it with Y350 a or Y350 b.
 
 ## Context
 
@@ -36,15 +37,26 @@ proxy or a CA certificate store given by environment variables.
    keeps its own `GIT_TERMINAL_PROMPT=0` and `GIT_NO_REPLACE_OBJECTS=1`.
 3. No `GIT_*` variable from the environment reaches git, so `GIT_SSH_COMMAND`
    and `GIT_ASKPASS` are dropped too.
-4. `pushCheck` keeps the whole environment. It checks the push the builder is
-   about to run, with their environment, so git must resolve the destination as
-   that push will; a setting that changes where the push goes is what it must
-   see.
-5. Option (b), the same three variables for the history check as for the others,
-   was not taken: an ssh remote that needs an agent, or a fetch behind a proxy,
-   would fail. Option (c), the whole environment less every `GIT_*` variable,
-   was not taken: anything else that changes git's behaviour would still reach
-   it.
+4. `pushCheck` keeps the builder's environment, but refuses, before any git runs
+   and naming only the variable, while one of `GIT_DIR`, `GIT_WORK_TREE`,
+   `GIT_COMMON_DIR`, `GIT_INDEX_FILE`, `GIT_OBJECT_DIRECTORY` or `GIT_NAMESPACE`
+   is set (Y350 c, taken by the manager for the owner under AUTO-REC; the owner
+   can still reverse it with Y350 a or Y350 b). It checks the push the builder
+   is about to run, with their environment, so git must resolve the destination
+   as that push will, but with one of these set the push would use another repo,
+   work tree, index, object store or refs than the checkout checked. Anything
+   else, such as `GIT_SSH_COMMAND`, `GIT_ASKPASS` or `GIT_TRACE`, still reaches
+   it. Option (a), the whole environment with nothing refused, was not taken: a
+   `GIT_WORK_TREE`, `GIT_INDEX_FILE` or `GIT_NAMESPACE` lets a check pass and be
+   recorded for a push that would not come from the checkout. Option (b),
+   refusing every `GIT_*` variable, was not taken: it would refuse a builder who
+   reaches origin through `GIT_SSH_COMMAND` or `GIT_ASKPASS`, which change how
+   the push connects, not what it pushes.
+5. Y346 option (b), the same three variables for the history check as for the
+   others, was not taken: an ssh remote that needs an agent, or a fetch behind a
+   proxy, would fail. Y346 option (c), the whole environment less every `GIT_*`
+   variable, was not taken: anything else that changes git's behaviour would
+   still reach it.
 
 ## Consequences
 
@@ -52,13 +64,17 @@ proxy or a CA certificate store given by environment variables.
   set `GIT_DIR` and `GIT_WORK_TREE` to another repo for `round`, `visibility`,
   the history check, `result`'s tie and its replacement-checkout check, and a
   test checks which variables the history check's git receives, and another
-  checks the exact names `checkoutEnv` gives the other reads.
+  checks the exact names `checkoutEnv` gives the other reads. For `pushCheck`, a
+  test per refused variable checks the refusal names it, not its value, runs no
+  git and records nothing, and another checks `GIT_SSH_COMMAND` and
+  `GIT_ASKPASS` are still allowed.
 - Because `HOME` passes through, the user's global git config (`~/.gitconfig`)
   still reaches every git in decision 1, the local reads as well as the history
   check, so a credential helper or other setting there still applies.
 - ssh finds `~/.ssh` from the password database, not through `HOME`, so an ssh
   key or `~/.ssh/config` still works for the fetch whatever `HOME` is.
 - Someone who reaches origin only through `GIT_SSH_COMMAND` or `GIT_ASKPASS` in
-  the environment must put that in `~/.gitconfig` or `~/.ssh/config` instead.
+  the environment must, for the history check, put that in `~/.gitconfig` or
+  `~/.ssh/config` instead.
 - A variable git or ssh needs that isn't in the list doesn't reach them; adding
   one is a change to this ADR.

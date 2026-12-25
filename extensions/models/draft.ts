@@ -4064,8 +4064,34 @@ async function carriedReview(
   return null;
 }
 
+/**
+ * What picks the repo, work tree, index, objects or refs git uses (Y350 c):
+ * with one set, the push would read or move something other than the checkout
+ * pushCheck checks.
+ */
+const PUSH_REPO_VARIABLES = [
+  "GIT_DIR",
+  "GIT_WORK_TREE",
+  "GIT_COMMON_DIR",
+  "GIT_INDEX_FILE",
+  "GIT_OBJECT_DIRECTORY",
+  "GIT_NAMESPACE",
+];
+
 /** pushCheck's work: see its description. */
 async function checkPush(args: PushCheckArgs, context: MethodContext) {
+  // Before anything reads the checkout, and naming only the variable: its
+  // value is a path.
+  const set = PUSH_REPO_VARIABLES.find((name) =>
+    Deno.env.get(name) !== undefined
+  );
+  if (set !== undefined) {
+    throw new Error(
+      `${set} is set, so git would use another repo, work tree, index or ` +
+        "refs than the checkout pushCheck checks. Unset it and run pushCheck " +
+        "again. Nothing was recorded.",
+    );
+  }
   const { build } = await anchorOf(context, args.name);
   const root = (args.targetDir ?? build.draft.targetDir).replace(
     /\/+$/,
@@ -4088,8 +4114,9 @@ async function checkPush(args: PushCheckArgs, context: MethodContext) {
       "The push destination is not the approved repository.",
     );
   }
-  // Not checkoutGit (#237): this checks the push the builder will run, with
-  // their whole environment, so git must resolve the destination as it will.
+  // Not checkoutGit (#237, Y350 c): this checks the push the builder will
+  // run, with their own environment, so git resolves the destination as that
+  // push will; only the variables above are refused.
   await checkPushRequest(context.runGit ?? realGit, root, args);
   // Git compared the raw URL above; the record keeps only its identity, so
   // an ssh user name is never mistaken for a secret, or recorded.
