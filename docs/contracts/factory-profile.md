@@ -78,5 +78,7 @@ It checks the profile's own shape only. Readiness also checks it against the
 checkout: every path it names must be there, reached without a symlink, and a
 path ending in `/` must be a folder. Every request of the app (each outcome
 spec's `request.id` and each id in `spec/app-spec.json`'s `requests`) must be in
-some method's `serves`, and `serves` must name no other. Each problem starts
-`spec/factory.json` and blocks.
+some method's `serves`, and `serves` must name no other; an outcome spec whose
+`request.id` can't be read is named. A profile that is a symlink, binary or over
+512 KB isn't read, and blocks as such. Each problem starts `spec/factory.json`
+and blocks.

@@ -264,3 +264,32 @@ Deno.test("profile starter: a recipe makes run read-only, and a secret setting i
   ]);
   assertEquals(parseFactoryProfile(starter).ok, true);
 });
+
+// Review F1: readiness reads only plain text files, so a profile that is a
+// symlink, binary or over 512 KB is missing from `files` but still there.
+Deno.test("profile check: a profile that is there but wasn't read blocks", async () => {
+  const got = await blockers(files(undefined), async (root) => {
+    await Deno.mkdir(`${root}/spec`, { recursive: true });
+    await Deno.writeTextFile(`${root}/elsewhere.json`, JSON.stringify(EXAMPLE));
+    await Deno.symlink(`${root}/elsewhere.json`, `${root}/${PROFILE_FILE}`);
+  });
+  assertEquals(got, [
+    `${PROFILE_FILE} is there but wasn't read (a symlink, binary or over 512 KB).`,
+  ]);
+});
+
+// Review F2: an outcome spec whose request can't be told is said, not skipped.
+Deno.test("profile check: an outcome spec with no readable request.id is named", async () => {
+  const fs = files(EXAMPLE);
+  fs.push(
+    { path: "spec/requests/y/outcome-spec.v1.json", text: "{ not json" },
+    {
+      path: "spec/requests/z/outcome-spec.v2.json",
+      text: JSON.stringify({ request: { id: 7 } }),
+    },
+  );
+  assertEquals(await blockers(fs), [
+    `${PROFILE_FILE}: can't tell which request spec/requests/y/outcome-spec.v1.json is.`,
+    `${PROFILE_FILE}: can't tell which request spec/requests/z/outcome-spec.v2.json is.`,
+  ]);
+});
