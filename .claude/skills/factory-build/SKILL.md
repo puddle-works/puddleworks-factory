@@ -1684,7 +1684,8 @@ So it is `public` after a public publication, and for a package that was
 already public (a revision, or another request, of a public app): never record
 `private` for a package that is public. If `V` is `null`, swamp gave no answer
 about the package, and the result refuses it: run the publication workflow
-again first. The result needs step 10's readiness to be the latest check since
+again first. The result needs the readiness check at the start of this step,
+the one with the PR and the commit, to be the latest check since
 the render, at `VERSION`, ready, with a content hash: if it says there is no
 such check, that the version isn't the one readiness checked, or names
 blockers, the build that was published wasn't the one readiness passed.

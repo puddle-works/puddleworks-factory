@@ -42,8 +42,11 @@ published.
    `swamp extension quality`, the run readiness takes its content hash from, and
    refuses when the hash isn't the one readiness recorded, or when the run fails
    (saying to run result again). The commit is checked first, so a wrong
-   `buildRef` costs no quality run. The refusals don't repeat `buildRef`, which
-   may hold a token.
+   `buildRef` costs no quality run. git reads that checkout alone: it doesn't
+   search a repo above it, and runs with only `PATH`, `HOME` and that limit in
+   its environment, so `GIT_DIR`, `GIT_WORK_TREE` or other git settings in
+   result's environment can't point it at another repo. The refusals don't
+   repeat `buildRef`, which may hold a token.
 3. The manifest-version fallback of ADR 0022's decision 1 goes: with no ready
    check, nothing says the published build was ready.
 4. A result with no `publishedVersion` reads no readiness, asks git nothing and
@@ -57,7 +60,8 @@ published.
   record it against a request. The republish case from #235 is refused, and the
   build result from the earlier publish stays.
 - Every published result now needs readiness to have run on the build since its
-  latest render. A builder who publishes without step 10's readiness has to run
+  latest render. Step 12 of the skill runs it again with the pull request and
+  the commit to publish; a builder who publishes without that check has to run
   it before recording the result.
 - A ready check of other content can't let a result through: a checkout moved or
   edited after readiness, or a `buildRef` for another commit, is refused.

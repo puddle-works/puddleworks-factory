@@ -1712,6 +1712,22 @@ async function tieProblem(
   return null;
 }
 
+/**
+ * git for the tie, read in `checkout` alone: a repo above it isn't searched,
+ * and git's settings from this process, such as GIT_DIR or GIT_WORK_TREE,
+ * can't point it at another repo (review F2).
+ */
+function tieGit(checkout: string): GitRun {
+  return gitRunner({
+    clearEnv: true,
+    env: {
+      PATH: Deno.env.get("PATH") ?? "/usr/bin:/bin",
+      HOME: Deno.env.get("HOME") ?? "/",
+      GIT_CEILING_DIRECTORIES: checkout.replace(/\/[^/]*$/, "") || "/",
+    },
+  });
+}
+
 const ResultArgsSchema = z.object({
   /** The app spec's name, as drafted by `render` on this instance. */
   name: z.string().regex(/^[a-z0-9][a-z0-9-]*$/),
@@ -5303,12 +5319,7 @@ export const model = {
             checkout,
             args.buildRef,
             readiness.data!.contentHash!,
-            context.runGit ?? gitRunner({
-              env: {
-                GIT_CEILING_DIRECTORIES: checkout.replace(/\/[^/]*$/, "") ||
-                  "/",
-              },
-            }),
+            context.runGit ?? tieGit(checkout),
             context.runSwamp ?? realSwamp,
           );
           if (tie) throw new Error(tie);
