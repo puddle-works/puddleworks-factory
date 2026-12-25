@@ -8,8 +8,9 @@ The owner can undo any of them with "Y352 b" to "Y358 b". Y354 a replaces the
 issue's Direction for `serves`, which named the newest outcome spec's request.
 The write of the starter follows Y361 a (2026-12-25), which applies until the
 owner decides Y361; "Y361 b" would only turn a profile that appears during the
-run into the kept outcome, instead of a refusal. The release it ships in is
-decided later.
+run into the kept outcome, instead of a refusal.
+
+It ships in 2026.12.26.1, one release with ADR 0032.
 
 ## Context
 

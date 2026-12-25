@@ -8,6 +8,8 @@ The manager took decision Y346 (a) for the owner under AUTO-REC; the owner can
 still reverse it with Y346 b or Y346 c. Decision 4 is Y350 (c), taken the same
 way; the owner can reverse it with Y350 a or Y350 b.
 
+It ships in 2026.12.26.1, one release with ADR 0034.
+
 ## Context
 
 The Factory runs git in an app's checkout to read what it holds: `round` for the

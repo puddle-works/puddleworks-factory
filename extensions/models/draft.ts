@@ -4238,7 +4238,7 @@ async function checkPush(args: PushCheckArgs, context: MethodContext) {
  */
 export const model = {
   type: "@puddleworks/puddleworks-factory/draft",
-  version: "2026.12.25.2",
+  version: "2026.12.26.1",
   upgrades: [
     {
       toVersion: "2026.10.16.2",
@@ -4811,6 +4811,24 @@ export const model = {
         "for a ready build at buildRef's content (#235). A folder at " +
         "manifest.yaml is refused in plain words (#236). Existing records " +
         "are valid as they are: no data migration required.",
+      upgradeAttributes: (old: Record<string, unknown>) => old,
+    },
+    {
+      toVersion: "2026.12.26.1",
+      description:
+        "One release for #238, #240, #237 with #239, and #234. Anything at " +
+        "manifest.yaml that isn't a readable file, and a spec that isn't a " +
+        "file, are refused in plain words (#238). Every git the Factory " +
+        "runs gets a cleared environment: the local reads ignore global and " +
+        "system git config, the history check keeps it, the clean check's " +
+        "refusal keeps git's whole reason, and pushCheck refuses while " +
+        "GIT_DIR, GIT_WORK_TREE, GIT_COMMON_DIR, GIT_INDEX_FILE, " +
+        "GIT_OBJECT_DIRECTORY or GIT_NAMESPACE is set (#237, #239). A file " +
+        "ignored only in global git config now counts as uncommitted. A new " +
+        "profile method and profile workflow write the starter builder " +
+        "profile for an app nobody is extending (#234). #240 and the L1 fix " +
+        "change only the tests; L3 and M1 correct the docs. Existing " +
+        "records are valid as they are: no data migration required.",
       upgradeAttributes: (old: Record<string, unknown>) => old,
     },
   ],
