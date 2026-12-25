@@ -629,9 +629,29 @@ async function hasShell(name: string): Promise<boolean> {
   }
 }
 
-Deno.test("package: a shell that isn't installed is only skipped", async () => {
+Deno.test("package: hasShell tells an installed shell from a missing one", async () => {
   assertEquals(await hasShell("no-such-shell"), false);
   assertEquals(await hasShell("bash"), true);
+});
+
+// The skill's shell blocks are tested in zsh too. Without zsh those variants
+// can't run, and that fails here, by name, rather than passing quietly.
+// FACTORY_SKIP_ZSH=1 skips them on purpose, and the run then lists this test
+// as ignored: CI sets it only when installing zsh failed.
+const ZSH_MISSING = !(await hasShell("zsh"));
+Deno.test({
+  name:
+    "package: zsh is installed, so the skill's shell blocks are tested in it",
+  ignore: ZSH_MISSING && Deno.env.get("FACTORY_SKIP_ZSH") === "1",
+  fn() {
+    if (ZSH_MISSING) {
+      throw new Error(
+        "zsh is not installed, so none of the skill's shell blocks were tested " +
+          "in zsh. Install zsh, or set FACTORY_SKIP_ZSH=1 to skip those tests " +
+          "on purpose.",
+      );
+    }
+  },
 });
 
 for (

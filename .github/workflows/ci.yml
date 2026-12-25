@@ -24,14 +24,18 @@ jobs:
         run: deno fmt --check
 
       # The skill's shell blocks are tested in zsh as well as bash. If Ubuntu's
-      # package servers can't be reached, the zsh tests skip (package_test.ts
-      # checks for zsh) and the rest still run.
+      # package servers can't be reached, the rest still run: the Test step
+      # then sets FACTORY_SKIP_ZSH, and the run lists the zsh check as ignored
+      # (package_test.ts). Anywhere else a missing zsh fails that check.
       - name: Install zsh
+        id: zsh
         timeout-minutes: 3
         continue-on-error: true
         run: sudo apt-get update -qq && sudo apt-get install -y -qq zsh
 
       - name: Test
+        env:
+          FACTORY_SKIP_ZSH: ${{ steps.zsh.outcome == 'failure' && '1' || '' }}
         run: deno test -A --permit-no-files
 
       - name: Install latest Swamp
