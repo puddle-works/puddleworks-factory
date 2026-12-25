@@ -460,6 +460,37 @@ Deno.test("profile: a profile that appears while it runs is left as it is, and n
   });
 });
 
+// Review J1: the starter's path is checked before it is written, so a spec/
+// that is a symlink can't take it outside the checkout.
+Deno.test("profile: a spec folder that is a symlink out of the checkout is refused, and nothing is written there", async () => {
+  await withOlderApp(async (dir, ctx) => {
+    const outside = await Deno.realPath(
+      await Deno.makeTempDir({ prefix: "factory-profile-outside-" }),
+    );
+    try {
+      // The app's spec files, moved out and linked back as spec/.
+      await Deno.rename(`${dir}/spec`, `${outside}/spec`);
+      await Deno.symlink(`${outside}/spec`, `${dir}/spec`);
+      const there = await snapshot(outside);
+      const records = stored(ctx);
+      const e = await assertRejects(() => run(ctx), Error);
+      assertEquals(
+        e.message,
+        `spec in the checkout is a symlink, so writing ${PROFILE} could ` +
+          "land outside it. Nothing was written.",
+      );
+      assertEquals(await snapshot(outside), there);
+      await assertRejects(() => Deno.lstat(`${outside}/${PROFILE}`));
+      assertEquals((await Deno.lstat(`${dir}/spec`)).isSymlink, true);
+      assertEquals(stored(ctx), records);
+      assertEquals(listed(ctx), false);
+    } finally {
+      await Deno.remove(`${dir}/spec`);
+      await Deno.remove(outside, { recursive: true });
+    }
+  });
+});
+
 // Review H3: an app spec no starter can be made from is refused by its path
 // in the checkout, never the checkout's own path.
 Deno.test("profile: an app spec that isn't valid is refused without the checkout's path, writing nothing", async () => {
