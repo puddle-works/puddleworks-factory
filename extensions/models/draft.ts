@@ -2760,7 +2760,11 @@ function specDirFor(
 function checkoutProblem(
   name: string,
   files: RepoFile[],
-  build: { later: LaterRequest | null; recorded: RequestsRecord | null },
+  build: {
+    draft: DraftRecord;
+    later: LaterRequest | null;
+    recorded: RequestsRecord | null;
+  },
 ): string | null {
   const turn = `If this checkout is for another request of ${name}, run ` +
     "@puddleworks/puddleworks-factory-revise with that request's outcome " +
@@ -2790,6 +2794,32 @@ function checkoutProblem(
         "or take up the changed one with " +
         `@puddleworks/puddleworks-factory-revise. ${turn}`;
     }
+  }
+  // The request the app was built for: the build result takes its source
+  // from the draft record, so a checkout moved to another version of the
+  // spec by hand would be published as one version and recorded as another,
+  // which Capture refuses only after the publish (#225).
+  const recordedSource = later ? null : build.draft.source;
+  const appSpecText = files.find((f) => f.path === "spec/app-spec.json")?.text;
+  let found: { version?: unknown; specHash?: unknown } | null = null;
+  try {
+    found = recordedSource && appSpecText !== undefined
+      ? JSON.parse(appSpecText)?.source ?? null
+      : null;
+  } catch { /* not JSON: the checks that read the app spec say so */ }
+  if (
+    recordedSource && found && typeof found === "object" &&
+    (found.version !== recordedSource.version ||
+      found.specHash !== recordedSource.specHash)
+  ) {
+    const was = recordedSource.version;
+    return `${name}'s draft record is at version ${was} of its spec, but ` +
+      `spec/app-spec.json in this checkout names version ${found.version}` +
+      (found.version === was ? " with another specHash" : "") +
+      ", so the build result would name a version this build is not of. " +
+      "Take the checkout's version up with " +
+      "@puddleworks/puddleworks-factory-revise and that version's outcome " +
+      `spec, which records it, or put back the app spec of version ${was}.`;
   }
   const other = heldUnpublished(files, build.recorded, later?.id ?? null);
   if (other) {
@@ -4822,8 +4852,9 @@ export const model = {
         const turning = same && !finishing && recorded !== null &&
           recorded.building !== (later ? id : null) &&
           (!later || entry !== null);
-        // A stopped run whose plan was deleted since: the outcome spec is at
-        // this version but nothing records it, so it isn't met (#144).
+        // A stopped run whose plan was deleted since, or a checkout moved to
+        // this version by hand: the outcome spec is at this version but
+        // nothing records it, so it isn't met (#144, #225).
         // A v1 file with no version on record is the build's own, which has
         // no plan.
         if (
@@ -4834,8 +4865,8 @@ export const model = {
             `${old.path} is at version ${to}, but ${args.name} is recorded at ${
               metVersion ? `version ${metVersion}` : "no version"
             } ` +
-              `and ${planPath} is missing, so the run that wrote it stopped before its record ` +
-              `and can't be finished. Delete ${old.path} and run revise again; nothing was written.`,
+              `and ${planPath} is missing, so it was left by a run that stopped before its record, ` +
+              `or was written by hand, and can't be finished. Delete ${old.path} and run revise again; nothing was written.`,
           );
         }
         if (to <= from && !finishing && !turning) {
@@ -5500,8 +5531,9 @@ export const model = {
         "Records the reviewRounds resource: one for the request the app was built " +
         "for, and one of its own for each later request, with its own eight rounds. " +
         "Refuses a checkout that is not the request's being built: one without a " +
-        "later request's outcome spec as recorded, or one that holds another later " +
-        "request never published.",
+        "later request's outcome spec as recorded, one that holds another later " +
+        "request never published, or one whose spec/app-spec.json names another " +
+        "version or specHash than the draft record's source.",
       arguments: RoundArgsSchema,
       execute: method(async (args: RoundArgs, context: MethodContext) => {
         context.logger.info(
@@ -5765,7 +5797,8 @@ export const model = {
         "decision clean history and names checks of the commit checked out. If the spec has a recipe, each agreed phrase goes through the recipe " +
         "engine in a throwaway swamp repo, which needs swamp and network access, and " +
         "an app whose manifest says effects-read is run there to time it. " +
-        "A checkout that is not the request's being built blocks, as round refuses it. " +
+        "A checkout that is not the request's being built blocks, as round refuses it, " +
+        "as does one whose spec/app-spec.json names another spec version than the draft record. " +
         "For a reuse build, the spec and acceptance.json are in the reuse record's specDir, " +
         "and the app definition and Makefile targets are listed as not applicable. " +
         "Records the readiness resource with a one-screen summary.",
@@ -5863,8 +5896,11 @@ export const model = {
           : files;
         // And the checkout must be that request's, or nothing found here
         // says anything about it.
-        const specProblem = checkoutProblem(args.name, files, build) ??
-          ("problem" in where ? where.problem : undefined);
+        // A reuse build's spec is in its scratch folder, and the checkout's
+        // app spec is the existing app's.
+        const specProblem =
+          (reuse ? null : checkoutProblem(args.name, files, build)) ??
+            ("problem" in where ? where.problem : undefined);
         const recipe = await recipeReadiness(
           withSpec,
           { ...build.draft, specDir },

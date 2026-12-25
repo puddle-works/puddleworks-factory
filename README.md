@@ -658,6 +658,11 @@ swamp workflow run @puddleworks/puddleworks-factory-revise \
   --input targetDir=$HOME/dev/obsidian-puddle-scanner-revise
 ```
 
+Only `revise` moves the build's records to the new version. If
+`spec/app-spec.json` is changed to another version by hand, `round` and
+`readiness` refuse the checkout and say to run `revise`, so the published build
+can't be recorded against a version it isn't.
+
 Another request that changes the same app is an extension of it. `extend` writes
 that request's outcome spec, with email addresses removed, and a change plan
 that sets what the request asks beside what the app is today, into a folder of

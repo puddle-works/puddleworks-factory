@@ -995,3 +995,35 @@ Deno.test("round: says in the log when a committed report for this content isn't
     assertStringIncludes(line!, "no recorded round");
   });
 });
+
+// puddleworks-factory#225: a round of a checkout moved to another spec
+// version by hand would be filed for a build the record says is another.
+Deno.test("round: a draft record at another spec version than spec/app-spec.json is refused, naming revise", async () => {
+  await withDraft(async ({ dir, commit }, ctx) => {
+    const v = (version: number) => ({
+      url: "https://capture.example/requests/r1",
+      version,
+      specHash: String(version).repeat(64),
+    });
+    ctx.store.set(NAME, { ...ctx.store.get(NAME)!, source: v(1) });
+    await Deno.mkdir(`${dir}/spec`, { recursive: true });
+    await Deno.writeTextFile(
+      `${dir}/spec/app-spec.json`,
+      JSON.stringify({ ...JSON.parse(EXAMPLE_TEXT), source: v(2) }),
+    );
+    await commit("moved to v2 by hand");
+    const e = await assertRejects(() => round(ctx), Error);
+    assertStringIncludes(e.message, "spec/app-spec.json");
+    assertStringIncludes(e.message, "version 2");
+    assertStringIncludes(e.message, "@puddleworks/puddleworks-factory-revise");
+    assertEquals(record(ctx), undefined);
+    // Back at the recorded version, the round goes ahead.
+    await Deno.writeTextFile(
+      `${dir}/spec/app-spec.json`,
+      JSON.stringify({ ...JSON.parse(EXAMPLE_TEXT), source: v(1) }),
+    );
+    await commit("back to v1");
+    await round(ctx);
+    assertEquals(record(ctx).latest.round, 1);
+  });
+});

@@ -584,3 +584,42 @@ Deno.test("readiness: a pushed commit is recorded and shown as a commit, not a P
     assertEquals(ctx.writes.length, before);
   });
 });
+
+// puddleworks-factory#225: the build result takes its source from the draft
+// record, so a checkout moved to another version by hand must block here,
+// before the publish, not at Capture after it.
+Deno.test("readiness: a draft record at another spec version than spec/app-spec.json blocks, naming revise", async () => {
+  await withReviewedDraft(async (dir, ctx) => {
+    const url = "https://capture.example/requests/r1";
+    const v = (version: number) => ({
+      url,
+      version,
+      specHash: String(version).repeat(64),
+    });
+    ctx.store.set(NAME, { ...ctx.store.get(NAME)!, source: v(1) });
+    const appSpec = (source: unknown) =>
+      Deno.writeTextFile(
+        `${dir}/spec/app-spec.json`,
+        JSON.stringify({ ...JSON.parse(EXAMPLE_TEXT), source }),
+      );
+    await Deno.mkdir(`${dir}/spec`, { recursive: true });
+    const check = async () => {
+      await model.methods.readiness.execute(args(), ctx);
+      return ctx.store.get(ctx.writes.at(-1)!.name)!;
+    };
+    // The same version and hash on both sides is ready.
+    await appSpec(v(1));
+    const same = await check();
+    assertEquals(same.ready, true, String(same.summary));
+    // Another version, or the same version with another hash, is not.
+    for (const moved of [v(2), { ...v(1), specHash: "f".repeat(64) }]) {
+      await appSpec(moved);
+      const data = await check();
+      assertEquals(data.ready, false, JSON.stringify(moved));
+      const said = (data.blockers as string[]).join("\n");
+      assertStringIncludes(said, "spec/app-spec.json");
+      assertStringIncludes(said, `version ${moved.version}`);
+      assertStringIncludes(said, "@puddleworks/puddleworks-factory-revise");
+    }
+  });
+});

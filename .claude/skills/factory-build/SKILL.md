@@ -2037,11 +2037,21 @@ compare the two versions in the tool the request came from. It changes no code,
 tests, manifest or docs. On `failed`: `is for request` means the export is for
 a request the app doesn't have, so follow **Changing an app for another
 request** below; `already meets version` means the app is at that version or
-newer; `No draft` means this swamp repo's model didn't build the app, so run it
+newer; `is recorded at version` … `is missing` means `W` holds that version's
+outcome spec with no record or change plan of it, left by a stopped run or
+written by hand, so delete the file it names and run revise again; `No draft` means this swamp repo's model didn't build the app, so run it
 from the one that did; `is not the specification agreed` means the export was
 edited after it was agreed, so export it again rather than edit it. `is not finished`, `already has version`, `request.id`
 … `can't be used as it is`, `request.id` … `is too long` and `Rename it (git
 mv` mean what they do in that section's table.
+
+Move a checkout to a newer version only this way, never by editing
+`W/spec/app-spec.json`'s `source` by hand: the build result takes its version
+from the draft record, which only revise brings up, and Capture refuses a
+result at a version that isn't the agreed one. Round and readiness refuse a
+checkout whose app spec names another version or `specHash` than the record
+(`draft record is at version`); run revise with that version's outcome spec,
+or put back the recorded app spec.
 
 A newer version of a later request, one that **Changing an app for another
 request** added, is revised the same way. Its entry in

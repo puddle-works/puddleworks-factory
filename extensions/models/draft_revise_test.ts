@@ -507,6 +507,61 @@ Deno.test("revise: a stopped run whose change plan was deleted says so, not that
   });
 });
 
+// puddleworks-factory#225: a checkout moved to v2 by hand looks like #144's
+// stopped run on disk, so it gets the same refusal, which says so and whose
+// way out ends recorded at v2 with its change plan.
+Deno.test("revise: a checkout moved to the new version by hand is refused, and the way out it gives records it", async () => {
+  await withApp(async (dir, ctx) => {
+    ctx.store.set(NAME, {
+      ...ctx.store.get(NAME)!,
+      source: {
+        url: OUTCOME.request.url,
+        version: 1,
+        specHash: OUTCOME.agreement.specHash,
+      },
+    });
+    // By hand: the v2 outcome spec in the request's folder, and the app spec's
+    // source at v2.
+    await Deno.mkdir(`${dir}/${A_DIR}`, { recursive: true });
+    await Deno.writeTextFile(`${dir}/${A_DIR}/outcome-spec.v2.json`, v2());
+    await Deno.writeTextFile(
+      `${dir}/spec/app-spec.json`,
+      JSON.stringify({
+        ...JSON.parse(APP_SPEC),
+        source: {
+          url: OUTCOME.request.url,
+          version: 2,
+          specHash: V2.agreement.specHash,
+        },
+      }),
+    );
+    const e = await assertRejects(() => run(ctx, { outcomeSpec: v2() }), Error);
+    assertStringIncludes(e.message, "or was written by hand");
+    const named = e.message.match(/Delete (\S+) and run revise again/)?.[1];
+    assertEquals(named, `${A_DIR}/outcome-spec.v2.json`);
+    assertEquals(
+      (ctx.store.get(NAME) as { source: { version: number } }).source.version,
+      1,
+    );
+    // Following it: delete the file it names and run revise again.
+    await Deno.remove(`${dir}/${named}`);
+    await run(ctx, { outcomeSpec: v2() });
+    assertEquals(
+      (ctx.store.get(NAME) as { source: { version: number } }).source.version,
+      2,
+    );
+    assertStringIncludes(
+      await Deno.readTextFile(`${dir}/${A_DIR}/change-plan.v2.md`),
+      "- scope.in, added: Sending orders to suppliers",
+    );
+    assertEquals(
+      JSON.parse(await Deno.readTextFile(`${dir}/spec/app-spec.json`)).source
+        .version,
+      2,
+    );
+  });
+});
+
 // #144: finishing writes the app spec, so it goes through the same path
 // check as a first run.
 Deno.test("revise: finishing a stopped run refuses a spec/ symlinked outside the checkout", async () => {
