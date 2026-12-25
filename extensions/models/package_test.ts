@@ -2555,6 +2555,7 @@ Deno.test("package: step 3's copy and withoutPeople name each open question's as
     why: string;
     edit: (s: typeof example) => void;
     roles: string[];
+    problem?: string;
   }> = [{
     why: "the agreeing person isn't a participant",
     edit: (s) => {
@@ -2587,6 +2588,15 @@ Deno.test("package: step 3's copy and withoutPeople name each open question's as
     },
     roles: ["Builder"],
   }, {
+    // Participants come first, in listed order, then the agreeing person.
+    why: "a participant shares the agreeing person's name",
+    edit: (s) => {
+      s.agreement.agreedBy = { name: "Dana Lee", email: "" };
+      s.participants.push({ role: "reviewer", name: "Dana Lee", email: "" });
+      s.openQuestions = asked(["Dana Lee"]);
+    },
+    roles: ["Reviewer"],
+  }, {
     // jq's \s takes U+0085 and not U+FEFF, where JavaScript's trim does
     // the opposite.
     why: "whitespace only one of jq and JavaScript trims",
@@ -2603,6 +2613,41 @@ Deno.test("package: step 3's copy and withoutPeople name each open question's as
       ];
     },
     roles: ["Participant", "Participant"],
+  }, {
+    // #233 review G1: each such character at both ends of the name.
+    why: "U+0085 and U+00A0 at both ends of an asker's name, and U+FEFF",
+    edit: (s) => {
+      s.openQuestions = asked([
+        "\u0085\u00a0Tom Reyes\u00a0\u0085",
+        "\ufeffTom Reyes\ufeff",
+      ]);
+    },
+    roles: ["Builder", "Participant"],
+  }, {
+    // A participant's full name in text is trimmed the same way before it is
+    // replaced: U+0085 is trimmed and the name replaced, and U+FEFF is kept,
+    // so the name as written in text doesn't match.
+    why: "a participant's name padded with whitespace only one side trims",
+    edit: (s) => {
+      s.participants.push(
+        { role: "team_lead", name: "\u0085Sam Okafor\u0085", email: "" },
+        { role: "reviewer", name: "\ufeffAnn Other", email: "" },
+      );
+      s.specification.problemStatement = "Sam Okafor and Ann Other count.";
+    },
+    roles: [],
+    problem: "Team lead and Ann Other count.",
+  }, {
+    // A name is a full name when jq's \s finds whitespace in it.
+    why: "a participant's name with U+0085 between its words",
+    edit: (s) => {
+      s.participants.push(
+        { role: "team_lead", name: "Sam\u0085Okafor", email: "" },
+      );
+      s.specification.problemStatement = "Sam\u0085Okafor counts.";
+    },
+    roles: [],
+    problem: "Team lead counts.",
   }];
   const file = await Deno.makeTempFile({ suffix: ".json" });
   try {
@@ -2619,6 +2664,9 @@ Deno.test("package: step 3's copy and withoutPeople name each open question's as
         c.roles,
         c.why,
       );
+      if (c.problem !== undefined) {
+        assertEquals(copy.specification.problemStatement, c.problem, c.why);
+      }
       assertEquals(withoutPeople(spec), copy, c.why);
     }
   } finally {
