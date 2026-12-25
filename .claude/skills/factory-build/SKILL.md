@@ -1696,6 +1696,29 @@ with what it would write, and you write the files the prompt names (for
 `code-review`, the review report, `RQ/acceptance.json` and the findings file)
 and record its verdict in the exchange.
 
+The `plan-review` prompt asks only for a findings file, which holds no verdict,
+so after step 6's Herdr lines add these to it:
+
+```text
+Start your reply with PASS or FAIL on a line of its own: FAIL if any finding is
+critical or high. Then give the findings file as one JSON block.
+```
+
+Write the reply to `SP/plan-review.txt`, record the JSON block as the
+`plan-review` artifact, and take the exchange verdict from the reply's first
+line, never from the findings yourself:
+
+```bash
+R=$(head -n 1 SP/plan-review.txt | tr -d '\r' | sed 's/[[:space:]]*$//')
+case "$R" in
+  PASS) ;;
+  FAIL|CONCERNS) R=FAIL ;;
+  *) echo "the reply's first line is not PASS or FAIL: ask a fresh reviewer again, and don't choose the verdict" >&2; exit 1 ;;
+esac
+```
+
+Then write the verdict file with that `R`, as step 6 does.
+
 ### Set up, once per swamp repo
 
 Do this in step 1, after the factory model exists, from the swamp repo you run

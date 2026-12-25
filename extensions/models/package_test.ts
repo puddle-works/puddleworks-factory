@@ -788,6 +788,52 @@ Deno.test("package: Driving Stagecraft sends its review prompts to the herdr rev
   assertStringIncludes(flat, "`plan-review` and `code-review` prompts");
 });
 
+// puddleworks-factory#227: a Stagecraft plan review's reply is its findings
+// JSON, so the Herdr lines must ask for a verdict line first, and the lead must
+// take the verdict from that line, never choose one from the findings.
+Deno.test("package: with herdr, a Stagecraft plan review's verdict comes from the reply's first line", async () => {
+  const text = await section("Driving Stagecraft");
+  assertStringIncludes(
+    text.replace(/\s+/g, " "),
+    "Start your reply with PASS or FAIL on a line of its own",
+  );
+  const at = text.indexOf("```bash\nR=$(head -n 1 SP/plan-review.txt");
+  assertEquals(at >= 0, true, "a block that reads the verdict line");
+  const block = text.slice(at + "```bash\n".length, text.indexOf("\n```", at));
+  const dir = await Deno.makeTempDir();
+  try {
+    await Deno.mkdir(`${dir}/SP`);
+    const verdict = async (reply: string) => {
+      await Deno.writeTextFile(`${dir}/SP/plan-review.txt`, reply);
+      const out = await new Deno.Command("bash", {
+        args: ["-c", `${block}\necho "R=$R"`],
+        cwd: dir,
+      }).output();
+      return {
+        code: out.code,
+        stdout: new TextDecoder().decode(out.stdout),
+        stderr: new TextDecoder().decode(out.stderr),
+      };
+    };
+    const json = JSON.stringify({
+      name: "plan-review",
+      payload: { findings: [{ severity: "low", note: "a nit" }] },
+    });
+    // A JSON-only reply, even with no critical or high finding, is no verdict.
+    const bare = await verdict(json + "\n");
+    assertEquals(bare.code === 0, false, "a JSON-only reply is refused");
+    assertEquals(bare.stdout.includes("R=PASS"), false);
+    assertStringIncludes(bare.stderr, "PASS or FAIL");
+    assertEquals((await verdict(`PASS\n${json}\n`)).stdout, "R=PASS\n");
+    assertEquals((await verdict(`FAIL\r\n${json}\n`)).stdout, "R=FAIL\n");
+    assertEquals((await verdict(`CONCERNS\n${json}\n`)).stdout, "R=FAIL\n");
+    // PASS further down is not a first line.
+    assertEquals((await verdict(`${json}\nPASS\n`)).code === 0, false);
+  } finally {
+    await Deno.remove(dir, { recursive: true });
+  }
+});
+
 // puddleworks-factory#181: Claude runs up to eight review rounds itself, and
 // the builder is asked only past them.
 Deno.test("package: step 10 runs up to the round limit without asking, and asks only past it", async () => {
