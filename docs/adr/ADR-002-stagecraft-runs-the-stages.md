@@ -234,6 +234,16 @@ holds 19 saved scenarios, counted from the file. The new one,
 `spec-revised-before-publish`, records a second spec at `implement` and expects
 a publish request that names the first to be refused.
 
+## Amendment: delivery by push
+
+With `delivery: push` (ADR 0024) the `pr` stage records `push` evidence instead
+of `pull-request`, and its first gate takes exactly one of them. A push URL must
+be `.../commit/<head>` of the head it pushed. Two saved scenarios walk this
+branch: `delivered-by-push` refuses a push URL of another commit, then goes on
+to publication and the build result as `new-build-to-record` does, and
+`pr-and-push-refused` records both and stays at `pr`. The definition file now
+holds 21 saved scenarios, counted from the file.
+
 ## Consequences
 
 - Users pull `@swamp/stagecraft` alongside Factory, and the factory-build skill

@@ -1756,8 +1756,8 @@ F=models/@swamp/stagecraft/factory/factory-build.yaml
 swamp behavior run factory-build validate 2>&1 | grep "factory 'factory-build' is valid"
 ```
 
-Expect `factory 'factory-build' is valid: 21 stages (…), 1 warning(s), 19 saved
-scenario(s) passed`. 21 and 19 are the stages and saved scenarios the
+Expect `factory 'factory-build' is valid: 21 stages (…), 1 warning(s), 21 saved
+scenario(s) passed`. 21 and 21 are the stages and saved scenarios the
 definition file holds, counted from it, so validate has to pass every scenario.
 The one warning is the plan loop of Stagecraft's own example, kept as written. Anything else, or no line: stop and show the user the
 output.

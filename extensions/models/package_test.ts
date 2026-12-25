@@ -1677,6 +1677,62 @@ Deno.test("package: implement can record the spec again after a revision, and th
   );
 });
 
+// Review F5, F6 (#228): the pr stage's push branch is walked by saved
+// scenarios, not only named in the text, and a push URL must be of its head.
+Deno.test("package: saved scenarios deliver by push, and refuse a PR and a push together", async () => {
+  type Step = Record<string, unknown>;
+  const definition = parse(
+    await Deno.readTextFile(
+      new URL("docs/stagecraft/factory-build.yaml", ROOT),
+    ),
+  ) as { scenarios: Array<{ scenario: string; steps: Step[] }> };
+  const records = (s: { steps: Step[] }, what: string) =>
+    s.steps.filter((st) =>
+      (st.record as { evidence?: string } | undefined)?.evidence === what
+    );
+  const pushed = definition.scenarios.find((s) =>
+    records(s, "push").length > 0 && records(s, "pull-request").length === 0
+  );
+  assertEquals(pushed !== undefined, true, "a scenario delivers by push");
+  const steps = pushed!.steps;
+  // A push whose URL is another commit's is refused, then the right one goes
+  // on through publication to the build result.
+  assertEquals(
+    steps.some((st) =>
+      st.move === "approved" &&
+      (st.expect as { refused?: string } | undefined)?.refused ===
+        "push URL must be of the head"
+    ),
+    true,
+  );
+  const requests = steps.filter((st) =>
+    (st.record as { artifact?: string } | undefined)?.artifact ===
+      "publish-request"
+  ).map((st) => st.payload as Record<string, unknown>);
+  assertEquals(requests.some((r) => "pullRequest" in r), false);
+  assertEquals(requests.every((r) => typeof r.pushedCommit === "string"), true);
+  for (const move of ["approved", "checked", "make-public", "published"]) {
+    assertEquals(
+      steps.some((st) => st.move === move && !("expect" in st)),
+      true,
+      move,
+    );
+  }
+  const both = definition.scenarios.find((s) =>
+    records(s, "push").length > 0 && records(s, "pull-request").length > 0
+  );
+  assertEquals(both !== undefined, true, "a scenario records both");
+  assertEquals(
+    both!.steps.some((st) =>
+      st.move === "approved" &&
+      String((st.expect as { refused?: string } | undefined)?.refused)
+        .includes("not both")
+    ),
+    true,
+  );
+  assertEquals(both!.steps.at(-1), { expect: { stage: "pr" } });
+});
+
 // A push doesn't say who can see the package. The build
 // result's published.visibility is who can see the package once the build is
 // done, which Capture reads: written after the publication step, by both

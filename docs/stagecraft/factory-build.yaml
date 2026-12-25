@@ -1571,6 +1571,14 @@ definition:
                 message: >-
                   the PR or push must be of the reviewed commit, and readiness
                   for its head
+            - type: cel
+              config:
+                expr: >-
+                  !("push" in evidence) ||
+                  evidence["push"].payload.url.endsWith("/commit/" +
+                  evidence["push"].payload.head)
+                message: >-
+                  push URL must be of the head pushed: .../commit/<head>
             - type: artifact-exists
               config: { artifact: publish-request }
             - type: cel
@@ -2345,6 +2353,464 @@ scenarios:
         }
       - { "move": "rework", "manual": true }
       - { "expect": { "stage": "implement" } }
+
+  - scenario: delivered-by-push
+    description: "With delivery push, the pr stage records push instead of pull-request: the head fast-forwarded onto main, and the publish request names it as pushedCommit. A push URL of another commit than the head is refused; with the right one the build goes on to publication and the build result as new-build-to-record does (#228)."
+    steps:
+      - {
+          "record": { "artifact": "spec" },
+          "payload": {
+            "name": "tide-times",
+            "source": "/specs/tide-times.json",
+            "digest": "0000000000000000000000000000000000000000000000000000000000000001",
+          },
+        }
+      - {
+          "record": { "artifact": "assessment" },
+          "payload": {
+            "verdict": "build-functionality",
+            "reason": "nothing fits",
+            "chosen": null,
+          },
+        }
+      - { "approve": "spec-approval" }
+      - { "move": "build" }
+      - {
+          "record": { "evidence": "target" },
+          "payload": {
+            "repository": "https://github.com/puddle-works/tide-times",
+            "checkout": "/home/u/dev/tide-times",
+            "branch": "draft/tide-times",
+            "route": "build",
+            "exists": true,
+          },
+        }
+      - { "move": "existing" }
+      - {
+          "record": { "evidence": "draft" },
+          "payload": { "status": "succeeded", "runId": "run-1" },
+        }
+      - { "move": "generated" }
+      - {
+          "record": { "artifact": "plan" },
+          "payload": {
+            "summary": "Tide times",
+            "steps": [
+              {
+                "description": "Fetch the tides",
+                "files": ["extensions/models/tide_times.ts"],
+              },
+            ],
+            "testingStrategy": "One test per acceptance criterion",
+            "versionBump": { "needed": false, "reason": "First version" },
+          },
+        }
+      - { "move": "submit" }
+      - {
+          "record": { "artifact": "plan-review" },
+          "payload": { "findings": [] },
+        }
+      - { "approve": "plan-approval" }
+      - { "move": "approve" }
+      - {
+          "record": { "artifact": "change-summary" },
+          "payload": {
+            "summary": "v1",
+            "commit": "1111111111111111111111111111111111111111",
+            "files": ["extensions/models/tide_times.ts"],
+            "manifestVersion": "2026.11.12.1",
+          },
+        }
+      - { "move": "submit" }
+      - {
+          "record": { "evidence": "checks" },
+          "payload": {
+            "commit": "1111111111111111111111111111111111111111",
+            "status": "passed",
+            "results": [{ "name": "test", "status": "passed" }],
+          },
+        }
+      - {
+          "record": { "evidence": "quality" },
+          "payload": {
+            "commit": "1111111111111111111111111111111111111111",
+            "status": "passed",
+            "allPassed": true,
+          },
+        }
+      - { "move": "passed" }
+      - {
+          "record": { "artifact": "visibility-recommendation" },
+          "payload": {
+            "commit": "1111111111111111111111111111111111111111",
+            "recommended": "public",
+            "canBePublic": true,
+            "reasons": ["nothing blocks it"],
+          },
+        }
+      - {
+          "record": { "evidence": "visibility-choice" },
+          "payload": { "visibility": "public" },
+        }
+      - {
+          "record": { "evidence": "manifest-visibility" },
+          "payload": {
+            "commit": "1111111111111111111111111111111111111111",
+            "visibility": "public",
+            "readyToProceed": true,
+          },
+        }
+      - { "move": "decided" }
+      - { "move": "review", "expect": { "refused": "review round" } }
+      - {
+          "record": { "evidence": "round" },
+          "payload": {
+            "outcome": "review",
+            "name": "tide-times",
+            "kind": "review",
+            "round": 1,
+            "version": "2026.11.12.1",
+            "contentHash": "hash1",
+            "commit": "1111111111111111111111111111111111111111",
+            "file": "swamp-extension-review/_puddleworks_tide-times-hash1.json",
+            "base": null,
+            "changed": [],
+            "granted": false,
+          },
+        }
+      - { "move": "review" }
+      - {
+          "record": { "artifact": "code-review" },
+          "payload": {
+            "findings": [
+              { "id": "F1", "severity": "low", "description": "Naming" },
+            ],
+          },
+        }
+      - { "move": "accept", "expect": { "refused": "release-approval" } }
+      - { "approve": "release-approval" }
+      - { "move": "accept" }
+      - {
+          "record": { "evidence": "visibility-check" },
+          "payload": {
+            "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "decision": "public",
+            "canBePublic": true,
+          },
+        }
+      - {
+          "record": { "evidence": "push" },
+          "payload": {
+            "branch": "main",
+            "url": "https://github.com/puddle-works/tide-times/commit/1111111111111111111111111111111111111111",
+            "commit": "1111111111111111111111111111111111111111",
+            "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          },
+        }
+      - {
+          "record": { "evidence": "readiness" },
+          "payload": {
+            "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "ready": true,
+            "contentHash": "hash1",
+          },
+        }
+      - {
+          "record": { "artifact": "publish-request" },
+          "payload": {
+            "commit": "1111111111111111111111111111111111111111",
+            "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "version": "2026.11.12.1",
+            "visibility": "public",
+            "pushedCommit": "https://github.com/puddle-works/tide-times/commit/1111111111111111111111111111111111111111",
+            "specDigest": "0000000000000000000000000000000000000000000000000000000000000001",
+            "ready": true,
+            "summary": "tide-times 2026.11.12.1, public",
+          },
+        }
+      - {
+          "move": "approved",
+          "expect": { "refused": "push URL must be of the head" },
+        }
+      - {
+          "record": { "evidence": "push" },
+          "payload": {
+            "branch": "main",
+            "url": "https://github.com/puddle-works/tide-times/commit/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "commit": "1111111111111111111111111111111111111111",
+            "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          },
+        }
+      - {
+          "record": { "artifact": "publish-request" },
+          "payload": {
+            "commit": "1111111111111111111111111111111111111111",
+            "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "version": "2026.11.12.1",
+            "visibility": "public",
+            "pushedCommit": "https://github.com/puddle-works/tide-times/commit/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "specDigest": "0000000000000000000000000000000000000000000000000000000000000001",
+            "ready": true,
+            "summary": "tide-times 2026.11.12.1, public",
+          },
+        }
+      - { "move": "approved", "expect": { "refused": "publish-approval" } }
+      - {
+          "record": { "evidence": "public-go-ahead" },
+          "payload": {
+            "by": "Priya Shah",
+            "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          },
+        }
+      - { "approve": "publish-approval" }
+      - { "move": "approved" }
+      - {
+          "record": { "evidence": "publish-check" },
+          "payload": {
+            "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "ready": true,
+            "prHead": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "specCurrent": true,
+            "passed": true,
+          },
+        }
+      - { "move": "stopped", "expect": { "refused": "passed" } }
+      - { "move": "checked" }
+      - {
+          "record": { "evidence": "release" },
+          "payload": {
+            "via": "registry-push",
+            "commit": "1111111111111111111111111111111111111111",
+            "url": "https://swamp-club.com/extensions/@puddleworks/tide-times",
+            "version": "2026.11.12.1",
+            "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "visibility": "private",
+            "decision": "public",
+          },
+        }
+      - {
+          "move": "make-public",
+          "expect": { "refused": "approved visibility" },
+        }
+      - {
+          "record": { "evidence": "release" },
+          "payload": {
+            "via": "registry-push",
+            "commit": "1111111111111111111111111111111111111111",
+            "url": "https://swamp-club.com/extensions/@puddleworks/tide-times",
+            "version": "2026.11.12.1",
+            "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "visibility": "public",
+            "decision": "public",
+          },
+        }
+      - {
+          "move": "released",
+          "expect": { "refused": "field 'decision' is \"public\"" },
+        }
+      - { "move": "make-public" }
+      - {
+          "record": { "evidence": "publication" },
+          "payload": {
+            "extension": "@puddleworks/tide-times",
+            "decision": "public",
+            "approvedBy": "Priya Shah",
+            "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "before": "private",
+            "after": "public",
+            "registryStatus": 200,
+            "problems": [],
+          },
+        }
+      - { "move": "published" }
+      - {
+          "record": { "evidence": "capture-record" },
+          "payload": {
+            "file": "/home/u/.factory-build/r1/tide-times.build-result.json",
+            "buildRef": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "version": "2026.11.12.1",
+            "visibility": "private",
+            "captured": true,
+          },
+        }
+      - {
+          "move": "recorded",
+          "expect": { "refused": "approved head, version and visibility" },
+        }
+      - { "move": "rework", "manual": true }
+      - { "expect": { "stage": "implement" } }
+
+  - scenario: pr-and-push-refused
+    description: "A head is delivered one way: a work item that records both pull-request and push is refused at approved, and stays at pr (#228)."
+    steps:
+      - {
+          "record": { "artifact": "spec" },
+          "payload": {
+            "name": "tide-times",
+            "source": "/specs/tide-times.json",
+            "digest": "0000000000000000000000000000000000000000000000000000000000000001",
+          },
+        }
+      - {
+          "record": { "artifact": "assessment" },
+          "payload": {
+            "verdict": "build-functionality",
+            "reason": "nothing fits",
+            "chosen": null,
+          },
+        }
+      - { "approve": "spec-approval" }
+      - { "move": "build" }
+      - {
+          "record": { "evidence": "target" },
+          "payload": {
+            "repository": "https://github.com/puddle-works/tide-times",
+            "checkout": "/home/u/dev/tide-times",
+            "branch": "draft/tide-times",
+            "route": "build",
+            "exists": true,
+          },
+        }
+      - { "move": "existing" }
+      - {
+          "record": { "evidence": "draft" },
+          "payload": { "status": "succeeded", "runId": "run-1" },
+        }
+      - { "move": "generated" }
+      - {
+          "record": { "artifact": "plan" },
+          "payload": {
+            "summary": "Tide times",
+            "steps": [
+              {
+                "description": "Fetch the tides",
+                "files": ["extensions/models/tide_times.ts"],
+              },
+            ],
+            "testingStrategy": "One test per acceptance criterion",
+            "versionBump": { "needed": false, "reason": "First version" },
+          },
+        }
+      - { "move": "submit" }
+      - {
+          "record": { "artifact": "plan-review" },
+          "payload": { "findings": [] },
+        }
+      - { "approve": "plan-approval" }
+      - { "move": "approve" }
+      - {
+          "record": { "artifact": "change-summary" },
+          "payload": {
+            "summary": "v1",
+            "commit": "1111111111111111111111111111111111111111",
+            "files": ["extensions/models/tide_times.ts"],
+            "manifestVersion": "2026.11.12.1",
+          },
+        }
+      - { "move": "submit" }
+      - {
+          "record": { "evidence": "checks" },
+          "payload": {
+            "commit": "1111111111111111111111111111111111111111",
+            "status": "passed",
+            "results": [{ "name": "test", "status": "passed" }],
+          },
+        }
+      - {
+          "record": { "evidence": "quality" },
+          "payload": {
+            "commit": "1111111111111111111111111111111111111111",
+            "status": "passed",
+            "allPassed": true,
+          },
+        }
+      - { "move": "passed" }
+      - {
+          "record": { "artifact": "visibility-recommendation" },
+          "payload": {
+            "commit": "1111111111111111111111111111111111111111",
+            "recommended": "public",
+            "canBePublic": true,
+            "reasons": ["nothing blocks it"],
+          },
+        }
+      - {
+          "record": { "evidence": "visibility-choice" },
+          "payload": { "visibility": "public" },
+        }
+      - {
+          "record": { "evidence": "manifest-visibility" },
+          "payload": {
+            "commit": "1111111111111111111111111111111111111111",
+            "visibility": "public",
+            "readyToProceed": true,
+          },
+        }
+      - { "move": "decided" }
+      - { "move": "review", "expect": { "refused": "review round" } }
+      - {
+          "record": { "evidence": "round" },
+          "payload": {
+            "outcome": "review",
+            "name": "tide-times",
+            "kind": "review",
+            "round": 1,
+            "version": "2026.11.12.1",
+            "contentHash": "hash1",
+            "commit": "1111111111111111111111111111111111111111",
+            "file": "swamp-extension-review/_puddleworks_tide-times-hash1.json",
+            "base": null,
+            "changed": [],
+            "granted": false,
+          },
+        }
+      - { "move": "review" }
+      - {
+          "record": { "artifact": "code-review" },
+          "payload": {
+            "findings": [
+              { "id": "F1", "severity": "low", "description": "Naming" },
+            ],
+          },
+        }
+      - { "move": "accept", "expect": { "refused": "release-approval" } }
+      - { "approve": "release-approval" }
+      - { "move": "accept" }
+      - {
+          "record": { "evidence": "visibility-check" },
+          "payload": {
+            "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "decision": "public",
+            "canBePublic": true,
+          },
+        }
+      - {
+          "record": { "evidence": "pull-request" },
+          "payload": {
+            "url": "https://github.com/puddle-works/tide-times/pull/1",
+            "commit": "1111111111111111111111111111111111111111",
+            "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          },
+        }
+      - {
+          "record": { "evidence": "push" },
+          "payload": {
+            "branch": "main",
+            "url": "https://github.com/puddle-works/tide-times/commit/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "commit": "1111111111111111111111111111111111111111",
+            "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          },
+        }
+      - {
+          "record": { "evidence": "readiness" },
+          "payload": {
+            "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "ready": true,
+            "contentHash": "hash1",
+          },
+        }
+      - { "move": "approved", "expect": { "refused": "and not both" } }
+      - { "expect": { "stage": "pr" } }
 
   - scenario: spec-revised-before-publish
     description: "The request is revised to version 2 after its spec was agreed at intake. implement records the revised spec, and the publish request must name its digest: one that names version 1's is refused, so the gate checks the spec this build now is (#226)."
