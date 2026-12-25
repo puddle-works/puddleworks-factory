@@ -228,7 +228,11 @@ Deno.test("revise: the change plan compares the copies as kept, so no email reac
       "npm:zod@3.22.4, react@18.x, node@v18.x and @swamp/git@2026.1.1",
     );
     assertEquals(saved.includes("acme-stores.co.uk"), false, saved);
-    assertStringIncludes(saved, "Ask (email hidden) first.");
+    // #233 (ADR 0030): the request's own words stay on its page.
+    assertEquals(
+      JSON.parse(saved).request.initialDescription,
+      "(on the request's page)",
+    );
   });
 });
 
@@ -1448,6 +1452,46 @@ Deno.test("revise: records the checkout it revised in, and result reads it befor
       assertEquals(result.appDefinition, file);
     } finally {
       await Deno.remove(there, { recursive: true });
+    }
+  });
+});
+
+// #233: the copy revise writes names an open question's asker by role, and
+// names no participant and holds no email.
+Deno.test("revise: the copy it writes names each open question's asker by role, and nobody by name", async () => {
+  await withApp(async (dir, ctx) => {
+    await run(ctx, {
+      outcomeSpec: v2((s) => {
+        (s as typeof V2).openQuestions = [
+          {
+            question: "Which suppliers first?",
+            askedBy: "Tom Reyes",
+            askedAt: "2026-10-08T09:00:00.000Z",
+          },
+          {
+            question: "Is Friday still the day?",
+            askedBy: "Sam Okafor",
+            askedAt: "2026-10-08T09:05:00.000Z",
+          },
+        ];
+      }),
+    });
+    const text = await Deno.readTextFile(
+      `${dir}/${A_DIR}/outcome-spec.v2.json`,
+    );
+    const saved = JSON.parse(text);
+    assertEquals(
+      saved.openQuestions.map((q: { askedBy: string }) => q.askedBy),
+      ["Builder", "Participant"],
+    );
+    assertEquals(
+      [saved.request.initialDescription, saved.request.currentProcess],
+      ["(on the request's page)", "(on the request's page)"],
+    );
+    for (
+      const who of ["Priya", "Shah", "Tom Reyes", "Sam Okafor", "@example.com"]
+    ) {
+      assertEquals(text.includes(who), false, who);
     }
   });
 });

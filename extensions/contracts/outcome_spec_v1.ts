@@ -136,12 +136,18 @@ function mapStrings(value: unknown, change: (s: string) => string): unknown {
   return value;
 }
 
+/** What the copy for an app's repo says in place of the request's own words. */
+export const ON_PAGE = "(on the request's page)";
+
 /**
  * The outcome spec as an app repo keeps it, naming nobody, since the repo goes
  * public with its whole history (ADR 0008). Each person's email is blank and
  * their name is their role ("Owner"), here and where their full name is written
  * in text; a name of one word is left in text, where it may be an ordinary
- * word. `specification.recipe` keeps its names: a recipe must answer the agreed
+ * word. Whoever asked an open question is named by their role, or as
+ * "Participant" when they have none, and the request's `initialDescription`
+ * and `currentProcess` say "(on the request's page)" (#233, ADR 0030).
+ * `specification.recipe` keeps its names: a recipe must answer the agreed
  * phrases as they are, so the names check refuses one and a person decides. An
  * email in any text shows as "(email hidden)". Every other field stays, those
  * this copy of the contract doesn't know included. Pass the spec as read, not
@@ -164,8 +170,31 @@ export function withoutPeople(spec: OutcomeSpec): OutcomeSpec {
     ...named,
     specification: { ...named.specification, ...(recipe ? { recipe } : {}) },
   }) as OutcomeSpec;
+  // Whoever asked an open question is named by role, as the people list
+  // names them, and anyone else as "Participant" (#233, ADR 0030).
+  const roles = [
+    ...spec.participants.map((p) => [p.name.trim(), roleName(p.role)]),
+    [spec.agreement.agreedBy.name.trim(), "Owner"],
+  ];
+  const roleOf = (name: string) =>
+    roles.find(([n]) => n === name.trim())?.[1] ?? "Participant";
   return {
     ...hidden,
+    // The request's own words, how the requester works today included, stay
+    // on its page: nothing here reads them (#233, ADR 0030).
+    request: {
+      ...hidden.request,
+      initialDescription: ON_PAGE,
+      currentProcess: ON_PAGE,
+    },
+    ...(spec.openQuestions
+      ? {
+        openQuestions: hidden.openQuestions.map((q, i) => ({
+          ...q,
+          askedBy: roleOf(spec.openQuestions[i].askedBy),
+        })),
+      }
+      : {}),
     agreement: {
       ...hidden.agreement,
       agreedBy: { ...hidden.agreement.agreedBy, name: "Owner", email: "" },

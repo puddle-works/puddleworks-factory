@@ -208,16 +208,63 @@ Deno.test("outcome-spec: the copy for the app's repo names nobody, and keeps the
     copy.participants.map((p: { name: string }) => p.name),
     ["Owner", "Builder", "Team lead"],
   );
-  assertEquals(
-    copy.request.initialDescription,
-    "Owner and Builder asked. Mode: all",
-  );
+  // #233 (ADR 0030): the request's own words stay on its page.
+  assertEquals(copy.request.initialDescription, "(on the request's page)");
   // deno-lint-ignore no-explicit-any
   const kept = copy.specification as any;
   assertEquals(kept.approvers, ["Owner", "Ann Other"]);
   // An agreed phrase is what a recipe must answer, so it stays as agreed; the
   // names check refuses it, and a person decides.
   assertEquals(kept.recipe.examples[0].phrase, "stock for Priya Shah");
+  // Copying a copy changes nothing more.
+  assertEquals(withoutPeople(copy), copy);
+});
+
+// #233: whoever asked an open question is named in the copy by their role, a
+// participant by their own role and anyone else as "Participant", so no name
+// reaches the app's repo through askedBy, a one-word name included.
+Deno.test("outcome-spec: the copy names each open question's asker by role only", () => {
+  const spec = structuredClone(EXAMPLE);
+  spec.participants.push({ role: "team_lead", name: "Mo", email: "mo@x.io" });
+  spec.agreement.agreedBy = { name: "Dana Lee", email: "dana@x.io" };
+  spec.request.currentProcess = "Mo counts the shelves, then Dana checks.";
+  const asked = ["Tom Reyes", " Priya Shah ", "Mo", "Dana Lee", "Ann Other"];
+  spec.openQuestions = asked.map((askedBy, i) => ({
+    question: `Question ${i}?`,
+    askedBy,
+    askedAt: "2026-10-07T08:45:00.000Z",
+  }));
+  const copy = withoutPeople(spec);
+  assertEquals(
+    copy.openQuestions.map((q: { askedBy: string }) => q.askedBy),
+    ["Builder", "Owner", "Team lead", "Owner", "Participant"],
+  );
+  assertEquals(
+    copy.openQuestions.map((q: { question: string }) => q.question),
+    asked.map((_, i) => `Question ${i}?`),
+  );
+  // The request's own words stay on its page (Y342 a).
+  assertEquals(
+    [copy.request.initialDescription, copy.request.currentProcess],
+    ["(on the request's page)", "(on the request's page)"],
+  );
+  assertEquals(parseOutcomeSpec(copy).ok, true);
+  // No participant's name, nor the agreeing person's, nor any email, is in
+  // a field that names a person.
+  const named = [
+    ...copy.participants.flatMap((p: { name: string; email: string }) => [
+      p.name,
+      p.email,
+    ]),
+    copy.agreement.agreedBy.name,
+    copy.agreement.agreedBy.email,
+    ...copy.openQuestions.map((q: { askedBy: string }) => q.askedBy),
+  ].join("\n");
+  for (
+    const who of ["Priya", "Shah", "Tom", "Reyes", "Mo", "Dana", "Ann", "@"]
+  ) {
+    assertEquals(named.includes(who), false, `${who} in ${named}`);
+  }
   // Copying a copy changes nothing more.
   assertEquals(withoutPeople(copy), copy);
 });
