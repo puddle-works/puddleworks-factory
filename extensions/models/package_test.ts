@@ -258,6 +258,20 @@ Deno.test("package: the settings block keeps the arguments of /factory-build ove
   assertEquals(skill.includes("O='{}'"), true, "the arguments line");
 });
 
+Deno.test("package: the approved Amp repository comes from this run, not settings", async () => {
+  // A repository in the settings file is ignored: only this run approves one.
+  const file =
+    '{"org":"acme","template":"acme/app-template","collective":"@acme",' +
+    '"repository":"https://ampcode.com/@acme/other"}';
+  const args = '{"repository":"https://ampcode.com/@acme/approved"}';
+  const approved = await readSettings(file, args, ["bash"], "$APPROVED_REPO");
+  assertEquals(approved.code, 0, approved.stderr);
+  assertEquals(approved.stdout, "https://ampcode.com/@acme/approved");
+  const absent = await readSettings(file, "{}", ["bash"], "$APPROVED_REPO");
+  assertEquals(absent.code, 0, absent.stderr);
+  assertEquals(absent.stdout, "");
+});
+
 Deno.test("package: the settings block refuses a setting it can't use, and a file with two objects", async () => {
   for (
     const bad of [
@@ -350,6 +364,24 @@ for (
         given.stdout,
         "acme|acme/app-template|SWAMP_API_KEY SWAMP_SIGNIN_TOKEN|@acme",
       );
+      const amp = await readSettings(
+        null,
+        '{"repository":"https://ampcode.com/@acme/app","collective":"@acme"}',
+        shell,
+        "$COLLECTIVE",
+      );
+      assertEquals(amp.code, 0, amp.stderr);
+      assertEquals(amp.stdout, "@acme");
+      for (
+        const args of [
+          '{"repository":"https://ampcode.com/@acme/app"}',
+          '{"repository":"https://example.com/@acme/app","collective":"@acme"}',
+        ]
+      ) {
+        const refused = await readSettings(null, args, shell);
+        assertEquals(refused.code === 0, false, args);
+        assertStringIncludes(refused.stderr, "approved Amp repository");
+      }
     },
   );
 }
@@ -704,7 +736,7 @@ Deno.test("package: the reviewers setting is subagent by default, or herdr, and 
     true,
     "a Settings row for reviewers",
   );
-  assertStringIncludes(settings.replace(/\s+/g, " "), "or `$REVIEWERS`");
+  assertStringIncludes(settings.replace(/\s+/g, " "), "`$REVIEWERS`");
 });
 
 /** One of the skill's sections, from its heading to the next ## heading. */
@@ -982,25 +1014,22 @@ Deno.test("package: the README's settings table lists engine and reviewers as th
 });
 
 // What the draft writes, and what the docs say it writes, must not drift apart.
-Deno.test("package: the README and skill say the draft adds a ci.yml and keeps an existing one", async () => {
+Deno.test("package: the README and skill describe GitHub and local test contracts", async () => {
   const flat = async (path: string) =>
     (await Deno.readTextFile(new URL(path, ROOT))).replace(/\s+/g, " ");
   const readme = await flat("README.md");
   const skill = await flat(".claude/skills/factory-build/SKILL.md");
-  assertEquals(
-    readme.includes(
-      "An existing `LICENSE` or `.github/workflows/ci.yml` is kept",
-    ),
-    true,
-    "README",
-  );
-  assertEquals(
-    skill.includes(
-      "`LICENSE` and `.github/workflows/ci.yml` (the template's are kept)",
-    ),
-    true,
-    "SKILL.md",
-  );
+  for (const text of [readme, skill]) {
+    assertStringIncludes(
+      text,
+      "GitHub drafts include `.github/workflows/ci.yml`",
+    );
+    assertStringIncludes(text, "non-GitHub drafts include `factory-test.json`");
+    assertStringIncludes(
+      text,
+      "An existing `LICENSE`, `.github/workflows/ci.yml` or `factory-test.json` is kept",
+    );
+  }
 });
 
 Deno.test("package: the README's commands find deno through swamp, not a fixed path", async () => {

@@ -14,8 +14,9 @@ const decoder = new TextDecoder();
 
 /**
  * git itself, with `env` added to its environment. It only reads: status,
- * show, diff, log, ls-tree, rev-parse. A git that waits, say for a password,
- * is given up on after `timeoutMs`, and the error says so.
+ * show, diff, log, ls-tree, rev-parse, symbolic-ref, remote get-url. A git
+ * that waits, say for a password, is given up on after `timeoutMs`, and the
+ * error says so.
  */
 export function gitRunner(
   { timeoutMs = 60_000, env }: {
@@ -97,4 +98,45 @@ export async function gitStatus(
     entries.push({ status, paths });
   }
   return entries;
+}
+
+/**
+ * Recheck the exact push a person was shown. Git resolves pushurl and URL
+ * rewrites here; reading .git/config alone would miss both. This is a
+ * preflight, not a push or a guarantee that the configuration cannot change
+ * afterwards. Never echo git's output: a configured URL could contain a
+ * credential.
+ */
+export async function checkPushRequest(
+  run: GitRun,
+  root: string,
+  request: { branch: string; head: string; destination: string },
+): Promise<void> {
+  const read = async (args: string[]): Promise<string> => {
+    const result = await run(args, root);
+    if (result.code !== 0) {
+      throw new Error("Could not check the push request with git.");
+    }
+    return result.stdout.replace(/\n$/, "");
+  };
+  const branch = await read(["symbolic-ref", "--quiet", "HEAD"]);
+  if (branch !== `refs/heads/${request.branch}`) {
+    throw new Error("The checked-out branch differs from the push request.");
+  }
+  const head = await read(["rev-parse", "--verify", "HEAD"]);
+  if (!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(head) || head !== request.head) {
+    throw new Error("The checkout's HEAD differs from the push request.");
+  }
+  const destinations = await read([
+    "remote",
+    "get-url",
+    "--push",
+    "--all",
+    "origin",
+  ]);
+  if (destinations !== request.destination) {
+    throw new Error(
+      "Git's effective push destination differs from the push request or is not unique.",
+    );
+  }
 }

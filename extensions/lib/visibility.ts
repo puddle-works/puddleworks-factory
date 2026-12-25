@@ -89,8 +89,8 @@ export interface RepoFacts {
    * only at push (`.ifProvisionalEarned.percentage`); 0 or absent when none.
    */
   provisionalQuality?: number;
-  /** The repo's visibility on GitHub. */
-  repoVisibility: Visibility;
+  /** The repo's visibility, or unknown when the host was not checked. */
+  repoVisibility: Visibility | "unknown";
   /** What the scan skipped and why, e.g. `data/big.json (over 512 KB)`. */
   notRead?: string[];
   /**
@@ -701,10 +701,13 @@ export function assessVisibility(facts: RepoFacts): Assessment {
     {
       id: "repo-visibility",
       role: "info",
-      ok: facts.repoVisibility === manifestVisibility,
-      detail: `the repo is ${facts.repoVisibility}; the manifest says ${
-        manifestVisibility ?? "nothing"
-      }${manifest && declared === "" ? " (it has no visibility: line)" : ""}`,
+      ok: facts.repoVisibility !== "unknown" &&
+        facts.repoVisibility === manifestVisibility,
+      detail: facts.repoVisibility === "unknown"
+        ? "repository visibility was not checked; GitHub visibility lookup skipped"
+        : `the repo is ${facts.repoVisibility}; the manifest says ${
+          manifestVisibility ?? "nothing"
+        }${manifest && declared === "" ? " (it has no visibility: line)" : ""}`,
     },
   ];
 

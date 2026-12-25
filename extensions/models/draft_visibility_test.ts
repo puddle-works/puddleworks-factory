@@ -541,3 +541,24 @@ Deno.test("visibility: the history is read for every skill but swamp's own", asy
     );
   });
 });
+
+// #220: an Amp project's visibility may be unchecked. Its history is then read
+// in full, as for a private repo, never only what its default branch lacks.
+Deno.test("visibility: an unchecked repo visibility reads the whole history", async () => {
+  await withDraft(async (_dir, ctx) => {
+    const asked: string[] = [];
+    await model.methods.visibility.execute(
+      args({ repoVisibility: "unknown" }),
+      {
+        ...ctx,
+        readHistory: (_root, opts) => {
+          asked.push(opts.repoVisibility);
+          return cleanHistory();
+        },
+      },
+    );
+    assertEquals(asked, ["private"]);
+    const data = ctx.store.get(`visibility-${NAME}`)!;
+    assertEquals(data.repoVisibility, "unknown");
+  });
+});

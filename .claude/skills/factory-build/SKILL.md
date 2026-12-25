@@ -31,14 +31,14 @@ Do the steps in this order. The stages are those of
 | 1    | Intake and reuse        | Make sure the factory model exists                                            |                                        |
 | 2    | Intake and reuse        | Outcome spec only: check whether an existing extension or recipe already does it | Act on the verdict?                 |
 | 3    | Agree and select target | Outcome spec only: prefill an app spec and agree it                           | Every open field; the version changed  |
-| 4    | Agree and select target | Make the app's repo from the template, and the `draft/NAME` branch            | Before creating a repo                 |
+| 4    | Agree and select target | Make the app's GitHub repo from the template and the `draft/NAME` branch, or use the approved Amp project's checkout | Before creating a repo |
 | 5    | Generate and implement  | Generate the skeleton, push it, write the first build result                  |                                        |
 | 6    | Generate and implement  | Plan the build, and have the plan reviewed                                    |                                        |
 | 7    | Generate and implement  | Build the behaviour test-first                                                |                                        |
 | 8    | Validate                | Format, tests, contracts, guardrails and quality all pass                     |                                        |
 | 9    | Decide visibility       | Settle public, the normal outcome, before the review                          | Only to propose private, with its reason |
 | 10   | Independent review      | A fresh agent reviews it, 8 rounds at most, run without asking; readiness checks nothing is left | A ninth round                         |
-| 11   | PR and publication      | Run the checks on the final commit, and open the PR to the app repo            |                                        |
+| 11   | PR and publication      | Run the checks on the final commit, and open the PR to a GitHub app repo; an Amp branch is pushed by a person | Each Amp push, by hand |
 | 12   | PR and publication      | On one yes make the repo public, publish it, check it from outside, and write the build result with who can see it | The one yes, to the named commit; the version changed |
 | 13   | Record                  | Record the build result in the tool the spec came from, and report            |                                        |
 
@@ -50,12 +50,14 @@ another request built).
 
 **Finished** means the extension is published at the version the readiness
 summary names, the build result from step 12 is recorded against the request,
-and the PR is merged once its CI passes (step 13). In Capture the request then waits at
+and, for a GitHub repo, the PR is merged once its CI passes (step 13); an Amp
+branch is left unmerged. In Capture the request then waits at
 Building for its outcome owner: a router test for a recipe spec, an acceptance
 test for an app spec (`specification.kind: app`); step 13 says which.
 
 Creating a repo, making it public and pushing to the registry are outward
-steps: ask before each one. Making the repo public and publishing the package
+steps: ask before each one. **Never push to an Amp project yourself**: step 5
+says how to show a person the exact push to make (ADR 0024). Making the repo public and publishing the package
 are one question, in step 12. Merge the PR yourself, but only once the release is
 recorded and its CI passes (step 13); never before publishing.
 
@@ -84,10 +86,15 @@ you commit it, and end it with `hc kill` and `hc rm` once its part is done.
 Read these before step 1, from `factory-build.json` at the root of the swamp
 repo you run from (a key it leaves out keeps its default). An argument to
 `/factory-build` (`org=acme`) overrides both for that run. With no
-`factory-build.json`, the block below stops unless the arguments give `org` and
-`collective`. `org`, `template` and `collective` have no default at all: a
-`factory-build.json` without any of them stops too, so no build is made in
-Puddleworks' organisation, from its template or under its collective.
+`factory-build.json`, the block below stops unless the arguments give
+`collective` and either `org` or the approved Amp `repository`. `org`,
+`template` and `collective` have no default at all: a `factory-build.json`
+without any of them stops too, so no build is made in Puddleworks'
+organisation, from its template or under its collective. A build into an Amp
+project needs no `org` or `template`: give `repository=` the project's URL,
+`https://ampcode.com/@NAMESPACE/PROJECT`, exactly as the person approved it.
+It is read from the arguments only, never from `factory-build.json`, so it is
+always this run's approval.
 
 | Key          | Default                         | What it sets                                                  |
 | ------------ | ------------------------------- | ------------------------------------------------------------- |
@@ -116,15 +123,18 @@ S=$(jq -es --argjson a "$O" 'select(length == 2) |
   <(echo "$D") <(printf %s "$F")) || {
   W="the arguments (O=)"; [ -f factory-build.json ] && W="factory-build.json or the arguments (O=)"
   echo "$W must be one JSON object, with org a GitHub owner, template owner/repo, collective @name, engine steps or stagecraft, reviewers subagent or herdr, and secrets a list of secret names: fix whichever is wrong" >&2; exit 1; }
-[ -f factory-build.json ] || jq -e 'has("org") and has("collective")' <<<"$O" >/dev/null || {
-  echo "no factory-build.json here: ask the user which GitHub organisation owns their app repos and which collective they publish under, and write both to factory-build.json (org= and collective= in the arguments do for one run)" >&2; exit 1; }
+jq -e '(has("repository") | not) or (.repository | type == "string" and test("^https://ampcode\\.com/@[A-Za-z0-9_-]+/[A-Za-z0-9_.-]+$"))' <<<"$O" >/dev/null || {
+  echo "repository= must be the approved Amp repository for this run, https://ampcode.com/@NAMESPACE/PROJECT, as the person approved it; a GitHub repo comes from org" >&2; exit 1; }
+APPROVED_REPO=$(jq -r '.repository // empty' <<<"$O")
+[ -f factory-build.json ] || jq -e 'has("collective") and (has("org") or has("repository"))' <<<"$O" >/dev/null || {
+  echo "no factory-build.json here: ask the user which collective they publish under, and either which GitHub organisation owns their app repos or the approved Amp repository for this run, and write org and collective to factory-build.json (org=, collective= and repository= in the arguments do for one run)" >&2; exit 1; }
 jq -e 'has("collective")' <<<"$S" >/dev/null || {
   echo "factory-build.json has no collective: ask the user which collective they publish under and add \"collective\": \"@COLLECTIVE\" to factory-build.json (collective= in the arguments does for one run). There is no default." >&2; exit 1; }
-jq -e 'has("org")' <<<"$S" >/dev/null || {
+[ -n "$APPROVED_REPO" ] || jq -e 'has("org")' <<<"$S" >/dev/null || {
   echo "factory-build.json has no org: ask the user which GitHub organisation or user owns their app repos and add \"org\": \"ORG\" to factory-build.json (org= in the arguments does for one run). There is no default." >&2; exit 1; }
-jq -e 'has("template")' <<<"$S" >/dev/null || {
+[ -n "$APPROVED_REPO" ] || jq -e 'has("template")' <<<"$S" >/dev/null || {
   echo "factory-build.json has no template: ask the user which template repo (owner/name) their app repos are made from and add \"template\": \"OWNER/NAME\" to factory-build.json (template= in the arguments does for one run). There is no default." >&2; exit 1; }
-ORG=$(jq -r .org <<<"$S"); TEMPLATE=$(jq -r .template <<<"$S")
+ORG=$(jq -r '.org // empty' <<<"$S"); TEMPLATE=$(jq -r '.template // empty' <<<"$S")
 SECRETS=$(jq -r '.secrets | join(" ")' <<<"$S"); COLLECTIVE=$(jq -r .collective <<<"$S")
 ENGINE=$(jq -r .engine <<<"$S"); REVIEWERS=$(jq -r .reviewers <<<"$S")
 ```
@@ -132,7 +142,7 @@ ENGINE=$(jq -r .engine <<<"$S"); REVIEWERS=$(jq -r .reviewers <<<"$S")
 Shell variables don't last between Bash calls, so run this block again, from
 the swamp repo root (not an app worktree, where it finds no factory-build.json),
 at the start of every Bash call that uses `$ORG`, `$TEMPLATE`, `$SECRETS`,
-`$COLLECTIVE`, `$ENGINE` or `$REVIEWERS`, with the user's `/factory-build` arguments in the first
+`$COLLECTIVE`, `$ENGINE`, `$REVIEWERS` or `$APPROVED_REPO`, with the user's `/factory-build` arguments in the first
 line every time. If it stops, show the user its message and wait for the file or
 the arguments to be fixed. Don't carry on with the defaults.
 
@@ -143,13 +153,16 @@ apps are published under, offering no answer as the default. Write what they
 say to `factory-build.json` at the swamp repo root,
 `{"org": "ORG", "template": "OWNER/NAME", "collective": "@COLLECTIVE"}`, and
 run the block again. The template must meet the requirements below; Factory
-doesn't pick one for them.
+doesn't pick one for them. For a build into an existing Amp project, ask only
+for the collective and the project's URL, pass them as `collective` and
+`repository` in `O`, and don't invent a GitHub owner.
 
 The template must give each app a `Makefile` with `test`, `contracts-check`,
 `guardrails-check` and `publish` targets, and a `contracts.ts`.
 
 Commits in the app repo use the `user.email` step 4 sets there, the builder's
-GitHub no-reply address, and end with whatever attribution the user's
+GitHub no-reply address (for an Amp project, the no-reply identity the
+checkout already uses), and end with whatever attribution the user's
 instructions ask for, naming people by name or a no-reply address only: step
 9 refuses any other address in the commits main does not have yet.
 
@@ -158,9 +171,10 @@ instructions ask for, naming people by name or a no-reply address only: step
 The spec: a file path, an `https://` URL, or the JSON itself. Ask for it if the
 user did not give one.
 
-The app repo: each app gets its own repo, `ORG/NAME`, made from `$TEMPLATE`.
-`APP` is the absolute path of its checkout: one the user names, or the one
-step 4 makes.
+The app repo: each app gets its own repo, `ORG/NAME` on GitHub, made from
+`$TEMPLATE`, or an Amp project that already exists, `$APPROVED_REPO`. Factory
+supports no other host. `APP` is the absolute path of its checkout: one the
+user names, or the one step 4 makes.
 
 Check which kind of spec it is:
 
@@ -205,8 +219,9 @@ Below:
   said. `swamp extension list --repo-dir DESK --json | jq -r '.extensions[].name'`
   must list `@puddleworks/recipes`.
 - `NAME` is the app name, `SPEC` is the app spec to build from, `REPO` is the
-  app repo's https URL (`https://github.com/ORG/NAME`), and `W` is the worktree
-  step 4 prints for the build, usually `NAME-draft` beside `APP`.
+  app repo's https URL (`https://github.com/ORG/NAME`, or `$APPROVED_REPO` for
+  an Amp project), and `W` is the worktree step 4 prints for the build, usually
+  `NAME-draft` beside `APP`; for an Amp project, its existing checkout.
 - `RQ` is the request's folder in the app's repo, `spec/requests/ID`, with
   `ID` the outcome spec's `request.id`. It holds that request's outcome spec,
   its acceptance map and its change plans; the app keeps one
@@ -553,7 +568,18 @@ The build checks it fully: a field left blank fails there with
 
 ## Step 4: Make the app repo and a branch in it
 
-Check whether the repo exists:
+**For an Amp project**, set `REPO=$APPROVED_REPO`, never the checkout's origin:
+Factory compares the approved URL with the actual origin, so taking one from
+the other would check nothing. Use the user's existing checkout as `W`. Check
+it is the checkout's real root, has `.swamp.yaml` and `draft/NAME` (or the
+branch the user approved) checked out, and that
+`git -C W status --porcelain --untracked-files=all` prints nothing. If it is
+dirty, stop and leave the files as they are. Skip the GitHub lookup, repo
+creation, org secrets and `gh` commands below, and don't change the origin.
+If the project or its checkout doesn't exist yet, stop and ask the user to
+create it: Factory doesn't create Amp projects. Then go on to step 5.
+
+For GitHub, check whether the repo exists:
 
 ```bash
 gh repo view ORG/NAME --json visibility -q .visibility
@@ -689,9 +715,11 @@ and pass `--input "spec=$S"`. The draft's
 manifest and `ci.yml` say `visibility: public`, the normal outcome; nothing is
 public until the yes in step 12. The skeleton goes in the root of `W`: the extension, its test
 and the workflow under `extensions/models/` and `workflows/`, plus
-`manifest.yaml`, `README.md`, `LICENSE` and `.github/workflows/ci.yml` (the
-template's are kept), and a marked app section in `CLAUDE.md` (added, or
-replaced on a re-draft). If the spec has a `specification.recipe` that one method
+`manifest.yaml`, `README.md`, `LICENSE` and a marked app section in `CLAUDE.md`
+(added, or replaced on a re-draft). GitHub drafts include
+`.github/workflows/ci.yml`; non-GitHub drafts include `factory-test.json`
+instead, listed in the manifest. An existing `LICENSE`,
+`.github/workflows/ci.yml` or `factory-test.json` is kept. If the spec has a `specification.recipe` that one method
 call can answer, it also writes `workflows/workflow-NAME-recipe.yaml`, lists it
 in the manifest and adds the `puddlerouter-recipe` label. Set its `each.line`
 during the build, as the `CLAUDE.md` section says; readiness blocks until you do.
@@ -721,10 +749,11 @@ message says in plain words and stop:
 | `Refusing to overwrite files that already exist`        | A draft is already on this branch              | Re-run with `--input overwrite=true` if the user agrees |
 | `does not look like an app repo checkout`               | `targetDir` has no `.swamp.yaml`               | Point it at the app repo worktree from step 4           |
 | `the Factory's own checkout` / `inside the Factory's checkout` / `the Factory's own repo` | `targetDir` is the Factory, not the app | Point it at the app repo worktree from step 4; never draft into the Factory |
-| `is a checkout of …, not …` / `has no GitHub origin`    | `targetDir`'s origin is not `REPO`             | Use the checkout of `REPO`, or fix `REPO`               |
+| `is a checkout of …, not …` / `has no GitHub or Amp origin` | `targetDir`'s origin is not `REPO`         | Use the checkout of the approved `REPO`; ask before changing what was approved |
 | `goes through a symlink or '..'` / `is not the root of a git checkout` / `is a symlink` | `targetDir` is not the checkout's real root, or a draft path leads out of it | Pass `realpath W`; remove the symlink                   |
 | `checked out, not draft/NAME`                           | Another branch is checked out in `W`           | `git -C W switch draft/NAME`                            |
 | `repository "…" … Pass the plain https URL` | `repository` is not https, has a login, a query or fragment, or no path | Pass `REPO`, e.g. `https://github.com/ORG/NAME` |
+| `must be a GitHub or Amp repository URL` | `REPO` is on another host | Factory builds only into GitHub repos and Amp projects |
 | `has changed since it was approved` | `SPEC`'s SHA-256 isn't `DIGEST`: it was edited after the user agreed it, or an inline spec lost its last newline | Show the user what changed and have them agree it again; for inline JSON, pass the file's path |
 | `specDigest must be` | `DIGEST` is missing or isn't 64 lower-case hex characters | Take it again as step 3 says |
 
@@ -759,6 +788,34 @@ git -C W add -A
 git -C W commit -q -m "draft: generated skeleton for NAME"
 git -C W push -u origin draft/NAME
 ```
+
+**For an Amp project, don't run that block.** Stage only the files the build
+wrote or changed, by name, never `git add -A` or a whole folder you haven't
+looked through, here and in every later commit, then commit. Never push to the
+project yourself (ADR 0024). Before each push a person makes, run step 9's
+visibility workflow on the commit with `RV=unknown` and `D=public`, which reads
+its whole history, and stop unless `canBePublic` is true with no `problems`.
+Then record the exact push with `pushCheck`, which compares the checkout,
+branch, head and Git's own push destination (`pushurl` and URL rewrites
+included) with the approved project:
+
+```bash
+H=$(git -C W rev-parse HEAD)
+swamp behavior run puddleworks-factory pushCheck --input name=NAME \
+  --input branch=draft/NAME --input head=$H --input destination=$REPO.git --json | jq -r .status
+```
+
+On `succeeded`, show the person the project, the branch, the full commit and
+the command, `git -C W push origin draft/NAME`, and ask them to push it
+themselves. When they say it is pushed, check the project has that commit,
+then carry on:
+
+```bash
+[ "$(git -C W ls-remote origin refs/heads/draft/NAME | cut -f1)" = "$H" ] && echo pushed
+```
+
+A failed `pushCheck` says what differs: fix it, or ask the user; never push
+some other way. Amp projects get no GitHub PR and no GitHub CI.
 
 Then write the build result (`puddleworks.dev/build-result/v2`, see
 `docs/contracts/build-result-v2.md` in the puddleworks-factory repo), so whoever
@@ -895,7 +952,10 @@ fail for the right reason, then write the code that makes it pass. If the tests
 need Deno permissions (`--allow-read` and so on), add the same flags to the
 "Test it" command in `W/README.md`, the `test` target of `W/Makefile` if it has
 one, and the `deno test` lines of `W/.github/workflows/ci.yml`, so they all run
-the same tests.
+the same tests. A non-GitHub draft has no `ci.yml`: put the flags in
+`W/factory-test.json`'s `testPermissions` list instead, one flag a string,
+which readiness runs the tests with. Named permission sets (`-P`) are refused
+there, since their config may not ship in the package.
 
 When `run` is written, take the skeleton's placeholders out of its model file:
 the module comment's sentence saying `run` is a stub, the `TODO(draft)` line,
@@ -1001,13 +1061,20 @@ its URL, are not refused.
 ```bash
 QJ=$(cd W && swamp extension quality manifest.yaml --json)
 Q=$(jq .percentage <<<"$QJ"); PQ=$(jq '.ifProvisionalEarned.percentage // 0' <<<"$QJ")
-RV=$(gh repo view ORG/NAME --json visibility -q .visibility | tr A-Z a-z)
+RV=$(gh repo view ORG/NAME --json visibility -q .visibility | tr A-Z a-z)   # Amp: RV=unknown
 swamp workflow run @puddleworks/puddleworks-factory-visibility --input name=NAME \
   --input quality=$Q --input provisionalQuality=$PQ --input repoVisibility=$RV \
   --input decision=D --input namesFile=SP/names.txt --json | jq -r .status
 swamp data query 'behavior("puddleworks-factory") && name == "visibility-NAME"' \
   --select content --json | jq '.results[0] | {decision, commit, canBePublic, problems, checks, findings}'
 ```
+
+For an Amp project, set `RV=unknown` instead of the `gh repo view` line,
+unless the person has checked who can see the project: the record then says
+its visibility wasn't checked, and a public decision reads the whole history.
+Its `repo-visibility` line is for information and blocks nothing, so tell the
+person in the publish question that nobody has checked who can see the
+project.
 
 For `D` = `private` leave `namesFile` out, and add the three answers:
 `--input privateReason="..." --input privateUntil="..." --input publicWhen="..."`.
@@ -1153,7 +1220,8 @@ If that made a commit, run step 9's visibility workflow again: its answer is for
 one commit. The dry run must stop on nothing but `adversarial-review-report`. Fix every other
 warning before round 1, the way step 7 does, and commit: a `deno-command` or
 other safety warning (mark an intended one with a `swamp-quality-ignore`
-comment and name it in `ci.yml`'s `accepted-warnings:`, as the README says), a
+comment and, for GitHub, name it in `ci.yml`'s `accepted-warnings:`, as the
+README says; a non-GitHub draft has no list of accepted warnings), a
 missing upgrade entry, quality. If the version is already published, choose the
 next one now (`swamp extension version manifest.yaml`), with its upgrade entry.
 Then ask for the round, from the swamp repo from step 1:
@@ -1380,7 +1448,9 @@ git -C W commit -q -m "Review NAME for publishing"
 
 Run step 9's visibility workflow again on it, before it is pushed. Only with
 `canBePublic` true, no `problems` and, for a public decision, `commit` the one
-`git -C W rev-parse HEAD` prints, push it and open the PR to the app repo:
+`git -C W rev-parse HEAD` prints, push it and open the PR to the app repo. For
+an Amp project, have the person push it as step 5 says, with `pushCheck` on
+this commit, and open no PR:
 
 ```bash
 git -C W push -u origin draft/NAME
@@ -1401,7 +1471,9 @@ It names no one, and gives no email: write "the owner" or a role. CI runs the sa
 
 Publishing is outward-facing, and a public package can never go private again.
 Check readiness once more, now with the PR and the
-commit that would be published:
+commit that would be published. For an Amp project, leave out
+`--input pullRequest=PR_URL`, and check first, with step 5's `ls-remote`
+line, that the project's branch is at that commit:
 
 ```bash
 F=$(jq -r .file SP/review.json)
@@ -1432,7 +1504,11 @@ undone: the package can never go private again, and a problem found later needs 
 new version. Name each `history-to-see` address by its domain (an Initial
 commit from step 4 included): it goes public with the history. When the repo or
 the package is public already, say so in place of that part. For `D` = `private`: publish it privately from that commit, with
-the reason, how long, and what would make it public in the question.
+the reason, how long, and what would make it public in the question. For an
+Amp project, name the project and its pushed branch in place of the PR, and say
+that Factory doesn't change who can see the project: name who can (step 9's
+`RV`) instead of making it public. `COMMIT` below is the full commit ID the
+question names.
 
 The yes must come from a named person, the outcome owner or someone who has the
 owner's answer: `PERSON` below is their name. On no, publish nothing. If they
@@ -1441,7 +1517,7 @@ needs a round. **There is no second question**: on yes, do everything below
 straight away, from the swamp repo from step 1.
 
 **First, for `D` = `public`, make the repo public**, so that the registry can
-verify it at the push:
+verify it at the push. Skip this for an Amp project:
 
 ```bash
 [ "$(gh repo view ORG/NAME --json visibility -q .visibility)" = PUBLIC ] ||
@@ -1470,7 +1546,7 @@ For `D` = `public`:
 ```bash
 swamp workflow run @puddleworks/puddleworks-factory-publication --input name=NAME \
   --input decision=public --input approvedBy="PERSON" \
-  --input commit=$(git -C W rev-parse HEAD) --json | jq -r .status
+  --input commit=COMMIT --json | jq -r .status
 ```
 
 It refuses, and changes nothing, unless step 9's workflow passed for a public
@@ -1496,13 +1572,15 @@ and nothing was set: run it again with `--input targetDir=DIR`, any folder that
 exists, since swamp only asks the registry from there.
 
 **Then write the build result**, with the visibility the package now has,
-which the publication record holds as `after`:
+which the publication record holds as `after`, and the commit the yes was to,
+even if `W` has moved on since. For an Amp project, leave out
+`--input pullRequest=PR_URL`:
 
 ```bash
 V=$(swamp data query 'behavior("puddleworks-factory") && name == "publication-NAME"' \
   --select content --json | jq -r '.results[0].after')
 swamp workflow run @puddleworks/puddleworks-factory-result --input name=NAME \
-  --input buildRef=$(git -C W rev-parse HEAD) --input pullRequest=PR_URL \
+  --input buildRef=COMMIT --input pullRequest=PR_URL \
   --input publishedVersion=VERSION --input publishedVisibility=$V \
   --input out=SP/NAME.build-result.json --json | jq -r .status
 ```
@@ -1541,7 +1619,8 @@ yet. On all passed, run only the result's two commands again, with
 `buildRef` the published commit: the result checks every criterion readiness
 listed for that version, so an entry that is gone, says `false`, lacks `check`
 or `by`, or names another version still refuses. Once it is written, commit
-RQ/acceptance.json on draft/NAME and push it to the PR; `spec/` doesn't ship,
+RQ/acceptance.json on draft/NAME and push it to the PR (for an Amp project,
+have the person push it, as step 5 says); `spec/` doesn't ship,
 so the published package is unchanged. A pass counts only for the version it
 names, so the next version's readiness lists the check again. On a fail, record nothing and tell the
 user: what was published doesn't meet that criterion, and fixing it is a new
@@ -1564,7 +1643,8 @@ before committing anything in `W`.
 ## Step 13: Report
 
 Step 12 wrote the build result. If the user stopped before publishing, write
-it now with the PR but nothing published, so it still points at the branch:
+it now with the PR but nothing published, so it still points at the branch.
+For an Amp project, leave out `--input pullRequest=PR_URL`:
 
 ```bash
 swamp workflow run @puddleworks/puddleworks-factory-result --input name=NAME \
@@ -1622,7 +1702,9 @@ owner must record before the request is Released: for a recipe, a test of the
 phrases through puddlerouter; for an app, an acceptance test of the published
 version against each agreed acceptance criterion.
 
-**Then merge the PR**, once its CI passes on the head that was published, and
+For an Amp project there is no PR to merge: tell the user the branch is left
+unmerged in the project, and don't say GitHub CI ran. Otherwise, **merge the
+PR**, once its CI passes on the head that was published, and
 only after the build result is recorded. Check first what a merge runs in the
 app repo's CI: the template's `publish` job is a dry run, so a merge pushes
 nothing. Where the repo's CI does publish on merge (a release by pull request),
@@ -1693,7 +1775,7 @@ F=models/@swamp/stagecraft/factory/factory-build.yaml
 swamp behavior run factory-build validate 2>&1 | grep "factory 'factory-build' is valid"
 ```
 
-Expect `factory 'factory-build' is valid: 21 stages (…), 1 warning(s), 18 saved
+Expect `factory 'factory-build' is valid: 21 stages (…), 1 warning(s), 20 saved
 scenario(s) passed`. The one warning is the plan loop of Stagecraft's own
 example, kept as written. Anything else, or no line: stop and show the user the
 output.
@@ -1737,7 +1819,7 @@ serve`, which prints the page's address.
 | ---------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
 | `intake`                                 | Steps 2 and 3, up to writing `SP/app-spec.json`. For an app spec, no assessment is run. On a yes to `extend-our-extension`, no app spec is prefilled: the spec is the outcome spec                                                                 | `assessment` (the assessment record's `verdict`, `reason`, `chosen`; `build-functionality` for an app spec), the user's `reuse-choice` (`extend` for a yes to `extend-our-extension`), `spec` (`name`, the absolute path of `SP/app-spec.json`, its `sha256sum`; for `extend`, the app's `NAME`, the absolute path of `OUTCOME` and its `sha256sum`)    | `reuse-approval`, `extend-approval`, `spec-approval`                              |
 | `record-existing`                        | The `done` path of **Reusing an existing extension**                                                                                                   | `build-result`                                                                                                                                                                                                             |                                                                |
-| `target`, `create-repo`                  | Step 4. For a repo that exists, make the worktree before recording `target`; otherwise record its path and make it in `create-repo`. For `extend`, the repo must exist: make the `extend/NAME-SHORT` worktree and run the extend workflow, as **Changing an app for another request** says, then take `existing-extend`, which goes to `plan`. For `reuse`, once the checkout exists, record the build with the reuse workflow, as **Reusing an existing extension** says                   | `target` (`repository` as `REPO`, `checkout` as `W`, `branch`, `exists`, `route`: `build`, `reuse` or `extend`), `repo-created`, and for `extend`, `extended` (`name`, `request` as `ID`, `specDir` as `RQ`)                                                                                                                          | `repo-creation`                                                |
+| `target`, `create-repo`                  | Step 4. For a repo that exists, make the worktree before recording `target`; otherwise record its path and make it in `create-repo`. For `extend`, the repo must exist: make the `extend/NAME-SHORT` worktree and run the extend workflow, as **Changing an app for another request** says, then take `existing-extend`, which goes to `plan`. For `reuse`, once the checkout exists, record the build with the reuse workflow, as **Reusing an existing extension** says. For an Amp project, record its approved URL and existing checkout with `exists` true; `create-repo` is refused for it | `target` (`repository` as `REPO`, `checkout` as `W`, `branch`, `exists`, `route`: `build`, `reuse` or `extend`), `repo-created`, and for `extend`, `extended` (`name`, `request` as `ID`, `specDir` as `RQ`)                                                                                                                          | `repo-creation`                                                |
 | `generate`                               | Step 5: run `@puddleworks/puddleworks-factory-build` with exactly the inputs `dispatch` printed, then the rest of step 5                             | `draft` (`status` and `runId`, the run's `.id` from `swamp workflow run --json`)                                                                                                                                           |                                                                |
 | `plan`, `plan-review`                    | Step 6's plan, as the `plan` artifact. Its plan review is the `plan-review` stage, a dispatch: send its prompt as printed, not step 6's               | `plan`, then the reviewer's `plan-review` file                                                                                                                                                                              | `plan-approval`, or `revise` with the user's `plan-feedback`   |
 | `implement`                              | Step 7, and any fix a later stage sends back                                                                                                          | `change-summary` with the full SHA you committed and `manifestVersion`                                                                                                                                                     |                                                                |
@@ -1745,7 +1827,7 @@ serve`, which prints the page's address.
 | `visibility`                             | Step 9. Public is recorded without asking, and takes `decided`; a private one the user agreed takes `decided-private`. A failed required check, or a manifest that doesn't say the choice, takes `change` back to `implement` | `package-visibility` (`extension`, and `before`: `PV`), `visibility-recommendation` (with `commit` and `canBePublic`), `visibility-choice` (`visibility`; for private also `reason`, `until` and `publicWhen`), `manifest-visibility` (`commit`, `visibility`: `MV`, and `readyToProceed`, below)                                                                                                     | `private-approval`, only for private                           |
 | `round`                                  | Step 10 up to the round workflow                                                                                                                      | `round`: the round record's `.latest` round plus `name`, `record` (the record's own name), its `specDir` and `request` when it has them, and `outcome` (`review`, `skip` for `carried` or `committed`, `refused` with the workflow's `message`)                                                              | A ninth round (below)                                          |
 | `code-review`                            | Step 10's review. Send the dispatched prompt as printed, not step 10's; the reviewer writes the review report, `RQ/acceptance.json` and the findings file | The reviewer's `code-review` file, and its usage with `record_usage`                                                                                                                                                       | `release-approval`: show the findings and the round            |
-| `pr`                                     | Step 10's readiness, then step 11, then step 12's first readiness check and its one question | `visibility-check` (step 11's visibility record: `commit`, `decision`, `canBePublic`), `pull-request` (`commit` is `change-summary`'s, `head` the commit you pushed), `readiness` (for `head`), and, only if it is ready, `publish-request` with readiness's `summary`; on a yes to public, `public-go-ahead` (`by`, their name, and `head`) | `publish-approval`: step 12's one question, with `publish-request` and the summary |
+| `pr`                                     | Step 10's readiness, then step 11, then step 12's first readiness check and its one question. For an Amp project, step 11's `pushCheck` instead, recorded as `push-request`, and the person pushes by hand: `approved` is refused for it, so finish with the steps above | `visibility-check` (step 11's visibility record: `commit`, `decision`, `canBePublic`), `pull-request` (`commit` is `change-summary`'s, `head` the commit you pushed), `readiness` (for `head`), and, only if it is ready, `publish-request` with readiness's `summary`; on a yes to public, `public-go-ahead` (`by`, their name, and `head`) | `publish-approval`: step 12's one question, with `publish-request` and the summary |
 | `pre-publish`                            | Step 12's readiness on `head`, the PR's head and the spec version check. Publish nothing                                                              | `publish-check`, with `passed` true only if all three hold                                                                                                                                                                 |                                                                |
 | `release`                                | Below                                                                                                                                                 | `release`                                                                                                                                                                                                                  |                                                                |
 | `publication`                            | Below. Only for a public decision                                                                                                                     | `publication`                                                                                                                                                                                                              |                                                                |

@@ -121,7 +121,7 @@ export const VisibilitySchema = z.object({
   /** Every required check passed, so public is allowed. */
   canBePublic: z.boolean(),
   manifestVisibility: z.enum(["public", "private"]).nullable(),
-  repoVisibility: z.enum(["public", "private"]),
+  repoVisibility: z.enum(["public", "private", "unknown"]),
   /**
    * The quality it was given, so readiness can check the files again as they
    * are then. Not in records written before 2026.10.30.1.

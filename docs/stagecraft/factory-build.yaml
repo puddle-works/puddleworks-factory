@@ -251,7 +251,11 @@ definition:
       work:
         mode: interactive
         systemPrompt: |
-          Check whether ORG/NAME exists (gh repo view). Record target with the
+          For an approved Amp project (ADR 0024), record the URL the person
+          approved, never one read from the checkout, and its existing
+          checkout, which must be clean, untracked files included; otherwise
+          stop and leave them. Skip the GitHub lookup and org secrets.
+          Otherwise check whether ORG/NAME exists (gh repo view). Record target with the
           repo URL, the absolute path of the worktree that has the branch
           checked out (every later stage reads it, so never the repo's main
           checkout), the branch draft/NAME and whether the repo exists. Do not create a repo here. For a repo
@@ -279,7 +283,7 @@ definition:
             properties:
               repository: {
                 type: string,
-                pattern: "^https://github\\.com/[^/]+/[^/]+$",
+                pattern: "^https://(github\\.com/[^/]+/[^/]+|ampcode\\.com/@[A-Za-z0-9_-]+/[A-Za-z0-9_.-]+)$",
               }
               checkout: { type: string, pattern: "^/" }
               branch: { type: string, minLength: 1 }
@@ -384,6 +388,14 @@ definition:
             The repo does not exist. A person approves creating it, bound to
             the target recorded here.
           gates:
+            - type: cel
+              config:
+                expr: >-
+                  "target" in evidence &&
+                  evidence["target"].payload.repository.startsWith("https://github.com/")
+                message: >-
+                  only a GitHub repo is created here; an Amp project must
+                  exist already, with its checkout
             - type: evidence-recorded
               config: { name: target, requireField: { exists: false } }
             - type: cel
@@ -415,7 +427,7 @@ definition:
         systemPrompt: |
           Create {{repository}} from the template (public for a new recipes
           pack, otherwise private), clone it to {{checkout}} and grant the org
-          secrets. Record repo-created.
+          secrets. This creates GitHub repos only. Record repo-created.
         let:
           repository: evidence["target"].payload.repository
           checkout: evidence["target"].payload.checkout
@@ -1425,6 +1437,11 @@ definition:
           yes record public-go-ahead with their name as by and the head, then
           ask for publish-approval on the same answer: don't ask twice. Don't
           merge the PR, make anything public or push to the registry here.
+          For an Amp target (ADR 0024) push nothing and open no PR: once the
+          visibility checks pass, run Factory's pushCheck on the checkout,
+          branch, head and destination, record it as push-request, and show
+          the person the exact push to make by hand. approved stays refused
+          for a non-GitHub target: finish the build with the skill's steps.
         let:
           commit: artifacts["change-summary"].payload.commit
           # What manifest.yaml says, not the person's choice: the publish
@@ -1435,6 +1452,20 @@ definition:
             "round" in evidence && "specDir" in evidence["round"].payload ?
             evidence["round"].payload.specDir : "spec"
       artifacts:
+        - name: push-request
+          description: >-
+            For an Amp target: the exact push Factory's pushCheck matched to
+            the checkout, for a person to make by hand.
+          schema:
+            type: object
+            required: [repository, checkout, branch, head, destination]
+            additionalProperties: false
+            properties:
+              repository: { type: string, pattern: "^https://ampcode\\.com/" }
+              checkout: { type: string, pattern: "^/" }
+              branch: { type: string, minLength: 1 }
+              head: { type: string, pattern: "^[0-9a-f]{40}$" }
+              destination: { type: string, pattern: "^https://ampcode\\.com/" }
         - name: publish-request
           description: >-
             What the person approves: the reviewed commit, the head to
@@ -1521,6 +1552,15 @@ definition:
         - name: approved
           to: pre-publish
           gates:
+            - type: cel
+              config:
+                expr: >-
+                  "target" in evidence &&
+                  evidence["target"].payload.repository.startsWith("https://github.com/")
+                message: >-
+                  a push to a non-GitHub host is held (ADR 0024): Factory
+                  records the push-request and a person pushes it; finish this
+                  build with the skill's steps
             - type: evidence-recorded
               config: { name: pull-request }
             - type: evidence-recorded
@@ -5185,3 +5225,206 @@ scenarios:
       - { "approve": "publish-approval" }
       - { "move": "approved" }
       - { "expect": { "stage": "pre-publish" } }
+  - scenario: amp-project-is-not-created
+    description: "An Amp project is used as it is: create-repo, which makes GitHub repos only, is refused for it before anyone is asked (ADR 0024)."
+    steps:
+      - {
+          "record": { "artifact": "spec" },
+          "payload": {
+            "name": "tide-times",
+            "source": "/specs/tide-times.json",
+            "digest": "0000000000000000000000000000000000000000000000000000000000000001",
+          },
+        }
+      - {
+          "record": { "artifact": "assessment" },
+          "payload": {
+            "verdict": "build-functionality",
+            "reason": "nothing fits",
+            "chosen": null,
+          },
+        }
+      - { "approve": "spec-approval" }
+      - { "move": "build" }
+      - {
+          "record": { "evidence": "target" },
+          "payload": {
+            "repository": "https://ampcode.com/@puddleworks/tide-times",
+            "checkout": "/home/u/dev/tide-times",
+            "branch": "draft/tide-times",
+            "route": "build",
+            "exists": false,
+          },
+        }
+      - {
+          "move": "create-repo",
+          "expect": { "refused": "only a GitHub repo is created here" },
+        }
+      - { "expect": { "stage": "target" } }
+  - scenario: amp-push-is-held
+    description: "A build into an approved Amp project walks to the PR stage like any other, records the exact push-request for a person to push by hand, and stops there: approved is refused for a non-GitHub host (ADR 0024)."
+    steps:
+      - {
+          "record": { "artifact": "spec" },
+          "payload": {
+            "name": "tide-times",
+            "source": "/specs/tide-times.json",
+            "digest": "0000000000000000000000000000000000000000000000000000000000000001",
+          },
+        }
+      - {
+          "record": { "artifact": "assessment" },
+          "payload": {
+            "verdict": "build-functionality",
+            "reason": "nothing fits",
+            "chosen": null,
+          },
+        }
+      - { "approve": "spec-approval" }
+      - { "move": "build" }
+      - {
+          "record": { "evidence": "target" },
+          "payload": {
+            "repository": "https://ampcode.com/@puddleworks/tide-times",
+            "checkout": "/home/u/dev/tide-times",
+            "branch": "draft/tide-times",
+            "route": "build",
+            "exists": true,
+          },
+        }
+      - { "move": "existing" }
+      - {
+          "record": { "evidence": "draft" },
+          "payload": { "status": "succeeded", "runId": "run-1" },
+        }
+      - { "move": "generated" }
+      - {
+          "record": { "artifact": "plan" },
+          "payload": {
+            "summary": "Tide times",
+            "steps": [
+              {
+                "description": "Fetch the tides",
+                "files": ["extensions/models/tide_times.ts"],
+              },
+            ],
+            "testingStrategy": "One test per acceptance criterion",
+            "versionBump": { "needed": false, "reason": "First version" },
+          },
+        }
+      - { "move": "submit" }
+      - {
+          "record": { "artifact": "plan-review" },
+          "payload": { "findings": [] },
+        }
+      - { "approve": "plan-approval" }
+      - { "move": "approve" }
+      - {
+          "record": { "artifact": "change-summary" },
+          "payload": {
+            "summary": "v1",
+            "commit": "1111111111111111111111111111111111111111",
+            "files": ["extensions/models/tide_times.ts"],
+            "manifestVersion": "2026.11.12.1",
+          },
+        }
+      - { "move": "submit" }
+      - {
+          "record": { "evidence": "checks" },
+          "payload": {
+            "commit": "1111111111111111111111111111111111111111",
+            "status": "passed",
+            "results": [{ "name": "test", "status": "passed" }],
+          },
+        }
+      - {
+          "record": { "evidence": "quality" },
+          "payload": {
+            "commit": "1111111111111111111111111111111111111111",
+            "status": "passed",
+            "allPassed": true,
+          },
+        }
+      - { "move": "passed" }
+      - {
+          "record": { "artifact": "visibility-recommendation" },
+          "payload": {
+            "commit": "1111111111111111111111111111111111111111",
+            "recommended": "public",
+            "canBePublic": true,
+            "reasons": ["nothing blocks it"],
+          },
+        }
+      - {
+          "record": { "evidence": "visibility-choice" },
+          "payload": { "visibility": "public" },
+        }
+      - {
+          "record": { "evidence": "manifest-visibility" },
+          "payload": {
+            "commit": "1111111111111111111111111111111111111111",
+            "visibility": "public",
+            "readyToProceed": true,
+          },
+        }
+      - { "move": "decided" }
+      - { "move": "review", "expect": { "refused": "review round" } }
+      - {
+          "record": { "evidence": "round" },
+          "payload": {
+            "outcome": "review",
+            "name": "tide-times",
+            "kind": "review",
+            "round": 1,
+            "version": "2026.11.12.1",
+            "contentHash": "hash1",
+            "commit": "1111111111111111111111111111111111111111",
+            "file": "swamp-extension-review/_puddleworks_tide-times-hash1.json",
+            "base": null,
+            "changed": [],
+            "granted": false,
+          },
+        }
+      - { "move": "review" }
+      - {
+          "record": { "artifact": "code-review" },
+          "payload": {
+            "findings": [
+              { "id": "F1", "severity": "low", "description": "Naming" },
+            ],
+          },
+        }
+      - { "move": "accept", "expect": { "refused": "release-approval" } }
+      - { "approve": "release-approval" }
+      - { "move": "accept" }
+      - {
+          "record": { "evidence": "visibility-check" },
+          "payload": {
+            "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "decision": "public",
+            "canBePublic": true,
+          },
+        }
+      - {
+          "record": { "evidence": "readiness" },
+          "payload": {
+            "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "ready": true,
+            "contentHash": "hash1",
+          },
+        }
+      - {
+          "record": { "artifact": "push-request" },
+          "payload": {
+            "repository": "https://ampcode.com/@puddleworks/tide-times",
+            "checkout": "/home/u/dev/tide-times",
+            "branch": "draft/tide-times",
+            "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "destination": "https://ampcode.com/@puddleworks/tide-times.git",
+          },
+        }
+      - {
+          "move": "approved",
+          "expect": { "refused": "a push to a non-GitHub host is held" },
+        }
+      - { "expect": { "stage": "pr" } }

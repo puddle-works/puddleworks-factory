@@ -221,6 +221,21 @@ the choice, since readiness holds a private app to the required checks too
 (`public-on-one-yes`, `manifest-follows-the-choice` and
 `public-needs-checks-and-a-yes-on-the-head` replace three of the earlier ones).
 
+## Amendment: Amp projects
+
+[ADR 0024](0024-amp-repository-origins.md) lets a build use an existing Amp
+project:
+
+- `target` accepts an Amp project's URL, recorded as the person approved it.
+- `create-repo` is refused for one: Factory creates GitHub repos only.
+- `pr` records the exact push Factory's `pushCheck` matched, as `push-request`,
+  for a person to make by hand, and `approved` is refused for a non-GitHub
+  target. Such a build finishes with the skill's steps.
+
+Two scenarios show it, `amp-project-is-not-created` and `amp-push-is-held`, so
+`validate` should give 21 stages, the same 1 warning and 20 of 20 saved
+scenarios. It has not been run on this change yet.
+
 ## Consequences
 
 - Users pull `@swamp/stagecraft` alongside Factory, and the factory-build skill
