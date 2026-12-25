@@ -13,14 +13,16 @@ export type GitRun = (
 const decoder = new TextDecoder();
 
 /**
- * git itself, with `env` added to its environment. It only reads: status,
- * show, diff, log, ls-tree, rev-parse. A git that waits, say for a password,
- * is given up on after `timeoutMs`, and the error says so.
+ * git itself, with `env` added to its environment, or, with `clearEnv`, as
+ * its only environment. It only reads: status, show, diff, log, ls-tree,
+ * rev-parse. A git that waits, say for a password, is given up on after
+ * `timeoutMs`, and the error says so.
  */
 export function gitRunner(
-  { timeoutMs = 60_000, env }: {
+  { timeoutMs = 60_000, env, clearEnv = false }: {
     timeoutMs?: number;
     env?: Record<string, string>;
+    clearEnv?: boolean;
   } = {},
 ): GitRun {
   return async (args, cwd) => {
@@ -32,6 +34,7 @@ export function gitRunner(
       args,
       cwd,
       ...(env ? { env } : {}),
+      clearEnv,
       stdin: "null",
       stdout: "piped",
       stderr: "piped",

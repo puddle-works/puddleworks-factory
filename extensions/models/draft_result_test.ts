@@ -29,7 +29,6 @@ import {
   tied,
 } from "../lib/target_testing.ts";
 import { FAKE_HASH, fakeQuality } from "../lib/evidence_testing.ts";
-import { realGit } from "../lib/git.ts";
 import type { SwampRun } from "../lib/recipe_check.ts";
 
 const EXAMPLE_TEXT = await Deno.readTextFile(
@@ -732,6 +731,17 @@ Deno.test("result: with publishedVersion, a readiness check that isn't ready is 
       "isn't ready: 1 blocker: only this.",
     );
     assertEquals(one.message.includes("more"), false);
+    // Four is three said and one more.
+    readinessListing(ctx, dir, [], {
+      ready: false,
+      blockers: ["first", "second", "third", "fourth"],
+    });
+    const four = await refused(
+      ctx,
+      () => publishAs(ctx, reg, "2026.10.26.1", "public"),
+      "isn't ready: 4 blockers: first; second; third; and 1 more.",
+    );
+    assertEquals(four.message.includes("fourth"), false);
   });
 });
 
@@ -767,7 +777,10 @@ async function commitAll(dir: string, message: string): Promise<string> {
   return (await gitIn(dir, "rev-parse", "HEAD")).trim();
 }
 
-/** ctx with git itself, and a quality run that reports `hash`, counted. */
+/**
+ * ctx with the git result starts itself, and a quality run that reports
+ * `hash`, counted.
+ */
 function untied(ctx: ReturnType<typeof makeContext>, hash = FAKE_HASH) {
   const quality: string[] = [];
   const runSwamp: SwampRun = (args, cwd) => {
@@ -783,7 +796,7 @@ function untied(ctx: ReturnType<typeof makeContext>, hash = FAKE_HASH) {
       stdout: out.stdout.replace(FAKE_HASH, hash),
     }));
   };
-  return { ctx: { ...ctx, runGit: realGit, runSwamp }, quality };
+  return { ctx: { ...ctx, runGit: undefined, runSwamp }, quality };
 }
 
 const publishedArgs = (buildRef: string) =>
@@ -871,6 +884,92 @@ Deno.test("result: with publishedVersion, the checked HEAD by hash or by name, w
       assertEquals(t.quality, [dir], by);
     });
   }
+});
+
+/** A copy of `dir`, git and all, at a new commit of its own. */
+async function copyAt(dir: string, message: string) {
+  const copy = await Deno.makeTempDir({ prefix: "puddle-copy-" });
+  await Deno.remove(copy);
+  const cp = await new Deno.Command("cp", { args: ["-a", dir, copy] })
+    .output();
+  assertEquals(cp.code, 0);
+  return { copy, head: await commitAll(copy, message) };
+}
+
+Deno.test("result: with publishedVersion, the tie is read in the checkout readiness checked, not the draft's", async () => {
+  await withDraft(async (dir, ctx) => {
+    using _registry = stubRegistry(
+      fakeRegistry({ public: { [PKG]: ["2026.10.26.1"] } }),
+    );
+    const drafted = await commitAll(dir, "draft");
+    // Readiness checked another checkout of the build, at a commit of its own.
+    const { copy, head } = await copyAt(dir, "revision");
+    try {
+      readinessListing(ctx, copy, []);
+      const t = untied(ctx);
+      await refused(
+        ctx,
+        () => model.methods.result.execute(publishedArgs(drafted), t.ctx),
+        `buildRef is commit ${drafted}, not ${head}, the HEAD of ${copy}`,
+      );
+      await model.methods.result.execute(publishedArgs(head), t.ctx);
+      assertEquals(ctx.store.has(RESULT), true);
+      assertEquals(t.quality, [copy]);
+    } finally {
+      await Deno.remove(copy, { recursive: true });
+    }
+  });
+});
+
+Deno.test("result: with publishedVersion, git isn't read from a repo above the checked checkout", async () => {
+  await withDraft(async (dir, ctx) => {
+    using _registry = stubRegistry(
+      fakeRegistry({ public: { [PKG]: ["2026.10.26.1"] } }),
+    );
+    // The checkout has no git of its own, inside a repo that has commits.
+    const above = await commitAll(dir, "above");
+    const inner = `${dir}/inner`;
+    await Deno.mkdir(inner);
+    await Deno.copyFile(`${dir}/manifest.yaml`, `${inner}/manifest.yaml`);
+    readinessListing(ctx, inner, []);
+    const t = untied(ctx);
+    for (const ref of [above, "HEAD"]) {
+      await refused(
+        ctx,
+        () => model.methods.result.execute(publishedArgs(ref), t.ctx),
+        `buildRef doesn't name a commit in ${inner}`,
+      );
+    }
+    assertEquals(t.quality, []);
+  });
+});
+
+Deno.test("result: with publishedVersion, GIT_DIR and GIT_WORK_TREE don't point the tie at another repo", async () => {
+  await withDraft(async (dir, ctx) => {
+    using _registry = stubRegistry(
+      fakeRegistry({ public: { [PKG]: ["2026.10.26.1"] } }),
+    );
+    const head = await commitAll(dir, "built");
+    const { copy, head: other } = await copyAt(dir, "another repo");
+    readinessListing(ctx, dir, []);
+    const t = untied(ctx);
+    Deno.env.set("GIT_DIR", `${copy}/.git`);
+    Deno.env.set("GIT_WORK_TREE", copy);
+    try {
+      // The other repo's HEAD isn't this checkout's.
+      await refused(
+        ctx,
+        () => model.methods.result.execute(publishedArgs(other), t.ctx),
+        `buildRef doesn't name a commit in ${dir}`,
+      );
+      await model.methods.result.execute(publishedArgs(head), t.ctx);
+      assertEquals(t.quality, [dir]);
+    } finally {
+      Deno.env.delete("GIT_DIR");
+      Deno.env.delete("GIT_WORK_TREE");
+      await Deno.remove(copy, { recursive: true });
+    }
+  });
 });
 
 Deno.test("result: without publishedVersion, neither git nor swamp is asked about buildRef", async () => {
