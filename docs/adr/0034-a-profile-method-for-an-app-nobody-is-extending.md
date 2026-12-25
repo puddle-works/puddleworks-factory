@@ -4,8 +4,9 @@
 
 Accepted (2026-12-25), as the manager's AUTO-REC choices Y352 a to Y358 a on
 [puddleworks-factory#234](https://github.com/puddle-works/puddleworks-factory/issues/234).
-The owner can undo any of them with "Y352 b" to "Y358 b". Y354 a amends Y352 a's
-wording of `serves`. The release it ships in is decided later.
+The owner can undo any of them with "Y352 b" to "Y358 b". Y354 a replaces the
+issue's Direction for `serves`, which named the newest outcome spec's request.
+The release it ships in is decided later.
 
 ## Context
 
@@ -38,7 +39,7 @@ manifest or docs, and records no request.
 - **The starter serves every request readiness checks (Y354 a):** each outcome
   spec's `request.id` in the checkout's spec folders and each id in the app
   spec's `requests`. With no outcome spec, it serves the app spec's requests
-  alone. Y352 a's first wording, the newest outcome spec's request only, would
+  alone. The issue's Direction, the newest outcome spec's request only, would
   leave out the first request of an app whose later request has a higher
   version, and readiness would then block on it.
 - **A profile that is a folder, a symlink, not JSON or not `factory-profile/v1`
