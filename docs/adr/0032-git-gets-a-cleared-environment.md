@@ -40,7 +40,9 @@ proxy or a CA certificate store given by environment variables.
    `ALL_PROXY`, in upper and lower case; `SSL_CERT_FILE` and `SSL_CERT_DIR`. It
    keeps its own `GIT_TERMINAL_PROMPT=0` and `GIT_NO_REPLACE_OBJECTS=1`, and it
    reads global, XDG and system config as git does, so an `insteadOf` or
-   credential helper set there still reaches origin.
+   credential helper set there still reaches origin. So does a `core.hooksPath`
+   hook or `core.fsmonitor` command set there: git still runs it for the history
+   check (Y351 a keeps global config for this check only).
 3. No `GIT_*` variable from the environment reaches git, so `GIT_SSH_COMMAND`
    and `GIT_ASKPASS` are dropped too.
 4. `pushCheck` keeps the builder's environment, but refuses, before any git runs
@@ -93,7 +95,11 @@ proxy or a CA certificate store given by environment variables.
 - Tests plant a global config that hides an untracked file, sets
   `core.fsmonitor` and sets `core.hooksPath`: the local reads' clean check still
   sees the file and neither command runs, while the history check still follows
-  a global `insteadOf`.
+  a global `insteadOf`. The history check also still runs a global
+  `core.hooksPath` hook or `core.fsmonitor` command: with a planted global
+  config, its fetch ran a global hook. Someone who doesn't want a global hook or
+  fsmonitor command to run while the Factory checks history must unset it in
+  their global, XDG or system git config.
 - ssh finds `~/.ssh` from the password database, not through `HOME`, so an ssh
   key or `~/.ssh/config` still works for the fetch whatever `HOME` is.
 - Someone who reaches origin only through `GIT_SSH_COMMAND` or `GIT_ASKPASS` in
