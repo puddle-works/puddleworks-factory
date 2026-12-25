@@ -24,11 +24,21 @@ judge a request against the profile's `home` once the change plan reads the
 profile; `assess` takes `home` as an input, as today
 ([ADR 0028](../adr/0028-a-builder-profile-contract.md)).
 
+`render` writes a starter profile with the rest of the draft, unless the
+checkout has one, which it keeps. The starter's `home` is the app spec's purpose
+and its out-of-scope lines as "Never …"; its one method, `run`, has the drafted
+model, workflow and recipe, is read-only when there is a recipe, and serves the
+request of the newest outcome spec in the checkout, or none. `newMethods` sits
+beside the drafted model; `reuse` and `fixtures` are empty; the invariants come
+from out of scope, each secret setting, and one line that existing methods,
+inputs, settings and workflows keep their names and behaviour. The builder
+completes it.
+
 `readiness` checks a profile that is in the checkout (see **The check**), and a
-reuse build lists it as not applicable. Writing a starter profile in `render`
-and `extend`, deciding whether a missing one blocks, and reading it in the
-change plan come later (puddleworks-factory#232). Until then no Factory method
-writes `spec/factory.json`, and an app without one isn't blocked for it.
+reuse build lists it as not applicable. Writing a starter in `extend`, deciding
+whether a missing one blocks, and reading it in the change plan come later
+(puddleworks-factory#232). Until then an app without a profile isn't blocked for
+it.
 
 ## Shape
 

@@ -114,7 +114,7 @@ Deno.test("visibility: reads the repo's files, not .git or .swamp", async () => 
       await Deno.mkdir(`${dir}/${d}`, { recursive: true });
       await Deno.writeTextFile(`${dir}/${d}/notes`, "/Users/alice/x/\n");
     }
-    await Deno.mkdir(`${dir}/spec`);
+    await Deno.mkdir(`${dir}/spec`, { recursive: true });
     await Deno.writeTextFile(
       `${dir}/spec/outcome-spec.v1.json`,
       JSON.stringify({

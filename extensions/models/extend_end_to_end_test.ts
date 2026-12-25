@@ -308,6 +308,10 @@ async function builtForA(
   const store: Store = new Map();
   try {
     const ctx = contextOver(store, dir);
+    // As in the skill, step 3 copies the outcome spec before step 5 renders,
+    // so the starter profile serves request A.
+    await Deno.mkdir(`${dir}/${specDir}`, { recursive: true });
+    await writeJson(`${dir}/${specDir}/outcome-spec.v1.json`, await requestA());
     await run("render", {
       spec: SPEC_PATH,
       specDigest: SPEC_SHA256,
@@ -315,9 +319,7 @@ async function builtForA(
       repository: REPO,
     }, ctx);
     await implement(dir, "lists open tasks");
-    await Deno.mkdir(`${dir}/spec`, { recursive: true });
     await Deno.writeTextFile(`${dir}/spec/app-spec.json`, SPEC_TEXT);
-    await writeJson(`${dir}/${specDir}/outcome-spec.v1.json`, await requestA());
     await writeJson(`${dir}/${specDir}/acceptance.json`, {
       criteria: [{ id: "AC1", tests: ["lists open tasks"] }],
     });
@@ -398,6 +400,15 @@ jobs:
 /** What the builder does for request B: a test, a recipe, and a new version. */
 async function implementB(dir: string) {
   await implement(dir, "sends an order to each supplier");
+  // The profile says which method serves B.
+  const profile = JSON.parse(
+    await Deno.readTextFile(`${dir}/spec/factory.json`),
+  );
+  profile.methods[0].serves.push(B_ID);
+  await Deno.writeTextFile(
+    `${dir}/spec/factory.json`,
+    JSON.stringify(profile, null, 2) + "\n",
+  );
   await Deno.writeTextFile(
     `${dir}/workflows/workflow-send-orders.yaml`,
     B_RECIPE,
@@ -659,6 +670,7 @@ Deno.test("old layout end to end: an app with its spec files in spec/ still pass
         .sort(),
       [
         "spec/app-spec.json",
+        "spec/factory.json",
         `${A_DIR}/acceptance.json`,
         `${A_DIR}/change-plan.v2.md`,
         `${A_DIR}/outcome-spec.v1.json`,

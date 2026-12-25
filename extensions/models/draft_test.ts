@@ -27,6 +27,7 @@ import {
   renderDraft,
 } from "./draft.ts";
 import { parseAppDefinition } from "../contracts/app_definition_v1.ts";
+import { parseFactoryProfile } from "../contracts/factory_profile_v1.ts";
 import type { AppSpec } from "../contracts/app_spec_v1.ts";
 import { skeletonLeftovers } from "../lib/readiness.ts";
 import { scanFile } from "../lib/visibility.ts";
@@ -145,6 +146,7 @@ Deno.test("render: produces the extension, its tests, the workflow and the app d
     "extensions/models/obsidian_puddle_scanner_test.ts",
     "manifest.yaml",
     "obsidian-puddle-scanner.app-definition.json",
+    "spec/factory.json",
     "workflows/workflow-obsidian-scan.yaml",
   ]);
 });
@@ -163,6 +165,34 @@ Deno.test("render: a non-GitHub app uses a local test contract instead of GitHub
   assertStringIncludes(files.get("manifest.yaml")!, "  - factory-test.json");
   assertStringIncludes(files.get("README.md")!, "factory-test.json");
   assertStringIncludes(files.get("CLAUDE.md")!, "factory-test.json");
+});
+
+// #232, Y336: a starter builder profile, for the builder to complete. It
+// serves the request ids render is given, and none when it is given none.
+Deno.test("render: writes a starter spec/factory.json that parses, kept when there is one", () => {
+  const file = renderDraft(OBSIDIAN, FIXED).find((f) =>
+    f.path === "spec/factory.json"
+  )!;
+  assertEquals(file.existing, "keep");
+  const parsed = parseFactoryProfile(JSON.parse(file.content));
+  assertEquals(parsed.ok, true, parsed.ok ? "" : parsed.problems.join("\n"));
+  if (!parsed.ok) return;
+  const p = parsed.profile;
+  assertEquals(p.extension, "@puddleworks/obsidian-puddle-scanner");
+  assertEquals(
+    p.methods[0].model,
+    "extensions/models/obsidian_puddle_scanner.ts",
+  );
+  assertEquals(p.methods[0].workflow, "workflows/workflow-obsidian-scan.yaml");
+  assertEquals(p.methods[0].serves, []);
+  assertEquals(
+    p.newMethods.tests,
+    "extensions/models/obsidian_puddle_scanner_test.ts",
+  );
+  const served = renderDraft(OBSIDIAN, { ...FIXED, serves: ["r-1"] }).find((
+    f,
+  ) => f.path === "spec/factory.json")!;
+  assertEquals(JSON.parse(served.content).methods[0].serves, ["r-1"]);
 });
 
 // ADR-004 item 1: a desk that pulls the package learns its settings from it.
@@ -1023,6 +1053,58 @@ Deno.test("guarded: warnings are logged as warnings, and keep no secret", () => 
   assertEquals(lines[0].includes(token), false, lines[0]);
 });
 
+// #232, Y336: render's starter serves the request of the newest outcome spec
+// in the checkout, step 3's copy, and the draft record lists the profile.
+Deno.test("method: render's starter profile serves the newest outcome spec's request", async () => {
+  const dir = await appRepo();
+  try {
+    const outcome = JSON.parse(
+      await Deno.readTextFile(
+        new URL(
+          "../../docs/contracts/outcome-spec.v1.example.json",
+          import.meta.url,
+        ),
+      ),
+    );
+    const older = structuredClone(outcome);
+    older.request.id = "an-older-copy";
+    const newer = structuredClone(outcome);
+    newer.specification.version = 2;
+    const folder = `${dir}/spec/requests/${outcome.request.id}`;
+    await Deno.mkdir(folder, { recursive: true });
+    await Deno.writeTextFile(
+      `${folder}/outcome-spec.v1.json`,
+      JSON.stringify(older),
+    );
+    await Deno.writeTextFile(
+      `${folder}/outcome-spec.v2.json`,
+      JSON.stringify(newer),
+    );
+    const ctx = makeContext();
+    await model.methods.render.execute(await approved(renderArgs(dir)), ctx);
+    const profile = JSON.parse(
+      await Deno.readTextFile(`${dir}/spec/factory.json`),
+    );
+    assertEquals(profile.methods[0].serves, [outcome.request.id]);
+    assertEquals(
+      (ctx.writes[0].data.files as string[]).includes("spec/factory.json"),
+      true,
+    );
+    // A profile the builder already has is kept on a re-draft.
+    await Deno.writeTextFile(`${dir}/spec/factory.json`, '{"mine":1}\n');
+    await model.methods.render.execute(
+      await approved(renderArgs(dir, true)),
+      makeContext(),
+    );
+    assertEquals(
+      await Deno.readTextFile(`${dir}/spec/factory.json`),
+      '{"mine":1}\n',
+    );
+  } finally {
+    await Deno.remove(dir, { recursive: true });
+  }
+});
+
 Deno.test("method: a checkout path that reads as a secret writes no file and no resource", async () => {
   const parent = await Deno.makeTempDir({ prefix: "app-parent-" });
   const dir = `${parent}/sk-${"a".repeat(32)}`;
@@ -1586,7 +1668,7 @@ Deno.test("method: writes every file and records them in a draft resource", asyn
     assertEquals(ctx.writes.length, 1);
     assertEquals(ctx.writes[0].specName, "draft");
     assertEquals(ctx.writes[0].name, "obsidian-puddle-scanner");
-    assertEquals((ctx.writes[0].data.files as string[]).length, 10);
+    assertEquals((ctx.writes[0].data.files as string[]).length, 11);
     assertEquals(ctx.writes[0].data.repository, REPO);
     assertEquals(ctx.writes[0].data.visibility, "public");
     assertEquals(
@@ -1659,7 +1741,7 @@ Deno.test("method: an existing LICENSE is kept and does not block the draft", as
       false,
       "the record lists the paths written, and this one was not",
     );
-    assertEquals((ctx.writes[0].data.files as string[]).length, 9);
+    assertEquals((ctx.writes[0].data.files as string[]).length, 10);
     assertEquals(ctx.writes[0].data.overwrote, []);
   } finally {
     await Deno.remove(dir, { recursive: true });
@@ -1686,7 +1768,7 @@ Deno.test("method: an existing ci.yml is kept and does not block the draft", asy
       false,
       "the record lists the paths written, and this one was not",
     );
-    assertEquals((ctx.writes[0].data.files as string[]).length, 9);
+    assertEquals((ctx.writes[0].data.files as string[]).length, 10);
   } finally {
     await Deno.remove(dir, { recursive: true });
   }

@@ -255,6 +255,7 @@ Deno.test("extend: moves an old-layout app's first request into its folder, as p
       Object.keys(after).filter((p) => p.startsWith("spec/")).sort(),
       [
         "spec/app-spec.json",
+        "spec/factory.json",
         `${moved}/acceptance.json`,
         `${moved}/outcome-spec.v1.json`,
         `${B_DIR}/change-plan.v1.md`,
@@ -332,6 +333,7 @@ Deno.test("extend: an app built from an app spec alone has no first request to m
         .sort(),
       [
         "spec/app-spec.json",
+        "spec/factory.json",
         `${B_DIR}/change-plan.v1.md`,
         `${B_DIR}/outcome-spec.v1.json`,
       ],
@@ -476,6 +478,7 @@ Deno.test("extend: finishes an old-layout move that stopped part way, so the fir
       Object.keys(after).filter((p) => p.startsWith("spec/")).sort(),
       [
         "spec/app-spec.json",
+        "spec/factory.json",
         `${mine}/acceptance.json`,
         `${mine}/change-plan.v2.md`,
         `${mine}/outcome-spec.v1.json`,

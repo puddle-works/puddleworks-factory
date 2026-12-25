@@ -274,15 +274,25 @@ Deno.test("readiness: a review report that is not there blocks", async () => {
 
 Deno.test("readiness: criteria in spec/ must be mapped to tests that exist", async () => {
   await withReviewedDraft(async (dir, ctx) => {
-    await Deno.mkdir(`${dir}/spec`);
+    await Deno.mkdir(`${dir}/spec`, { recursive: true });
     await Deno.writeTextFile(
       `${dir}/spec/outcome-spec.v1.json`,
       JSON.stringify({
+        request: { id: "r-1" },
         specification: {
           version: 1,
           acceptanceCriteria: [{ id: "AC1", text: "Lists open tasks" }],
         },
       }),
+    );
+    // The builder completes the starter profile with the request it serves.
+    const profile = JSON.parse(
+      await Deno.readTextFile(`${dir}/spec/factory.json`),
+    );
+    profile.methods[0].serves = ["r-1"];
+    await Deno.writeTextFile(
+      `${dir}/spec/factory.json`,
+      JSON.stringify(profile),
     );
     await model.methods.readiness.execute(args(), ctx);
     assertEquals(ctx.store.get(`readiness-${NAME}`)!.ready, false);

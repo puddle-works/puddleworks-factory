@@ -223,17 +223,30 @@ async function implement(dir: string, test: string) {
   );
 }
 
+/** The request the end-to-end app is built for. */
+const E2E_REQUEST = "e2e-request";
+
 /** Map the acceptance criterion in spec/ to the given test. */
 async function acceptance(dir: string, tests: string[]) {
   await Deno.mkdir(`${dir}/spec`, { recursive: true });
   await Deno.writeTextFile(
     `${dir}/spec/outcome-spec.v1.json`,
     JSON.stringify({
+      request: { id: E2E_REQUEST },
       specification: {
         version: 1,
         acceptanceCriteria: [{ id: "AC1", text: "Lists open tasks" }],
       },
     }),
+  );
+  // The builder completes the starter profile: its method serves the request.
+  const profile = JSON.parse(
+    await Deno.readTextFile(`${dir}/spec/factory.json`),
+  );
+  profile.methods[0].serves = [E2E_REQUEST];
+  await Deno.writeTextFile(
+    `${dir}/spec/factory.json`,
+    JSON.stringify(profile, null, 2) + "\n",
   );
   await Deno.writeTextFile(
     `${dir}/spec/acceptance.json`,
