@@ -1,5 +1,5 @@
 /**
- * An app's builder profile, spec/factory.json (#232, ADR 0026): the starter
+ * An app's builder profile, spec/factory.json (#232, ADR 0028): the starter
  * render and extend will write for the builder to complete (nothing calls it
  * yet), and readiness's check that it parses as puddleworks.dev/factory-profile/v1, every path it
  * names is in the checkout and reached without a symlink, and every request
