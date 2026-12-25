@@ -15,6 +15,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # PR checks cover the actual candidate, not GitHub's merge commit.
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
 
       - uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
         with:
@@ -38,10 +40,39 @@ jobs:
           FACTORY_SKIP_ZSH: ${{ steps.zsh.outcome == 'failure' && '1' || '' }}
         run: deno test -A --permit-no-files
 
-      - name: Install latest Swamp
-        if: hashFiles('manifest.yaml') != ''
+  # The steps below run code with Swamp credentials. Who may push to this
+  # repository's branches already decides what they run, so the job runs for
+  # them: a push to main, or a pull request from a branch of this repository.
+  # It never runs for a pull request from a fork, and this workflow has no
+  # pull_request_target trigger, so a fork's code never sees the credentials
+  # (ADR 0025).
+  integration:
+    if: >-
+      (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'pull_request' &&
+       github.event.pull_request.head.repo.full_name == github.repository)
+    needs: check
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+
+      - uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
+        with:
+          deno-version: 2.9.7
+
+      # A pinned release, checked against the SHA-256 its published
+      # checksums.txt lists for swamp-linux-x86_64. Moving to a newer swamp
+      # means changing both lines, from that release's checksums.txt.
+      - name: Install verified Swamp
         run: |
-          curl -fsSL https://swamp-club.com/install.sh | sh -s -- -d "$HOME/.local/bin"
+          curl --proto '=https' --tlsv1.2 -fsSL \
+            https://github.com/swamp-club/swamp/releases/download/v20261225.092239.0-sha.e92d2cec/swamp-linux-x86_64 \
+            -o "$RUNNER_TEMP/swamp"
+          echo 'd295a5ff8c2ce8a1362d50be4459123486befc715da57621c6b1954a923035fd  '"$RUNNER_TEMP/swamp" | sha256sum -c -
+          install -Dm755 "$RUNNER_TEMP/swamp" "$HOME/.local/bin/swamp"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
       # The quality gate runs once the package has a manifest; until then
