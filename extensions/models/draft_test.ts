@@ -174,6 +174,11 @@ Deno.test("render: the CLAUDE.md section points the builder to spec/factory.json
   assertStringIncludes(
     claude,
     "`spec/factory.json` is this app's builder profile",
+  ); // Review F3: below the paragraph on a web UI, so that stays under
+  // Finishing the draft.
+  assertEquals(
+    claude.indexOf("A web UI is Preact") < claude.indexOf("## Builder profile"),
+    true,
   );
 });
 
