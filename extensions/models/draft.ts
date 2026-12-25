@@ -133,7 +133,11 @@ import {
   parseAppDefinition,
 } from "../contracts/app_definition_v1.ts";
 import { appDefinitionBlockers } from "../lib/app_definition_check.ts";
-import { checkOutputPath, checkTarget } from "../lib/target.ts";
+import {
+  checkOutputPath,
+  checkTarget,
+  refuseManifestFolder,
+} from "../lib/target.ts";
 import { qualityOf, realTests, type TestRunner } from "../lib/evidence.ts";
 import {
   DRAFT_LINE,
@@ -3356,6 +3360,8 @@ async function adoptedDraft(
   typeScope: string,
 ): Promise<DraftRecord> {
   const modelType = `${typeScope}/${name}`;
+  // Before it is read here, ahead of checkTarget (#236).
+  await refuseManifestFolder(root);
   let manifest: Record<string, unknown> | null = null;
   try {
     const read = parseYaml(await Deno.readTextFile(`${root}/manifest.yaml`));

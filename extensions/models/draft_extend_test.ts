@@ -1354,6 +1354,32 @@ Deno.test("extend: adoption refuses a checkout whose manifest or app spec is ano
   });
 });
 
+// #236 review F1: adoption reads the manifest before it checks the
+// checkout, so it refuses a folder there in the same plain words.
+Deno.test("extend: adoption refuses a folder at manifest.yaml plainly, and writes nothing", async () => {
+  await withApp("folders", async (dir) => {
+    const ctx = makeContext();
+    const b = await requestB();
+    await Deno.remove(`${dir}/manifest.yaml`);
+    await Deno.mkdir(`${dir}/manifest.yaml`);
+    await Deno.writeTextFile(`${dir}/manifest.yaml/kept.txt`, "kept\n");
+    const before = await snapshot(dir);
+    const e = await assertRejects(
+      () => run(ctx, { outcomeSpec: b, adopt: true, targetDir: dir }),
+      Error,
+    );
+    assertEquals(
+      e.message,
+      "manifest.yaml is a folder in the checkout, where the app's manifest " +
+        "goes. Move it out of the way, then run this again. Nothing was " +
+        "written.",
+    );
+    assertEquals(e.message.includes(dir), false);
+    assertEquals(ctx.store.size, 0);
+    assertEquals(await snapshot(dir), before);
+  });
+});
+
 Deno.test("extend: adopting an app with no app spec writes a starter and stops until it is agreed", async () => {
   await withApp("none", async (dir) => {
     const ctx = makeContext();

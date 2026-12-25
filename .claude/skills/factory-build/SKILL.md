@@ -2188,6 +2188,7 @@ manifest or docs. On `failed`:
 | `rules out today`                             | `needsOutOfScope` listed something                     | Agree it with the user, change the app spec, run it again       |
 | `No assessment can be read`                   | `assessment` names no record                           | Use step 2's `A`, or leave `assessment` blank                   |
 | `not to extend NAME`                          | The assessment is of another app, or another verdict   | Use this request's assessment for this app                      |
+| `manifest.yaml is a folder in the checkout`   | `W/manifest.yaml` is a folder; nothing was written     | Move the folder out of the way, then run it again               |
 
 **Adopting an app this model never drafted.** One of our extensions built
 before Factory, or from another swamp repo, has no draft record here, so
