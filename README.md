@@ -743,6 +743,17 @@ spec/requests/<request id>/acceptance.json
 spec/requests/<request id>/change-plan.vN.md
 ```
 
+The app's repo goes public with its whole history, so the outcome spec it keeps
+is a copy that names nobody. Each person's email is blank and their name is
+their role, such as "Owner", also where their full name is in the text, and
+whoever asked an open question is named by their role, or as "Participant". An
+email anywhere else shows as `(email hidden)`. The request's own words, its
+first description and how the requester works today (`initialDescription` and
+`currentProcess`), say "(on the request's page)": they stay in the tool the
+request came from, and nothing in Factory reads them
+([ADR 0030](https://github.com/puddle-works/puddleworks-factory/blob/main/docs/adr/0030-the-spec-copy-leaves-the-requests-words-on-its-page.md)).
+Copies committed before that keep what they had.
+
 A newer agreed version of a request the app already has is a revision. `revise`
 writes the new outcome spec and `change-plan.vN.md`, which says what changed and
 what it affects, into that request's folder:
@@ -764,7 +775,7 @@ agreed with another spec hash. A later request has its own check, against the
 version its record holds.
 
 Another request that changes the same app is an extension of it. `extend` writes
-that request's outcome spec, with email addresses removed, and a change plan
+that request's outcome spec, copied as `revise` copies it, and a change plan
 that sets what the request asks beside what the app is today, into a folder of
 its own, and lists the request in `spec/app-spec.json`'s `requests`:
 

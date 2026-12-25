@@ -545,8 +545,11 @@ skeleton, so the build can always be traced back to what was agreed: the app
 spec in `W/spec/`, and the outcome spec in its request's folder, `W/RQ`. The app
 repo goes public with its whole history, so the copy names nobody: each email is
 blank, and each person's name is their role, such as "Owner", also where their
-full name is in the text. An email written anywhere else shows as
-`(email hidden)`. A copy changed like that no longer hashes to `specHash`, and
+full name is in the text. Whoever asked an open question is named by their
+role, or as "Participant" when they have none. The request's own words,
+`initialDescription` and `currentProcess`, say "(on the request's page)": they
+stay in the tool the request came from (ADR 0030). An email written anywhere
+else shows as `(email hidden)`. A copy changed like that no longer hashes to `specHash`, and
 nothing needs it to. `specification.recipe` stays as agreed, since a recipe must
 answer those phrases. The app spec keeps agreed text as it is, which is why it
 was checked for an email above; its `recordedBy` is "Owner".
@@ -558,10 +561,16 @@ jq 'def as_name: (if . == "outcome_owner" then "owner" elif (. // "") == "" then
   .specification.recipe as $recipe
   | ([.participants[]? | {n: .name, r: (.role | as_name)}] + [{n: .agreement.agreedBy.name, r: "Owner"}]
       | map(.n |= (. // "" | gsub("^\\s+|\\s+$"; ""))) | map(select(.n | test("\\s")))) as $people
+  | ([.participants[]? | {n: .name, r: (.role | as_name)}] + [{n: .agreement.agreedBy.name, r: "Owner"}]
+      | map(.n |= (. // "" | gsub("^\\s+|\\s+$"; "")))) as $roles
+  | (.openQuestions | if . then map(.askedBy // "" | gsub("^\\s+|\\s+$"; "")) else null end) as $asked
   | walk(if type == "string" then reduce $people[] as $p (.; split($p.n) | join($p.r)) else . end)
   | if $recipe then .specification.recipe = $recipe else . end
   | .agreement.agreedBy.name = "Owner" | .agreement.agreedBy.email = ""
   | .participants |= map(.name = (.role | as_name) | .email = "")
+  | if $asked then .openQuestions |= [to_entries[] | .key as $i
+      | .value + {askedBy: ([$roles[] | select(.n == $asked[$i]) | .r] | first // "Participant")}] else . end
+  | .request.initialDescription = "(on the request\u0027s page)" | .request.currentProcess = "(on the request\u0027s page)"
   | walk(if type == "string"
       then gsub("[^\\s@<>,;:()]+@[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)*\\.[A-Za-z]{2,}[A-Za-z0-9-]*"; "(email hidden)") else . end)' OUTCOME \
   > W/RQ/outcome-spec.v$(jq -r .specification.version OUTCOME).json
@@ -2155,7 +2164,8 @@ Set the shell variables `EXTENSION` to the package the workflow goes into and
 `ENTRY` to the workflow's name first; each starts with `@`, so the command
 escapes it. `NAME` is the name the build result and its records carry: the app
 spec name step 3 would have suggested. It copies the outcome spec, with roles in
-place of people's names and without email addresses, to
+place of people's names, without email addresses and with the request's own
+words left on its page, to
 `SP/outcome-spec.vN.json`; `SP` is where the reviewer writes the acceptance map
 too, so wherever steps 10 to 13 say `W/RQ`, use `SP`. `already has a reuse
 record` means the name was used for another build: pick another.
@@ -2336,7 +2346,8 @@ swamp workflow run @puddleworks/puddleworks-factory-extend --input name=NAME \
 ```
 
 `succeeded` means it wrote `W/RQ/outcome-spec.vN.json`, with every email
-removed and each person's name their role, and `W/RQ/change-plan.vN.md`, which sets what the request asks beside
+removed, each person's name their role and the request's own words left on its
+page, as step 3's copy has them, and `W/RQ/change-plan.vN.md`, which sets what the request asks beside
 what the app is today; listed the request in `W/spec/app-spec.json`'s
 `requests`; and recorded it as the request being built. Search `W` for names as
 step 5 does before you commit. In an app built before

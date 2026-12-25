@@ -50,8 +50,14 @@ cannot be built by mistake. Scope in, constraints, assumptions, acceptance
 criteria and the requested phrase have no place in an app spec. The
 `factory-build` skill keeps both in `spec/` in the app's repo, the outcome spec
 in its request's folder, `spec/requests/<request id>/`, and the build plan reads
-them there. [app-spec.md](app-spec.md#an-app-changed-by-more-than-one-request)
-says how an app that several requests change keeps them apart.
+them there. The outcome spec there is a copy that names nobody, since the app's
+repo goes public: emails are blank or hidden, each person and each open
+question's asker is named by their role ("Participant" for an asker with none),
+and `request.initialDescription` and `request.currentProcess` say "(on the
+request's page)". It is still an `outcome-spec/v1`, but it no longer hashes to
+`specHash`, which Factory reads from the field.
+[app-spec.md](app-spec.md#an-app-changed-by-more-than-one-request) says how an
+app that several requests change keeps them apart.
 
 ## Shape
 

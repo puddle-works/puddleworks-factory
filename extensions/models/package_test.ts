@@ -2,7 +2,10 @@
  * The published package ships the README but not the rest of the repo, so
  * what the README points at must be shipped too, or be an absolute URL.
  */
-import { withoutPeople } from "../contracts/outcome_spec_v1.ts";
+import {
+  parseOutcomeSpec,
+  withoutPeople,
+} from "../contracts/outcome_spec_v1.ts";
 import {
   assertEquals,
   assertObjectMatch,
@@ -2406,9 +2409,10 @@ Deno.test("package: step 3's copy of the outcome spec names nobody and holds no 
   assertEquals(JSON.parse(text).specification.constraints, [
     "Uses npm:zod@3.22.4, react@18.x, node@v18.x and @swamp/git@2026.1.1",
   ]);
+  // #233 (ADR 0030): the request's own words stay on its page.
   assertEquals(
     JSON.parse(text).request.initialDescription,
-    "Ask (email hidden) first.",
+    "(on the request's page)",
   );
   assertEquals(JSON.parse(text).specification.approvers, [
     "Owner",
@@ -2559,13 +2563,30 @@ Deno.test("package: step 3's copy is the one revise and extend write, and names 
   const spec = JSON.parse(await Deno.readTextFile(example));
   spec.specification.approvers = ["Priya Shah", "ann@x.io"];
   spec.request.initialDescription = "Tom Reyes asked";
+  spec.request.currentProcess = "Rose counts the shelves by hand";
+  // #233: an open question's asker is named by role in both.
+  spec.openQuestions = ["Tom Reyes", "Priya Shah", "Sam Okafor"].map((
+    askedBy,
+  ) => ({ question: "Which day?", askedBy, askedAt: "2026-10-07T08:45:00Z" }));
   const file = await Deno.makeTempFile({ suffix: ".json" });
   try {
     await Deno.writeTextFile(file, JSON.stringify(spec));
     const out = await new Deno.Command("jq", { args: [filter, file] }).output();
     const copy = JSON.parse(new TextDecoder().decode(out.stdout));
     assertEquals(copy, withoutPeople(spec));
-    assertEquals(/Priya|Shah|Tom|Reyes|@/.test(JSON.stringify(copy)), false);
+    assertEquals(
+      copy.openQuestions.map((q: { askedBy: string }) => q.askedBy),
+      ["Builder", "Owner", "Participant"],
+    );
+    assertEquals(
+      [copy.request.initialDescription, copy.request.currentProcess],
+      ["(on the request's page)", "(on the request's page)"],
+    );
+    assertEquals(parseOutcomeSpec(copy).ok, true);
+    assertEquals(
+      /Priya|Shah|Tom|Reyes|Sam|Okafor|@/.test(JSON.stringify(copy)),
+      false,
+    );
   } finally {
     await Deno.remove(file);
   }
