@@ -859,7 +859,8 @@ fix. A `spec/factory.json` that is a folder, a symlink, not JSON or not a
 written. `profile` checks the checkout as the other methods do before it writes
 anything. Like `extend`, it adopts one of our apps this swamp repo's Factory
 never drafted only with `adopt=true`, on the user's yes, and `targetDir` set to
-its checkout, and then writes the starter
+its checkout, and then writes the starter, or keeps a usable profile already
+there
 ([ADR 0034](https://github.com/puddle-works/puddleworks-factory/blob/main/docs/adr/0034-a-profile-method-for-an-app-nobody-is-extending.md)).
 
 `assess` points here on its own
