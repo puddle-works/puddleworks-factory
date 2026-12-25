@@ -1,7 +1,7 @@
 /**
  * An app's builder profile, spec/factory.json (#232, ADR 0026): the starter
- * Factory writes for the builder to complete, and readiness's check that it
- * parses as puddleworks.dev/factory-profile/v1, every path it
+ * render and extend will write for the builder to complete (nothing calls it
+ * yet), and readiness's check that it parses as puddleworks.dev/factory-profile/v1, every path it
  * names is in the checkout and reached without a symlink, and every request
  * of the app is in some method's `serves`, which names no other.
  *
@@ -30,14 +30,19 @@ function json(text: string | undefined): unknown {
 /**
  * The ids of the app's requests: each outcome spec's `request.id` in the
  * checkout's spec folders, and each later request's id in the app spec.
+ * `unknown` lists the outcome specs whose request can't be told.
  */
-function requestIds(files: Array<{ path: string; text: string }>): string[] {
+function requestIds(
+  files: Array<{ path: string; text: string }>,
+): { ids: string[]; unknown: string[] } {
   const ids = new Set<string>();
+  const unknown: string[] = [];
   for (const f of files) {
     if (!OUTCOME.test(f.path)) continue;
     const id = (json(f.text) as { request?: { id?: unknown } } | undefined)
       ?.request?.id;
     if (typeof id === "string" && id) ids.add(id);
+    else unknown.push(f.path);
   }
   const app = json(files.find((f) => f.path === "spec/app-spec.json")?.text) as
     | { requests?: unknown }
@@ -47,7 +52,7 @@ function requestIds(files: Array<{ path: string; text: string }>): string[] {
       if (typeof r?.id === "string" && r.id) ids.add(r.id);
     }
   }
-  return [...ids];
+  return { ids: [...ids], unknown };
 }
 
 /**
@@ -87,7 +92,18 @@ export async function profileBlockers(
   files: Array<{ path: string; text: string }>,
 ): Promise<string[]> {
   const text = files.find((f) => f.path === PROFILE_FILE)?.text;
-  if (text === undefined) return [];
+  if (text === undefined) {
+    // Only plain text files are read: one that is there but wasn't read
+    // must not pass as no profile at all.
+    try {
+      await Deno.lstat(`${root}/${PROFILE_FILE}`);
+    } catch {
+      return [];
+    }
+    return [
+      `${PROFILE_FILE} is there but wasn't read (a symlink, binary or over 512 KB).`,
+    ];
+  }
   let value: unknown;
   try {
     value = JSON.parse(text);
@@ -117,7 +133,10 @@ export async function profileBlockers(
       out.push(`${PROFILE_FILE}: ${where} names ${path}, ${problem}.`);
     }
   }
-  const ids = requestIds(files);
+  const { ids, unknown } = requestIds(files);
+  for (const path of unknown) {
+    out.push(`${PROFILE_FILE}: can't tell which request ${path} is.`);
+  }
   const served = new Set(profile.methods.flatMap((m) => m.serves));
   for (const id of ids) {
     if (!served.has(id)) {

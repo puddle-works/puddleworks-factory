@@ -70,7 +70,9 @@ The shape follows #168: `extension`, `home` (`for` and `never`), `methods`
   reached without a symlink (so it can't lead out of the repo), and a path
   ending in `/` is a folder. Every request of the app, each outcome spec's
   `request.id` and each id in the app spec's `requests`, is in some method's
-  `serves`, and `serves` names no other. Each problem names `spec/factory.json`
+  `serves`, and `serves` names no other. An outcome spec whose request can't be
+  told, and a profile readiness can't read (a symlink, binary or over 512 KB),
+  block too rather than being skipped. Each problem names `spec/factory.json`
   and blocks. Whether a missing profile blocks is decided with the starter;
   until then it doesn't. A reuse build lists the profile as not applicable,
   since Factory didn't build that repo.
