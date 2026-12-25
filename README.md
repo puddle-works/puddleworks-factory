@@ -908,6 +908,13 @@ $(swamp doctor extensions --json | jq -r .denoPath) test -A --permit-no-files
 swamp extension quality manifest.yaml
 ```
 
+The tests run the skill's shell blocks in bash and in zsh, so install both, with
+git and jq. Without zsh, the test
+`package: zsh is installed, so the skill's
+shell blocks are tested in it` fails
+by name. `FACTORY_SKIP_ZSH=1` skips the zsh variants on purpose, and the run
+lists that test as ignored; CI sets it only when it couldn't install zsh.
+
 ## Licence
 
 [MIT](LICENSE)
