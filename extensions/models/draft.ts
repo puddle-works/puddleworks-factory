@@ -4827,8 +4827,13 @@ export const model = {
         "ignored only in global git config now counts as uncommitted. A new " +
         "profile method and profile workflow write the starter builder " +
         "profile for an app nobody is extending (#234). #240 and the L1 fix " +
-        "change only the tests; L3 and M1 correct the docs. Existing " +
-        "records are valid as they are: no data migration required.",
+        "change only the tests; L3 and M1 correct the docs. Because the " +
+        "local reads ignore global config, safe.directory no longer applies " +
+        "to them: a checkout owned by another user is refused, and git's " +
+        "advice won't help, so run the Factory as the checkout's owner or " +
+        "clone it again as yourself. An unreadable manifest.yaml in a " +
+        "folder above the checkout is refused too (#238). Existing records " +
+        "are valid as they are: no data migration required.",
       upgradeAttributes: (old: Record<string, unknown>) => old,
     },
   ],
