@@ -65,9 +65,11 @@ flowchart LR
    It is settled here, before the review.
 6. **Independent review**: a reviewer that didn't build it checks it against the
    spec, and readiness checks that nothing is left.
-7. **PR and publication**: a pull request to the app's repo, then one question
-   once everything has passed. On a named person's yes the repo goes public and
-   the package is published, and the registry is checked from outside.
+7. **PR and publication**: a pull request to the app's repo or, with `delivery`
+   set to `push`, a fast-forward of `main` to the reviewed commit once the owner
+   says yes to it; then one question once everything has passed. On a named
+   person's yes the repo goes public and the package is published, and the
+   registry is checked from outside.
 8. **Record**: a build result says where the build went and what was published.
 
 These are the stages in
@@ -483,7 +485,9 @@ agreed example phrases keep theirs, since the build result reports each phrase
 exactly.
 
 Write the build result once the draft is pushed. Add `pullRequest` once the pull
-request is open, and `publishedVersion` with `publishedVisibility` once it is
+request is open or, with `delivery` set to `push`, `pushedCommit` instead: the
+URL of the reviewed commit on `main`, `.../commit/<full hash>`, which readiness
+takes too. Add `publishedVersion` with `publishedVisibility` once it is
 published. The version must be the one this build is: the version readiness
 checked since the latest render, or else the `version:` in the checkout's
 manifest. `result` then asks the registry, and records nothing when it doesn't
