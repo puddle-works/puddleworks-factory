@@ -1563,7 +1563,11 @@ yet. On all passed, run only the result's two commands again, with
 listed for that version, so an entry that is gone, says `false`, lacks `check`
 or `by`, or names another version still refuses. Once it is written, commit
 RQ/acceptance.json on draft/NAME and push it to the PR; `spec/` doesn't ship,
-so the published package is unchanged. A pass counts only for the version it
+so the published package is unchanged. With `DELIVERY` at `push` there is no
+PR: push `draft/NAME`, then fast-forward `main` to the new commit with step
+11's commands (`git -C W fetch -q origin main`, the `merge-base --is-ancestor`
+check, `git -C W push origin HEAD:main`), under step 11's rules: never force,
+and if `main` has moved on or the push is refused, stop and tell the user. A pass counts only for the version it
 names, so the next version's readiness lists the check again. On a fail, record nothing and tell the
 user: what was published doesn't meet that criterion, and fixing it is a new
 version.

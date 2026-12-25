@@ -2722,6 +2722,12 @@ Deno.test("package: with delivery push, step 11 fast-forwards main and step 13 m
   assertStringIncludes(report, "`DELIVERY` at `push`");
   assertStringIncludes(report, "merge-base --is-ancestor");
   assertStringIncludes(report, "pushedCommit=");
+  // The after-publish acceptance commit has no PR to go to under push (#228).
+  const publish = (await section("Step 12")).split(/\n\n/).map((p) =>
+    p.replace(/\s+/g, " ")
+  ).find((p) => p.includes("commit RQ/acceptance.json"));
+  assertStringIncludes(publish ?? "", "`DELIVERY` at `push`");
+  assertStringIncludes(publish ?? "", "push origin HEAD:main");
 });
 
 Deno.test("package: the pr stage records a push or a pull request, and the gates take either", async () => {

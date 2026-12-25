@@ -35,6 +35,9 @@ was; `push` delivers by pushing.
 - Stagecraft's `pr` stage records `push` (`branch` `main`, `commit`, `head`,
   `url`) instead of `pull-request`; its gates take exactly one of the two, and
   the publish request names `pushedCommit` instead of `pullRequest`.
+- Step 12's after-publish acceptance commit, which only adds the request's
+  `acceptance.json` under `spec/`, has no PR to go to. It is pushed to
+  `draft/NAME` and fast-forwarded to `main` with step 11's commands and rules.
 - Step 13 has nothing to merge. It removes `draft/NAME` once `origin/main` holds
   the head.
 
