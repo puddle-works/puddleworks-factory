@@ -473,6 +473,34 @@ Deno.test("result: a replacement checkout must match the reuse repository, at th
   });
 });
 
+// puddleworks-factory#237: git's own settings in the environment don't make
+// the replacement checkout's check read another repo.
+Deno.test("result: GIT_DIR and GIT_WORK_TREE don't point the replacement checkout's check at another repo", async () => {
+  await withExisting(async (w, ctx) => {
+    await reuse(ctx, w);
+    ctx.store.get(`reuse-${NAME}`)!.targetDir = `${w.dir}/removed`;
+    const head = (await gitIn(w.dir, "rev-parse", "HEAD")).trim();
+    const other = await Deno.makeTempDir({ prefix: "factory-reuse-other-" });
+    await Deno.remove(other);
+    assertEquals(
+      (await new Deno.Command("cp", { args: ["-a", w.dir, other] }).output())
+        .code,
+      0,
+    );
+    await gitIn(other, "commit", "-q", "--allow-empty", "-m", "another repo");
+    Deno.env.set("GIT_DIR", `${other}/.git`);
+    Deno.env.set("GIT_WORK_TREE", other);
+    try {
+      await call(ctx, "result", { buildRef: head, targetDir: w.dir });
+    } finally {
+      Deno.env.delete("GIT_DIR");
+      Deno.env.delete("GIT_WORK_TREE");
+      await Deno.remove(other, { recursive: true });
+    }
+    assertEquals(ctx.store.get(`build-result-${NAME}`)!.buildRef, head);
+  });
+});
+
 Deno.test("result: on the reuse path, an after-publish check is read from the scratch folder's acceptance map", async () => {
   await withExisting(async (w, ctx) => {
     await reuse(ctx, w);
