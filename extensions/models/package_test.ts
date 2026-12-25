@@ -1140,11 +1140,15 @@ Deno.test("package: the README and skill describe GitHub and local test contract
       "GitHub drafts include `.github/workflows/ci.yml`",
     );
     assertStringIncludes(text, "non-GitHub drafts include `factory-test.json`");
-    assertStringIncludes(
-      text,
-      "An existing `LICENSE`, `.github/workflows/ci.yml` or `factory-test.json` is kept",
-    );
   }
+  assertStringIncludes(
+    readme,
+    "An existing `LICENSE`, `.github/workflows/ci.yml`, `factory-test.json` or `spec/factory.json` is kept",
+  );
+  assertStringIncludes(
+    skill,
+    "An existing `LICENSE`, `.github/workflows/ci.yml` or `factory-test.json` is kept",
+  );
 });
 
 Deno.test("package: the README's commands find deno through swamp, not a fixed path", async () => {

@@ -281,21 +281,22 @@ app's own swamp repo: it has a `.swamp.yaml`, its git origin is `repository`,
 and with `--input branch=…` it has that branch checked out. A path through a
 symlink or `..`, a folder inside a checkout, a checkout of another repo, and the
 Factory's own checkout, or anything inside it, are refused before anything is
-written. So is a draft file whose path inside the checkout is a symlink. The
-draft goes in its root: the extension and its test in `extensions/models/`, the
-workflow in `workflows/`, and `manifest.yaml`, `README.md`, `LICENSE` and an app
-section in `CLAUDE.md`. GitHub drafts include `.github/workflows/ci.yml`;
+written. So is a draft file whose path inside the checkout is a symlink, or a
+folder. The draft goes in its root: the extension and its test in
+`extensions/models/`, the workflow in `workflows/`, and `manifest.yaml`,
+`README.md`, `LICENSE`, an app section in `CLAUDE.md` and a starter builder
+profile, `spec/factory.json`. GitHub drafts include `.github/workflows/ci.yml`;
 non-GitHub drafts include `factory-test.json` instead. An existing `LICENSE`,
-`.github/workflows/ci.yml` or `factory-test.json` is kept, and the rest of
-`CLAUDE.md` is left alone. `.gitignore` gets a `/models/` line, after the
-template's own, if it hasn't one: running the app for real creates its model
-instance there, with settings for that machine, so `git add -A` leaves it out
-and `round` isn't stopped by it. `extensions/models/` is still committed. A spec
-that breaks the contract writes nothing and lists every broken rule. Existing
-files are kept unless you pass `--input overwrite=true`. A spec whose text no
-longer matches `specDigest`, the SHA-256 of the spec a person approved, writes
-nothing: it isn't the spec they approved. Without `specDigest`, nothing is
-written either. The drafted package says `visibility: public`, the normal
+`.github/workflows/ci.yml`, `factory-test.json` or `spec/factory.json` is kept,
+and the rest of `CLAUDE.md` is left alone. `.gitignore` gets a `/models/` line,
+after the template's own, if it hasn't one: running the app for real creates its
+model instance there, with settings for that machine, so `git add -A` leaves it
+out and `round` isn't stopped by it. `extensions/models/` is still committed. A
+spec that breaks the contract writes nothing and lists every broken rule.
+Existing files are kept unless you pass `--input overwrite=true`. A spec whose
+text no longer matches `specDigest`, the SHA-256 of the spec a person approved,
+writes nothing: it isn't the spec they approved. Without `specDigest`, nothing
+is written either. The drafted package says `visibility: public`, the normal
 outcome; `--input visibility=private` drafts a private one. Nothing is public
 until a person says yes, once it is built (below).
 

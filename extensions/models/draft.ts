@@ -4866,9 +4866,18 @@ export const model = {
         for (const f of files) {
           await checkOutputPath(root, f.path);
           const path = `${root}/${f.path}`;
-          const old = (await exists(path))
-            ? await Deno.readTextFile(path)
-            : null;
+          const there = await Deno.lstat(path).catch((e) => {
+            if (e instanceof Deno.errors.NotFound) return null;
+            throw e;
+          });
+          if (there?.isDirectory) {
+            throw new Error(
+              `${f.path} is a folder in the checkout, where the draft writes a ` +
+                "file. Move it out of the way, then render again. Nothing was " +
+                "written.",
+            );
+          }
+          const old = there ? await Deno.readTextFile(path) : null;
           const mode = f.existing ?? "replace";
           if (mode === "lines") {
             const have = new Set((old ?? "").split("\n"));
