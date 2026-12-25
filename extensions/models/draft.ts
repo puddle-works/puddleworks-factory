@@ -155,6 +155,7 @@ import {
   checkOutputPath,
   checkTarget,
   githubRepo,
+  refuseManifestFolder,
   repoIdentity,
 } from "../lib/target.ts";
 import {
@@ -3765,6 +3766,8 @@ async function adoptedDraft(
   typeScope: string,
 ): Promise<DraftRecord> {
   const modelType = `${typeScope}/${name}`;
+  // Before it is read here, ahead of checkTarget (#236).
+  await refuseManifestFolder(root);
   let manifest: Record<string, unknown> | null = null;
   try {
     const read = parseYaml(await Deno.readTextFile(`${root}/manifest.yaml`));

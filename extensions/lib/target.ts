@@ -79,6 +79,20 @@ async function lstat(path: string): Promise<Deno.FileInfo | null> {
   }
 }
 
+/**
+ * Throw, in plain words and with no machine path, when the checkout at `root`
+ * has a folder where its manifest.yaml goes, before anything reads it (#236).
+ */
+export async function refuseManifestFolder(root: string): Promise<void> {
+  if ((await lstat(`${root}/manifest.yaml`))?.isDirectory) {
+    throw new Error(
+      "manifest.yaml is a folder in the checkout, where the app's manifest " +
+        "goes. Move it out of the way, then run this again. Nothing was " +
+        "written.",
+    );
+  }
+}
+
 /** `path` resolved against `base` when it is relative. */
 const against = (base: string, path: string) =>
   path.startsWith("/") ? path : `${base}/${path}`;
@@ -154,15 +168,7 @@ export async function checkTarget(
         "Pass the checkout's real path, so what is approved is what is written.",
     );
   }
-  // Said in plain words and with no machine path, before anything reads it
-  // (#236).
-  if ((await lstat(`${root}/manifest.yaml`))?.isDirectory) {
-    throw new Error(
-      "manifest.yaml is a folder in the checkout, where the app's manifest " +
-        "goes. Move it out of the way, then run this again. Nothing was " +
-        "written.",
-    );
-  }
+  await refuseManifestFolder(root);
   for (let dir: string | null = root; dir !== null; dir = parent(dir)) {
     if (await isFactory(dir)) {
       throw new Error(
