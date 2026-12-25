@@ -7,8 +7,11 @@ Accepted (2026-12-25), for
 The manager took decision Y341 (a) for the owner under AUTO-REC; the owner can
 still reverse it. It takes the issue's first question as yes, keeps its second
 as settled, and answers its third (Q235-TIE) with option (a): result checks the
-content itself, and readiness doesn't change. Numbered 0031 because #233 holds
-0030.
+content itself, and readiness doesn't change. The review of that tie found that
+a checkout at `buildRef` with uncommitted changes still passed; the manager took
+decision Y344 (a) for the owner under AUTO-REC, so result refuses such a
+checkout too (the owner can still reverse it with Y344 b). Numbered 0031 because
+#233 holds 0030.
 
 ## Context
 
@@ -38,14 +41,19 @@ published.
 2. The check must be of the content `buildRef` names (Q235-TIE a). `result` asks
    git, in the checkout readiness checked, for the commit `buildRef` resolves to
    and for HEAD, and refuses when `buildRef` names no commit there or another
-   commit than HEAD. It then scores that checkout with
-   `swamp extension quality`, the run readiness takes its content hash from, and
-   refuses when the hash isn't the one readiness recorded, or when the run fails
-   (saying to run result again). The commit is checked first, so a wrong
-   `buildRef` costs no quality run. git reads that checkout alone: it doesn't
-   search a repo above it, and runs with only `PATH`, `HOME` and that limit in
-   its environment, so `GIT_DIR`, `GIT_WORK_TREE` or other git settings in
-   result's environment can't point it at another repo. The refusals don't
+   commit than HEAD. It then refuses when the checkout has changes that commit
+   doesn't hold (Y344 a): edited, staged, deleted or untracked files, as
+   `git status` lists them. What a reviewer writes there is allowed, as `round`
+   allows it: `swamp-extension-review/` and the acceptance maps under `spec/`,
+   where step 12 writes the after-publishing entries before committing them.
+   `make publish` writes nothing in the checkout. Only then does it score the
+   checkout with `swamp extension quality`, the run readiness takes its content
+   hash from, and refuses when the hash isn't the one readiness recorded, or
+   when the run fails (saying to run result again). The commit is checked first,
+   so a wrong `buildRef` costs no quality run. git reads that checkout alone: it
+   doesn't search a repo above it, and runs with only `PATH`, `HOME` and that
+   limit in its environment, so `GIT_DIR`, `GIT_WORK_TREE` or other git settings
+   in result's environment can't point it at another repo. The refusals don't
    repeat `buildRef`, which may hold a token.
 3. The manifest-version fallback of ADR 0022's decision 1 goes: with no ready
    check, nothing says the published build was ready.
@@ -63,6 +71,9 @@ published.
   latest render. Step 12 of the skill runs it again with the pull request and
   the commit to publish; a builder who publishes without that check has to run
   it before recording the result.
+- A checkout at the right commit with changes on top can't let a result through
+  either, even changes that put back content readiness scored. Files git ignores
+  aren't checked, as in `round`.
 - A ready check of other content can't let a result through: a checkout moved or
   edited after readiness, or a `buildRef` for another commit, is refused.
 - A published result runs `swamp extension quality` once more, in the checkout,

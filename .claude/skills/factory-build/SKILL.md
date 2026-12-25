@@ -1551,7 +1551,9 @@ the render, at `VERSION`, ready, with a content hash: if it says there is no
 such check, that the version isn't the one readiness checked, or names
 blockers, the build that was published wasn't the one readiness passed.
 `buildRef` must be the commit `W` is at, as readiness checked it, and `W` must
-not change after readiness: the result scores it again with
+not change after readiness: the result refuses changes in `W` that commit
+doesn't hold, untracked files included, but for the review report and the
+acceptance map, and scores it again with
 `swamp extension quality` and refuses a different content hash. Tell
 the user, and record nothing by hand. The result asks the registry before it records the version: a
 public package must list it, and for a private one `swamp extension version`

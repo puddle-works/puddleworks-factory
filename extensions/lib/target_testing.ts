@@ -238,8 +238,9 @@ export const TIED_COMMIT = "c5aaad329c9ceb4edc0504a98ff5d6e5528ac8fd";
 
 /**
  * `ctx` whose git says each commit result resolves (#235) is TIED_COMMIT,
- * for a test whose checkout has no commits or not that one. Every other git
- * command goes to the context's own, or to git itself.
+ * and that the checkout has no changes (Y344 a), for a test whose checkout
+ * has no commits or not that one. Every other git command goes to the
+ * context's own, or to git itself.
  */
 export function tiedGit<C extends object>(
   ctx: C & { runGit?: GitRun },
@@ -250,6 +251,8 @@ export function tiedGit<C extends object>(
     runGit: (args, cwd) =>
       args[0] === "rev-parse" && args.at(-1)?.endsWith("^{commit}")
         ? Promise.resolve({ code: 0, stdout: `${TIED_COMMIT}\n`, stderr: "" })
+        : args[0] === "status"
+        ? Promise.resolve({ code: 0, stdout: "", stderr: "" })
         : git(args, cwd),
   };
 }

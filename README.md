@@ -505,11 +505,12 @@ takes too. Add `publishedVersion` with `publishedVisibility` once it is
 published. **A published result needs a ready build:** the latest readiness
 check since the latest render must be at that version, ready, and must record
 the content hash it checked. The check must also be of what `buildRef` names:
-the checkout readiness checked must be at that commit, and `result` scores it
-again with `swamp extension quality`, whose content hash must be the one
-readiness recorded. Otherwise `result` names what is missing, the check's
-blockers, or what differs, and records nothing, so a build no review round
-covers, or one changed after readiness, can't be recorded as published
+the checkout readiness checked must be at that commit, with nothing changed on
+top of it but the review report and acceptance map a reviewer writes, and
+`result` scores it again with `swamp extension quality`, whose content hash must
+be the one readiness recorded. Otherwise `result` names what is missing, the
+check's blockers, or what differs, and records nothing, so a build no review
+round covers, or one changed after readiness, can't be recorded as published
 ([ADR 0031](https://github.com/puddle-works/puddleworks-factory/blob/main/docs/adr/0031-a-published-result-needs-a-ready-build.md)).
 A result with no `publishedVersion`, for a build the user stopped before
 publishing, reads no readiness and is written as before. `result` then asks the
