@@ -16,6 +16,7 @@ import { model as draftModel } from "./draft.ts";
 import { model as webModel } from "./web.ts";
 import { loadAppSpec } from "../lib/spec_source.ts";
 import { ROUND_LIMIT } from "../lib/rounds.ts";
+import { NO_GLOBAL_GIT } from "../lib/target_testing.ts";
 
 const ROOT = new URL("../../", import.meta.url);
 
@@ -491,6 +492,7 @@ async function checkFirstBuild(
       await Deno.mkdir(exchange);
       await new Deno.Command("git", {
         args: ["init", "-q", exchange],
+        clearEnv: true,
         env: GIT_ENV,
       }).output();
     }
@@ -498,7 +500,9 @@ async function checkFirstBuild(
     const out = await new Deno.Command(shell[0], {
       args: [...shell.slice(1), "-c", `${await settingsBlock()}\n${check}`],
       cwd: dir,
+      clearEnv: true,
       env: {
+        ...GIT_ENV,
         PATH: `${dir}/bin:/usr/bin:/bin`,
         HOME: dir,
         AGENT_EXCHANGE: exchange,
@@ -869,7 +873,8 @@ Deno.test("package: with herdr, a Stagecraft plan review's verdict comes from th
     await Deno.mkdir(`${dir}/SP`);
     // Without the user's or the system's git config (#241).
     const git = (cwd: string, ...args: string[]) =>
-      new Deno.Command("git", { args, cwd, env: GIT_ENV }).output();
+      new Deno.Command("git", { args, cwd, clearEnv: true, env: GIT_ENV })
+        .output();
     let n = 0;
     const verdict = async (reply: string) => {
       const x = `${dir}/x${++n}`;
@@ -879,6 +884,7 @@ Deno.test("package: with herdr, a Stagecraft plan review's verdict comes from th
       const out = await new Deno.Command("bash", {
         args: ["-c", block],
         cwd: dir,
+        clearEnv: true,
         env: { ...GIT_ENV, AGENT_EXCHANGE: x },
       }).output();
       const file = `${x}/workspaces/factory/out/NAME/NAME-plan-r1-verdict.md`;
@@ -2054,8 +2060,7 @@ Deno.test("package: step 13 reads the outcome spec's kind, and says how each kin
 
 /** Git with no user or system config, so a signing or hook setting can't change a test. */
 const GIT_ENV = {
-  GIT_CONFIG_GLOBAL: "/dev/null",
-  GIT_CONFIG_NOSYSTEM: "1",
+  ...NO_GLOBAL_GIT,
   GIT_AUTHOR_NAME: "t",
   GIT_AUTHOR_EMAIL: "t@example.com",
   GIT_COMMITTER_NAME: "t",
@@ -2068,6 +2073,7 @@ async function git(dir: string, ...args: string[]): Promise<string> {
     args: ["-C", dir, ...args],
     stdout: "piped",
     stderr: "piped",
+    clearEnv: true,
     env: GIT_ENV,
   }).output();
   const err = new TextDecoder().decode(out.stderr);
@@ -2118,6 +2124,7 @@ async function draftWorktree(
     cwd: "/",
     stdout: "piped",
     stderr: "piped",
+    clearEnv: true,
     env: { ...GIT_ENV, ...(env ?? {}) },
   }).output();
   const lines = new TextDecoder().decode(out.stdout).trim().split("\n");
@@ -2998,7 +3005,8 @@ Deno.test("package: with delivery push, step 12 lands only an acceptance-only co
   const dec = new TextDecoder();
   const git = async (cwd: string, ...args: string[]) =>
     dec.decode(
-      (await new Deno.Command("git", { args, cwd, env }).output())
+      (await new Deno.Command("git", { args, cwd, clearEnv: true, env })
+        .output())
         .stdout,
     ).trim();
   const accept = "spec/requests/7/acceptance.json";

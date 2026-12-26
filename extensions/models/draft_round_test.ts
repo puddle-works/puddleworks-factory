@@ -558,6 +558,7 @@ Deno.test("round: the instance a real run leaves in models/ is ignored, and exte
     const head = await w.commit("after a real run");
     const tracked = await new Deno.Command("git", {
       args: ["-C", w.dir, "ls-files"],
+      clearEnv: true,
       env: NO_GLOBAL_GIT,
       stdout: "piped",
     }).output();

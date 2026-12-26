@@ -21,6 +21,7 @@ import {
   folderIn,
   gitIn,
   NAMES_FILE,
+  NO_GLOBAL_GIT,
   PRIVATE_REASON,
   withOrigin,
   withOtherOwnerGit,
@@ -138,9 +139,9 @@ async function git(dir: string, who: string, ...args: string[]) {
   const [name, email] = who.split(/ <|>/);
   const out = await new Deno.Command("git", {
     args: ["-C", dir, ...args],
+    clearEnv: true,
     env: {
-      GIT_CONFIG_GLOBAL: "/dev/null",
-      GIT_CONFIG_NOSYSTEM: "1",
+      ...NO_GLOBAL_GIT,
       GIT_AUTHOR_NAME: name,
       GIT_AUTHOR_EMAIL: email,
       GIT_COMMITTER_NAME: name,

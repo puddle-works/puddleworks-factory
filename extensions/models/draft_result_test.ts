@@ -772,6 +772,7 @@ Deno.test("result: with publishedVersion, a readiness check with no content hash
 /** git as the tie runs it for `dir`, for a test that changes one answer. */
 const tieRunner = (dir: string) =>
   tieRunnerOf({
+    clearEnv: true,
     env: {
       ...NO_GLOBAL_GIT,
       GIT_CEILING_DIRECTORIES: dir.replace(/\/[^/]*$/, "") || "/",

@@ -1037,6 +1037,12 @@ shell blocks are tested in it` fails
 by name. `FACTORY_SKIP_ZSH=1` skips the zsh variants on purpose, and the run
 lists that test as ignored; CI sets it only when it couldn't install zsh.
 
+The test Git helpers and shell-block runners clear inherited settings, including
+Git config supplied through environment variables (#244). They retain `PATH`,
+use an empty Git home and pass through settings a test supplies on purpose; a
+checkout's own config still applies. The delivery-push test's Git runner is
+fixed in source, not run, pending Y390.
+
 ## Licence
 
 [MIT](LICENSE)

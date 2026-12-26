@@ -654,7 +654,12 @@ Deno.test("history: git refuses a hook name with a newline", async () => {
     for (const where of ["--local", "--global"]) {
       const out = await new Deno.Command("git", {
         args: ["-C", dir, "config", where, "hook.a\nb.command", "/bin/true"],
-        env: { HOME: dir, GIT_CONFIG_GLOBAL: `${dir}/.global` },
+        clearEnv: true,
+        env: {
+          ...NO_GLOBAL_GIT,
+          HOME: dir,
+          GIT_CONFIG_GLOBAL: `${dir}/.global`,
+        },
         stdout: "piped",
         stderr: "piped",
       }).output();

@@ -32,11 +32,10 @@ export async function appCheckout(
 }
 
 /**
- * An empty HOME and XDG_CONFIG_HOME for the tests' git, so a user's global
- * config, such as a url.<base>.insteadOf for github.com, can't change what
- * a test sees (#240). A GIT_CONFIG_GLOBAL the user set is replaced by the
- * empty HOME's, and no system config is read (#241). Each repo's own config
- * still applies.
+ * The environment for the tests' git: PATH and an empty HOME and
+ * XDG_CONFIG_HOME, with no system config. Runners clear the inherited
+ * environment, so neither global config nor environment-supplied config can
+ * change what a test sees (#240, #241, #244). Each repo's own config applies.
  */
 export const NO_GLOBAL_GIT: Record<string, string> = (() => {
   const home = Deno.makeTempDirSync({ prefix: "factory-test-home-" });
@@ -46,6 +45,9 @@ export const NO_GLOBAL_GIT: Record<string, string> = (() => {
     } catch { /* already gone */ }
   });
   return {
+    get PATH() {
+      return Deno.env.get("PATH") ?? "/usr/bin:/bin";
+    },
     HOME: home,
     XDG_CONFIG_HOME: home,
     GIT_CONFIG_GLOBAL: `${home}/.gitconfig`,
@@ -54,17 +56,21 @@ export const NO_GLOBAL_GIT: Record<string, string> = (() => {
 })();
 
 /**
- * A plain git runner without the user's global config (#240), for a test
- * that passes its own runGit. It is not the product's git: Factory reads a
- * checkout with `checkoutGit`, which clears git's environment itself.
+ * A plain git runner with a cleared environment, for a test that passes its
+ * own runGit. It is not the product's git: Factory reads a checkout with
+ * `checkoutGit`, which clears git's environment itself.
  */
-export const testGit: GitRun = gitRunner({ env: NO_GLOBAL_GIT });
+export const testGit: GitRun = gitRunner({
+  clearEnv: true,
+  env: NO_GLOBAL_GIT,
+});
 
 /** Run git in dir, failing the test when it fails. */
 export async function gitIn(dir: string, ...args: string[]): Promise<string> {
   const out = await new Deno.Command("git", {
     args,
     cwd: dir,
+    clearEnv: true,
     env: NO_GLOBAL_GIT,
     stdin: "null",
     stdout: "piped",

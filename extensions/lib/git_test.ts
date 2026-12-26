@@ -223,6 +223,52 @@ Deno.test("test helpers: gitIn and testGit read no config GIT_CONFIG_GLOBAL or G
   }
 });
 
+// #244: a caller's command-line config in the environment must not reach
+// either test helper, while the checkout's own config still applies.
+for (const source of ["count", "parameters"] as const) {
+  Deno.test(`test helpers: ${source} environment config does not reach git`, async () => {
+    const dir = await Deno.makeTempDir({ prefix: "factory-test-env-" });
+    const names = [
+      "GIT_CONFIG_COUNT",
+      "GIT_CONFIG_KEY_0",
+      "GIT_CONFIG_VALUE_0",
+      "GIT_CONFIG_PARAMETERS",
+    ];
+    const before = names.map((name) => Deno.env.get(name));
+    try {
+      for (const name of names) Deno.env.delete(name);
+      await gitIn(dir, "init", "-q");
+      await gitIn(dir, "config", "factory.local", "kept");
+      if (source === "count") {
+        Deno.env.set("GIT_CONFIG_COUNT", "1");
+        Deno.env.set("GIT_CONFIG_KEY_0", "factory.planted");
+        Deno.env.set("GIT_CONFIG_VALUE_0", "yes");
+      } else {
+        Deno.env.set("GIT_CONFIG_PARAMETERS", "'factory.planted=yes'");
+      }
+      const out = await testGit(["config", "--get", "factory.planted"], dir);
+      assertEquals(out.code, 1, `testGit inherited ${source}`);
+      assertEquals(out.stdout, "", `testGit returned ${source}`);
+      await assertRejects(
+        () => gitIn(dir, "config", "--get", "factory.planted"),
+        Error,
+        undefined,
+        `gitIn inherited ${source}`,
+      );
+      assertEquals(
+        await gitIn(dir, "config", "--get", "factory.local"),
+        "kept\n",
+      );
+    } finally {
+      names.forEach((name, i) => {
+        if (before[i] === undefined) Deno.env.delete(name);
+        else Deno.env.set(name, before[i]!);
+      });
+      await Deno.remove(dir, { recursive: true });
+    }
+  });
+}
+
 // #242 review F2: result passes its targetDir as given, so a trailing slash
 // must still name the checkout's folder, not an empty one.
 Deno.test("git: another user's checkout is named by its folder, with or without trailing slashes, and / by itself", async () => {
