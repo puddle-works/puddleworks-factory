@@ -9,7 +9,8 @@ still reverse it with Y346 b or Y346 c. Decision 4 is Y350 (c), taken the same
 way; the owner can reverse it with Y350 a or Y350 b. Decision 6 is Y370 to Y373
 (a), taken the same way for
 [#242](https://github.com/puddle-works/puddleworks-factory/issues/242); the
-owner can reverse each with its own b.
+owner can reverse each with its own b. Its match on git's `fatal:` line is Y378
+(a), taken the same way; the owner can reverse it with Y378 b.
 
 It ships in 2026.12.26.1, one release with ADR 0034.
 
@@ -72,9 +73,11 @@ proxy or a CA certificate store given by environment variables.
    still reach it.
 6. git refuses a checkout owned by another user, and its advice, a global
    `safe.directory`, can't help, because the local reads don't read global
-   config. So `checkoutGit` recognises that refusal, git's exit code 128 with
-   "detected dubious ownership in repository", and throws "This checkout (NAME)
-   belongs to another user, so Factory won't read it. Run Factory as the
+   config. So `checkoutGit` recognises that refusal, git's exit code 128 with a
+   line that starts "fatal: detected dubious ownership in repository at '", or
+   older git's "fatal: unsafe repository ('" (Y378 a: git's own line, so the
+   phrase quoted inside another error doesn't count), and throws "This checkout
+   (NAME) belongs to another user, so Factory won't read it. Run Factory as the
    checkout's owner, or clone it again as yourself." NAME is the checkout's
    folder name, never its full path, with any trailing slashes on the root
    ignored, and `/` named as itself (Y370 a: in `checkoutGit`, so every local

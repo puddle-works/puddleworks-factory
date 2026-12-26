@@ -98,6 +98,14 @@ export function checkoutEnv(
 }
 
 /**
+ * git's own line refusing another user's checkout, in today's wording and the
+ * older "unsafe repository" one, at the start of a "fatal: " line, so the
+ * phrase echoed in another error doesn't count (#242, Y378 a).
+ */
+const OTHER_OWNER =
+  /^fatal: (detected dubious ownership in repository at '|unsafe repository \(')/m;
+
+/**
  * git for the checkout at `root`, with only `checkoutEnv`'s environment.
  * git refuses a checkout owned by another user and advises a global
  * safe.directory, which these reads never read (Y351 a), so that refusal is
@@ -108,10 +116,7 @@ export function checkoutGit(root: string): GitRun {
   const run = gitRunner({ clearEnv: true, env: checkoutEnv(root) });
   return async (args, cwd) => {
     const out = await run(args, cwd);
-    if (
-      out.code === 128 &&
-      out.stderr.includes("detected dubious ownership in repository")
-    ) {
+    if (out.code === 128 && OTHER_OWNER.test(out.stderr)) {
       throw new Error(
         `This checkout (${
           root.replace(/\/+$/, "").split("/").at(-1) || root
