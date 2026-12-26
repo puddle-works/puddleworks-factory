@@ -257,6 +257,87 @@ Deno.test("git: another user's checkout is named by its folder, with or without 
   }
 });
 
+// A git on PATH that prints `stderr` and exits with `code`, for wordings the
+// installed git doesn't give.
+async function withFakeGit<T>(
+  stderr: string,
+  code: number,
+  fn: () => Promise<T>,
+): Promise<T> {
+  const bin = await Deno.makeTempDir({ prefix: "fake-git-" });
+  await Deno.writeTextFile(`${bin}/stderr`, stderr);
+  await Deno.writeTextFile(
+    `${bin}/git`,
+    `#!/bin/sh\ncat '${bin}/stderr' >&2\nexit ${code}\n`,
+  );
+  await Deno.chmod(`${bin}/git`, 0o755);
+  const before = Deno.env.get("PATH");
+  Deno.env.set("PATH", `${bin}:${before ?? "/usr/bin:/bin"}`);
+  try {
+    return await fn();
+  } finally {
+    if (before === undefined) Deno.env.delete("PATH");
+    else Deno.env.set("PATH", before);
+    await Deno.remove(bin, { recursive: true });
+  }
+}
+
+// #242 Y378 a: git's ownership refusal is its "fatal: " line, in today's
+// wording or the older "unsafe repository" one; the phrase echoed anywhere
+// else, or the line with another exit code, keeps git's own reason.
+Deno.test("git: only git's fatal ownership line, old or new wording, with exit 128 gets Factory's words", async () => {
+  const at = "/srv/other/tide-times";
+  const advice = "To add an exception for this directory, call:\n\n" +
+    `\tgit config --global --add safe.directory ${at}\n`;
+  const refused: [string, string][] = [
+    [
+      "new wording",
+      `fatal: detected dubious ownership in repository at '${at}'\n${advice}`,
+    ],
+    [
+      "old wording",
+      `fatal: unsafe repository ('${at}' is owned by someone else)\n${advice}`,
+    ],
+  ];
+  for (const [what, stderr] of refused) {
+    const e = await withFakeGit(stderr, 128, () =>
+      assertRejects(
+        () => checkoutGit(at)(["status", "--porcelain"], "/"),
+        Error,
+      ));
+    assertEquals(
+      e.message.startsWith("This checkout (tide-times) belongs to another"),
+      true,
+      `${what}: ${e.message}`,
+    );
+  }
+  const kept: [string, string, number][] = [
+    [
+      "the phrase only echoed",
+      "fatal: ambiguous argument 'detected dubious ownership in repository': unknown revision\n",
+      128,
+    ],
+    [
+      "the old phrase only echoed",
+      "fatal: pathspec 'unsafe repository ('x' is owned by someone else)' did not match\n",
+      128,
+    ],
+    [
+      "another exit code",
+      `fatal: detected dubious ownership in repository at '${at}'\n`,
+      1,
+    ],
+  ];
+  for (const [what, stderr, code] of kept) {
+    const out = await withFakeGit(
+      stderr,
+      code,
+      () => checkoutGit(at)(["status", "--porcelain"], "/"),
+    );
+    assertEquals([out.code, out.stderr], [code, stderr], what);
+  }
+});
+
 // #242: only git's ownership refusal gets Factory's words; any other failure
 // of a local read keeps git's own exit code and reason.
 Deno.test("git: a local read that fails for another reason keeps git's own reason", async () => {

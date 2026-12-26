@@ -408,14 +408,14 @@ hook: remove it from the checkout's config, then run the check again. The other
 checks that read the checkout with `git` use only the checkout's own git config,
 not your global or system config, so a setting there can't hide a file from them
 or run a command. That means your `safe.directory` setting doesn't apply to
-them: if the checkout belongs to another user, git refuses to read it, and the
-check fails with "This checkout (NAME) belongs to another user, so Factory won't
-read it", naming only the checkout's folder. Run the Factory as the user who
-owns the checkout, or clone it again as yourself. It also means a file ignored
-only in your global git config, such as `.DS_Store` or an editor's folder,
-counts as uncommitted, so `round` won't start, `result` refuses a published
-result and `visibility` lists it: ignore it in the checkout's `.gitignore` or
-`.git/info/exclude`, or remove it (ADR 0032).
+them: if the checkout belongs to another user, git refuses to read it, and,
+whether your git is new or old, the check fails with "This checkout (NAME)
+belongs to another user, so Factory won't read it", naming only the checkout's
+folder. Run the Factory as the user who owns the checkout, or clone it again as
+yourself. It also means a file ignored only in your global git config, such as
+`.DS_Store` or an editor's folder, counts as uncommitted, so `round` won't
+start, `result` refuses a published result and `visibility` lists it: ignore it
+in the checkout's `.gitignore` or `.git/info/exclude`, or remove it (ADR 0032).
 
 The manifest and `.github/workflows/ci.yml` must say what was decided before the
 review, since the review is of the content hash and the manifest's visibility is
