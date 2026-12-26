@@ -442,9 +442,32 @@ Deno.test("git: only git's fatal ownership line, old or new wording, with exit 1
       128,
     ],
     [
+      // Review F1: the advice line too, so only the exit code keeps it.
       "another exit code",
-      `fatal: detected dubious ownership in repository at '${at}'\n`,
+      `fatal: detected dubious ownership in repository at '${at}'\n${advice}`,
       1,
+    ],
+    // Review F2: only git's first fatal line counts, even when a later one is
+    // the full refusal with its advice line.
+    [
+      "the full refusal after another fatal line",
+      "fatal: ambiguous argument 'HEAD': unknown revision\n" +
+      `fatal: detected dubious ownership in repository at '${at}'\n${advice}`,
+      128,
+    ],
+    // Review F3: the advice line must be exactly git's, and after the fatal
+    // line, not before it.
+    [
+      "the advice line closed by an echo's quote",
+      `fatal: detected dubious ownership in repository at '${at}'\n` +
+      "To add an exception for this directory, call:'\n",
+      128,
+    ],
+    [
+      "the advice line before the fatal line",
+      "To add an exception for this directory, call:\n" +
+      `fatal: detected dubious ownership in repository at '${at}'\n`,
+      128,
     ],
   ];
   for (const [what, stderr, code] of kept) {
