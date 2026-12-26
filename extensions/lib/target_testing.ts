@@ -167,6 +167,33 @@ export async function withSlowGit(
   }
 }
 
+/**
+ * Runs `fn` with a git on PATH that treats every repo as another user's, as
+ * git does for a checkout owned by someone else (#242). The real git does the
+ * work; only its ownership check is told to fail.
+ */
+export async function withOtherOwnerGit<T>(fn: () => Promise<T>): Promise<T> {
+  const real = new TextDecoder().decode(
+    (await new Deno.Command("sh", { args: ["-c", "command -v git"] }).output())
+      .stdout,
+  ).trim();
+  const bin = await Deno.makeTempDir({ prefix: "other-owner-git-" });
+  await Deno.writeTextFile(
+    `${bin}/git`,
+    `#!/bin/sh\nGIT_TEST_ASSUME_DIFFERENT_OWNER=1 exec '${real}' "$@"\n`,
+  );
+  await Deno.chmod(`${bin}/git`, 0o755);
+  const before = Deno.env.get("PATH");
+  Deno.env.set("PATH", `${bin}:${before ?? "/usr/bin:/bin"}`);
+  try {
+    return await fn();
+  } finally {
+    if (before === undefined) Deno.env.delete("PATH");
+    else Deno.env.set("PATH", before);
+    await Deno.remove(bin, { recursive: true });
+  }
+}
+
 /** A list of names for the visibility check that no fixture has. */
 export const NAMES_FILE = new URL("./testdata/names.txt", import.meta.url)
   .pathname;

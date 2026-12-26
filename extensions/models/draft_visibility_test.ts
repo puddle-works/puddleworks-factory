@@ -23,6 +23,7 @@ import {
   NAMES_FILE,
   PRIVATE_REASON,
   withOrigin,
+  withOtherOwnerGit,
   withSlowGit,
 } from "../lib/target_testing.ts";
 
@@ -264,6 +265,21 @@ Deno.test("visibility: a checkout whose .git isn't a repo isn't read as the repo
     const data = ctx.store.get(`visibility-${NAME}`)!;
     assertEquals(JSON.stringify(data).includes("acme.io"), false);
     assertStringIncludes(emailsCheck(data).detail, "not a git repository");
+  });
+});
+
+// #242 (Y370-Y373 a): the commits check says the checkout is another
+// user's in Factory's words, not git's safe.directory advice.
+Deno.test("visibility: a checkout owned by another user fails the emails check in Factory's words, without git's advice or the full path", async () => {
+  await withDraft(async (dir, ctx) => {
+    await withOtherOwnerGit(() =>
+      model.methods.visibility.execute(args(), ctx)
+    );
+    const detail = emailsCheck(ctx.store.get(`visibility-${NAME}`)!).detail;
+    assertStringIncludes(detail, "belongs to another user");
+    assertStringIncludes(detail, dir.split("/").at(-1)!);
+    assertEquals(detail.includes("safe.directory"), false, detail);
+    assertEquals(detail.includes(dir), false, detail);
   });
 });
 
