@@ -411,8 +411,10 @@ or run a command. That means your `safe.directory` setting doesn't apply to
 them: if the checkout belongs to another user, git refuses to read it, and,
 whether your git is new or old, and even if git warns about something first, the
 check fails with "This checkout (NAME) belongs to another user, so Factory won't
-read it", naming only the checkout's folder. The history check's own reads of
-the checkout are the same, so `visibility` and `readiness` say this too, and a
+read it", naming only the checkout's folder. On Windows with git 2.38 or later,
+git adds lines about the owner to its message, so the check shows git's own
+message instead, with the full path. The history check's own reads of the
+checkout are the same, so `visibility` and `readiness` say this too, and a
 global `safe.directory` doesn't help them either. Run the Factory as the user
 who owns the checkout, or clone it again as yourself. It also means a file
 ignored only in your global git config, such as `.DS_Store` or an editor's

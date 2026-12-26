@@ -102,19 +102,32 @@ export function checkoutEnv(
  * older "unsafe repository" one (#242, Y378 a). Only git's first line that
  * starts with "fatal: " is matched, so a warning before it doesn't hide the
  * refusal, and the phrase echoed inside git's own fatal line, or after a
- * newline in it, doesn't count (Y384 c). The limit: a value from the
- * checkout's own config that holds a newline and is echoed in a warning
- * before git's fatal line can still be misread as the ownership refusal
- * (#242 review H1). That takes a crafted checkout and gives only a wrong
- * reason; nothing leaks. Also requiring git's "To add an exception for this
- * directory, call:" line is tracked in #243.
+ * newline in it, doesn't count (Y384 c). git's advice line, "To add an
+ * exception for this directory, call:", must come straight after it (#243,
+ * Y392 a), so a config value echoed in a warning before git's fatal line no
+ * longer reads as the refusal: git ends the echo with a quote, so it can't
+ * end on the advice line. Two limits remain. A crafted value that echoes the
+ * fatal line, the advice line and more text after it is still misread; that
+ * takes a deliberately crafted checkout, gives only a wrong reason, and
+ * leaks nothing. On Windows, git 2.38 and later puts lines about the owner
+ * between the two, so a refusal there shows git's own message again, as
+ * before #242 (Y394 a).
  */
 const OTHER_OWNER =
   /^fatal: (detected dubious ownership in repository at '|unsafe repository \(')/;
 
-/** git's first stderr line that starts with "fatal: ", if any. */
-const firstFatal = (stderr: string) =>
-  stderr.split("\n").find((line) => line.startsWith("fatal: ")) ?? "";
+/** The advice git prints on the line after its ownership refusal. */
+const ADVICE = "To add an exception for this directory, call:";
+
+/**
+ * Whether git's first stderr line that starts with "fatal: " is its
+ * ownership refusal, with git's advice line straight after it (#243, Y392 a).
+ */
+function refusedForOwner(stderr: string): boolean {
+  const lines = stderr.split(/\r?\n/);
+  const at = lines.findIndex((line) => line.startsWith("fatal: "));
+  return at >= 0 && OTHER_OWNER.test(lines[at]) && lines[at + 1] === ADVICE;
+}
 
 /**
  * `root` as an absolute path, resolved against the working folder without
@@ -142,7 +155,7 @@ export function otherOwner(
   root: string,
   out: { code: number; stderr: string },
 ): string | null {
-  if (out.code !== 128 || !OTHER_OWNER.test(firstFatal(out.stderr))) {
+  if (out.code !== 128 || !refusedForOwner(out.stderr)) {
     return null;
   }
   const path = resolved(root);

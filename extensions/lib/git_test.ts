@@ -402,6 +402,12 @@ Deno.test("git: only git's fatal ownership line, old or new wording, with exit 1
       "warning: unable to access '/etc/gitattributes': Permission denied\n" +
       `fatal: detected dubious ownership in repository at '${at}'\n${advice}`,
     ],
+    // #243: the advice line is compared whole, so CRLF line ends still count.
+    [
+      "CRLF line ends",
+      `fatal: detected dubious ownership in repository at '${at}'\r\n` +
+      advice.replaceAll("\n", "\r\n"),
+    ],
   ];
   for (const [what, stderr] of refused) {
     const e = await withFakeGit(stderr, 128, () =>
@@ -461,6 +467,33 @@ Deno.test("git: only git's fatal ownership line, old or new wording, with exit 1
       `fatal: ambiguous argument 'a\nfatal: detected dubious ownership in repository at '${at}'': unknown revision\n`,
       128,
     ],
+    // #243 Y392 a: a warning that echoes a config value holding a newline
+    // can make the first "fatal: " line read as the refusal; without git's
+    // advice line straight after it, it isn't one.
+    [
+      "the refusal echoed in a warning, without git's advice line after it",
+      "warning: ignoring unknown core.fsyncMethod value 'x\n" +
+      `fatal: detected dubious ownership in repository at '${at}''\n` +
+      "fatal: ambiguous argument 'HEAD': unknown revision or path not in the working tree.\n",
+      128,
+    ],
+    // #243: only git's exact advice line, straight after its ownership line.
+    [
+      "the advice line, but not straight after the fatal line",
+      `fatal: detected dubious ownership in repository at '${at}'\n\n${advice}`,
+      128,
+    ],
+    [
+      "another line starting like the advice",
+      `fatal: detected dubious ownership in repository at '${at}'\n` +
+      "To add an exception, see the docs.\n",
+      128,
+    ],
+    [
+      "the advice line after another fatal line",
+      `fatal: ambiguous argument 'HEAD': unknown revision\n${advice}`,
+      128,
+    ],
     [
       "another exit code",
       `fatal: detected dubious ownership in repository at '${at}'\n`,
@@ -468,12 +501,56 @@ Deno.test("git: only git's fatal ownership line, old or new wording, with exit 1
     ],
   ];
   for (const [what, stderr, code] of kept) {
+    // A kept row wrongly refused fails here, by assertion, with Factory's words.
     const out = await withFakeGit(
       stderr,
       code,
-      () => checkoutGit(at)(["status", "--porcelain"], "/"),
+      () =>
+        checkoutGit(at)(["status", "--porcelain"], "/").catch(
+          (error: unknown) => ({
+            code: null,
+            stderr: error instanceof Error ? error.message : String(error),
+          }),
+        ),
     );
     assertEquals([out.code, out.stderr], [code, stderr], what);
+  }
+});
+
+// #243 Y392 a: the case #243 reports, with the git on PATH. A checkout's own
+// config value holding a newline is echoed in git's warning, so the first
+// "fatal: " line reads as the refusal, but the read failed for another reason.
+Deno.test("git: a config value echoed in a warning isn't taken for another user's checkout", async () => {
+  const dir = await Deno.realPath(
+    await Deno.makeTempDir({ prefix: "factory-echo-" }),
+  );
+  try {
+    await gitIn(dir, "init", "-q");
+    await Deno.writeTextFile(
+      `${dir}/.git/config`,
+      "[core]\n\tfsyncMethod = " +
+        `"x\\nfatal: detected dubious ownership in repository at '${dir}'"\n`,
+      { append: true },
+    );
+    const out = await checkoutGit(dir)(["rev-parse", "HEAD"], dir).catch(
+      (error: unknown) => ({
+        code: null,
+        stderr: error instanceof Error ? error.message : String(error),
+      }),
+    );
+    assertEquals(
+      out.stderr.includes("belongs to another user"),
+      false,
+      out.stderr,
+    );
+    assertEquals(out.code, 128);
+    assertEquals(
+      out.stderr.split("\n").find((line) => line.startsWith("fatal: ")),
+      `fatal: detected dubious ownership in repository at '${dir}''`,
+      out.stderr,
+    );
+  } finally {
+    await Deno.remove(dir, { recursive: true });
   }
 });
 
