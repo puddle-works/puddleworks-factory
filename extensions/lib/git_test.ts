@@ -310,6 +310,28 @@ Deno.test("git: only git's fatal ownership line, old or new wording, with exit 1
       "fatal: pathspec 'unsafe repository ('x' is owned by someone else)' did not match\n",
       128,
     ],
+    // Review G1: git's full refusal text counts only at the start of its
+    // line, and only with what git puts after the phrase.
+    [
+      "the new text mid-line",
+      `error: hook said fatal: detected dubious ownership in repository at '${at}'\n`,
+      128,
+    ],
+    [
+      "the old text mid-line",
+      `error: hook said fatal: unsafe repository ('${at}' is owned by someone else)\n`,
+      128,
+    ],
+    [
+      'the new phrase without " at \'"',
+      "fatal: detected dubious ownership in repository settings: bad config\n",
+      128,
+    ],
+    [
+      'the old phrase without "(\'"',
+      "fatal: unsafe repository: bare checkout refused\n",
+      128,
+    ],
     [
       "another exit code",
       `fatal: detected dubious ownership in repository at '${at}'\n`,
