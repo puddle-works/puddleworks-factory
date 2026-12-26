@@ -165,8 +165,11 @@ async function hooksOff(git: Git, root: string): Promise<string[]> {
   for (let i = 0; i + 1 < fields.length; i += 2) {
     const scope = fields[i];
     const key = fields[i + 1].split("\n")[0];
-    const name = key.slice("hook.".length, key.lastIndexOf("."));
-    if (!name) continue;
+    // A [hook ""] section gives an empty name, which is still a hook
+    // (#241 review H1).
+    const last = key.lastIndexOf(".");
+    if (last < "hook.".length) continue;
+    const name = key.slice("hook.".length, last);
     if (scope === "local" || scope === "worktree") {
       throw new Error(
         `the checkout ${

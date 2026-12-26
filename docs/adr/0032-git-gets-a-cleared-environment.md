@@ -17,6 +17,9 @@ can go back to (a), where they still may, by reverting that change. Under Y379
 (a), taken the same way, those two commands also turn off each hook set in
 global, XDG or system git config (`hook.<name>.command`), and the check refuses
 a checkout whose own config sets one; the owner can choose Y379 b or c instead.
+Turning those hooks off through `GIT_CONFIG_KEY_<n>`, so a name with `=` in it
+is turned off too, is Y383 (a), pending with the owner; under Y383 (b) the check
+would instead refuse to run while a hook's name holds `=`.
 
 ## Context
 
@@ -62,9 +65,10 @@ proxy or a CA certificate store given by environment variables.
    `git config -z --show-scope --get-regexp '^hook\.'`, whose records are
    `scope`, NUL, then the key, a newline and the value, then NUL, so a hook's
    name is all of the key between `hook.` and its last `.`, even with a space,
-   `=` or tab in it; git refuses a name with a newline. For each hook set in
-   global, XDG or system config it turns `hook.<name>.enabled` off for the two
-   commands through `GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_<n>` and
+   `=`, tab or `.` in it, and even empty, from a `[hook ""]` section, which git
+   still runs (#241 review H1); git refuses a name with a newline. For each hook
+   set in global, XDG or system config it turns `hook.<name>.enabled` off for
+   the two commands through `GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_<n>` and
    `GIT_CONFIG_VALUE_<n>`, after any entries the check's environment already
    has, never a `-c` argument, which git splits at its first `=` (#241 review
    F1). A hook set in the checkout's own config (local or worktree) is refused,
@@ -130,14 +134,15 @@ proxy or a CA certificate store given by environment variables.
   fetch (Y374 b). Another plants a hook in global git config on
   `reference-transaction` and makes the fetch start ref transactions: it never
   runs, and both commands get `hook.<name>.enabled=false` as a
-  `GIT_CONFIG_KEY_<n>` entry, for names with a space, `=` and a tab too, after
-  an entry the environment already gives git, which still applies; a hook in the
-  checkout's own config is refused, by each of those names (Y379 a, #241 review
-  F1). Another test shows git refuses a hook name with a newline. These need git
-  2.55.0 or newer first on `PATH`; a test fails by name on an older git, unless
-  `FACTORY_SKIP_GITHOOKS=1`, which CI sets only when the runner's git is older
-  (Y381 b, taken by the manager for the owner under AUTO-REC; the owner can
-  choose Y381 a or c instead), and the run then lists that test as ignored.
+  `GIT_CONFIG_KEY_<n>` entry, for names with a space, `=`, a tab or a `.`, and
+  an empty one, too, after an entry the environment already gives git, which
+  still applies; a hook in the checkout's own config is refused, by each of
+  those names (Y379 a, #241 review F1). Another test shows git refuses a hook
+  name with a newline. These need git 2.55.0 or newer first on `PATH`; a test
+  fails by name on an older git, unless `FACTORY_SKIP_GITHOOKS=1`, which CI sets
+  only when the runner's git is older (Y381 b, taken by the manager for the
+  owner under AUTO-REC; the owner can choose Y381 a or c instead), and the run
+  then lists that test as ignored.
 - ssh finds `~/.ssh` from the password database, not through `HOME`, so an ssh
   key or `~/.ssh/config` still works for the fetch whatever `HOME` is.
 - Someone who reaches origin only through `GIT_SSH_COMMAND` or `GIT_ASKPASS` in

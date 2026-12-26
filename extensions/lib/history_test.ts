@@ -449,7 +449,20 @@ Deno.test("history: ls-remote and fetch run with no hook or fsmonitor", async ()
 // global, and refused when the checkout's own config sets it. Its name may
 // hold a space or "=" (#241 review F1), so it is turned off through
 // GIT_CONFIG_KEY_n, never a -c argument split at its first "=".
-for (const name of ["planted", "my hook", "a=b", "a\tb"]) {
+// An empty name, from a [hook ""] section, and names with a "." in them
+// are turned off too (#241 review H1, L1).
+for (
+  const name of [
+    "planted",
+    "my hook",
+    "a=b",
+    "a\tb",
+    "",
+    ".",
+    "a.enabled",
+    "x.command",
+  ]
+) {
   Deno.test(`history: a hook set in global git config never runs, and is turned off for ls-remote and fetch, named ${JSON.stringify(name)}`, async () => {
     await withRepo(async (dir, commit) => {
       await commit("built");
@@ -560,14 +573,24 @@ Deno.test("history: a hook set in the checkout's own git config is refused, nami
   await withRepo(async (dir, commit) => {
     await commit("built");
     await gitIn(dir, "push", "-q", "origin", "main");
-    const names = ["mine", "my hook", "a=b", "a\tb"];
+    const names = [
+      "mine",
+      "my hook",
+      "a=b",
+      "a\tb",
+      "",
+      ".",
+      "a.enabled",
+      "x.command",
+    ];
+    const config = `${dir}/.git/config`;
     for (
       const [where, name] of [
         ...names.map((n) => ["--local", n]),
         ["--worktree", "mine"],
       ]
     ) {
-      for (const old of names) {
+      for (const old of names.filter(Boolean)) {
         await gitIn(
           dir,
           "config",
@@ -580,14 +603,25 @@ Deno.test("history: a hook set in the checkout's own git config is refused, nami
       if (where === "--worktree") {
         await gitIn(dir, "config", "extensions.worktreeConfig", "true");
       }
-      await gitIn(dir, "config", where, `hook.${name}.command`, "/bin/true");
+      // git config refuses to set an empty name, which a [hook ""] section
+      // in the file still gives (#241 review H1).
+      const before = await Deno.readTextFile(config);
+      if (name === "") {
+        await Deno.writeTextFile(
+          config,
+          `${before}[hook ""]\n\tcommand = /bin/true\n`,
+        );
+      } else {
+        await gitIn(dir, "config", where, `hook.${name}.command`, "/bin/true");
+      }
       const h = await readHistory(dir, {
         repoVisibility: "private",
         skip: () => false,
       });
-      assertEquals("error" in h, true, where);
+      assertEquals("error" in h, true, `${where} ${JSON.stringify(name)}`);
       const error = (h as { error: string }).error;
-      assertStringIncludes(error, `(hook.${name})`, where);
+      if (name === "") await Deno.writeTextFile(config, before);
+      assertStringIncludes(error, `(hook.${name})`, `${where} ${name}`);
       assertStringIncludes(error, dir.split("/").at(-1)!);
       assertEquals(
         error.includes(dir),
