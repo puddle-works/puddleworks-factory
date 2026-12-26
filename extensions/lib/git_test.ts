@@ -343,6 +343,12 @@ Deno.test("git: only git's fatal ownership line, old or new wording, with exit 1
       "old wording",
       `fatal: unsafe repository ('${at}' is owned by someone else)\n${advice}`,
     ],
+    // Y384 c: git's first "fatal: " line counts, even after a warning.
+    [
+      "a warning first",
+      "warning: unable to access '/etc/gitattributes': Permission denied\n" +
+      `fatal: detected dubious ownership in repository at '${at}'\n${advice}`,
+    ],
   ];
   for (const [what, stderr] of refused) {
     const e = await withFakeGit(stderr, 128, () =>
@@ -355,6 +361,7 @@ Deno.test("git: only git's fatal ownership line, old or new wording, with exit 1
       true,
       `${what}: ${e.message}`,
     );
+    assertEquals(e.message.includes(at), false, `${what}: ${e.message}`);
   }
   const kept: [string, string, number][] = [
     [
@@ -387,6 +394,18 @@ Deno.test("git: only git's fatal ownership line, old or new wording, with exit 1
     [
       'the old phrase without "(\'"',
       "fatal: unsafe repository: bare checkout refused\n",
+      128,
+    ],
+    // Y384 c: only git's first "fatal: " line counts, so an argument with a
+    // newline in it can't put the refusal on a later line.
+    [
+      "the full text quoted inside the first fatal line",
+      `fatal: ambiguous argument 'fatal: detected dubious ownership in repository at '${at}'': unknown revision\n`,
+      128,
+    ],
+    [
+      "the refusal after a newline in an echoed argument",
+      `fatal: ambiguous argument 'a\nfatal: detected dubious ownership in repository at '${at}'': unknown revision\n`,
       128,
     ],
     [
