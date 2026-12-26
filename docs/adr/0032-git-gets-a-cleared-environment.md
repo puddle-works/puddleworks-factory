@@ -127,7 +127,10 @@ proxy or a CA certificate store given by environment variables.
   `reference-transaction` and makes the fetch start ref transactions: it never
   runs, and both commands get `-c hook.<name>.enabled=false`; a hook in the
   checkout's own config is refused (Y379 a). These need git 2.55.0 or newer
-  first on `PATH`; a test fails by name on an older git.
+  first on `PATH`; a test fails by name on an older git, unless
+  `FACTORY_SKIP_GITHOOKS=1`, which CI sets only when the runner's git is older
+  (Y381 b, taken by the manager for the owner under AUTO-REC; the owner can
+  choose Y381 a or c instead), and the run then lists that test as ignored.
 - ssh finds `~/.ssh` from the password database, not through `HOME`, so an ssh
   key or `~/.ssh/config` still works for the fetch whatever `HOME` is.
 - Someone who reaches origin only through `GIT_SSH_COMMAND` or `GIT_ASKPASS` in

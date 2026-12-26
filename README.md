@@ -1024,7 +1024,9 @@ The tests run the skill's shell blocks in bash and in zsh, so install both, with
 git 2.55.0 or newer first on `PATH`, and jq. An older git fails the test
 `test helpers: the git first on PATH is 2.55.0 or newer, so hooks set in git
 config are tested`
-by name, since it can't run hooks set in git config. Without zsh, the test
+by name, since it can't run hooks set in git config. `FACTORY_SKIP_GITHOOKS=1`
+skips that test on purpose, and the run lists it as ignored; CI sets it only
+when the runner's git is older than 2.55.0. Without zsh, the test
 `package: zsh is installed, so the skill's
 shell blocks are tested in it` fails
 by name. `FACTORY_SKIP_ZSH=1` skips the zsh variants on purpose, and the run

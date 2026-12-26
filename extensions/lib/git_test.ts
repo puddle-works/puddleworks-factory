@@ -169,15 +169,26 @@ Deno.test("git: the local reads ignore global config that hides a file or runs a
 // Y379 a (#241): git 2.55.0 runs hooks set in git config, which the history
 // check turns off, so the tests need that git or newer, first on PATH. An
 // older one fails here by name instead of passing those tests quietly.
-Deno.test("test helpers: the git first on PATH is 2.55.0 or newer, so hooks set in git config are tested", async () => {
-  const out = await realGit(["--version"], "/");
-  const [major, minor] = (/git version (\d+)\.(\d+)/.exec(out.stdout) ?? [])
+// FACTORY_SKIP_GITHOOKS=1 skips it on purpose, and the run then lists it as
+// ignored: CI sets it only when the runner's git is older (Y381 b).
+const GIT_VERSION = (await realGit(["--version"], "/")).stdout.trim();
+const OLD_GIT = (() => {
+  const [major, minor] = (/git version (\d+)\.(\d+)/.exec(GIT_VERSION) ?? [])
     .slice(1).map(Number);
-  assertEquals(
-    major > 2 || (major === 2 && minor >= 55),
-    true,
-    `${out.stdout.trim()}: put git 2.55.0 or newer first on PATH`,
-  );
+  return !(major > 2 || (major === 2 && minor >= 55));
+})();
+Deno.test({
+  name:
+    "test helpers: the git first on PATH is 2.55.0 or newer, so hooks set in git config are tested",
+  ignore: OLD_GIT && Deno.env.get("FACTORY_SKIP_GITHOOKS") === "1",
+  fn() {
+    assertEquals(
+      OLD_GIT,
+      false,
+      `${GIT_VERSION}: put git 2.55.0 or newer first on PATH, or set ` +
+        "FACTORY_SKIP_GITHOOKS=1 to skip this test on purpose",
+    );
+  },
 });
 
 // #241 U4 and system config: the tests' own git reads no global config a
