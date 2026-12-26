@@ -19,7 +19,9 @@ import {
   withOrigin,
 } from "./target_testing.ts";
 
-const REPO = "https://github.com/example/tide-times";
+// A host that never resolves (RFC 6761), so a fetch or ls-remote that missed
+// its insteadOf rewrite fails here instead of asking github.com (#241 F1).
+const REPO = "https://github.invalid/example/tide-times";
 
 /**
  * The history check without the user's global or system git config (#241),
