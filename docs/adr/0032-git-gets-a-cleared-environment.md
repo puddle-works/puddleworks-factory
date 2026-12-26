@@ -17,7 +17,10 @@ way; the owner can reverse it with Y384 a or Y384 b. Giving the history check's
 local reads the same words is Y377 (a), taken the same way. Y377 (b) was to
 document that the history check shows git's own advice and path.
 
-It ships in 2026.12.26.1, one release with ADR 0034. Decision 2 was narrowed for
+The original decisions ship in 2026.12.26.1, one release with ADR 0034. The #241
+and #242 changes, including Y377, ship in 2026.12.26.2 under Y386 (a); the owner
+can choose Y386 (b), which would supersede Y369, instead. Decision 2 was
+narrowed for
 [puddleworks-factory#241](https://github.com/puddle-works/puddleworks-factory/issues/241)
 (Y366 a): only the history check's `ls-remote` and `fetch` keep global config,
 not its local reads. Under Y374 (b), taken by the manager for the owner under

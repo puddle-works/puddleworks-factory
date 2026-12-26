@@ -4238,7 +4238,7 @@ async function checkPush(args: PushCheckArgs, context: MethodContext) {
  */
 export const model = {
   type: "@puddleworks/puddleworks-factory/draft",
-  version: "2026.12.26.1",
+  version: "2026.12.26.2",
   upgrades: [
     {
       toVersion: "2026.10.16.2",
@@ -4834,6 +4834,24 @@ export const model = {
         "clone it again as yourself. An unreadable manifest.yaml in a " +
         "folder above the checkout is refused too (#238). Existing records " +
         "are valid as they are: no data migration required.",
+      upgradeAttributes: (old: Record<string, unknown>) => old,
+    },
+    {
+      toVersion: "2026.12.26.2",
+      description:
+        "When git refuses a local checkout read because another user owns " +
+        "it, Factory now says so in its own words, naming only the folder " +
+        "(#242). The history check's local reads do the same: they no longer " +
+        "show git's safe.directory advice or the full path. A global " +
+        "safe.directory still does not let the history check read another " +
+        "user's checkout. Its network calls keep git's words, still use " +
+        "global config for connections, and run no hooks or fsmonitor " +
+        "commands (#241). The test helpers' git ignores the user's global, " +
+        "XDG and system git config, including their hooks and fsmonitor " +
+        "settings (#241). " +
+        "GIT_CONFIG_COUNT and GIT_CONFIG_PARAMETERS can still reach those " +
+        "helpers (#244). Existing records are valid as they are: no data " +
+        "migration required.",
       upgradeAttributes: (old: Record<string, unknown>) => old,
     },
   ],

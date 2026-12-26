@@ -10,7 +10,8 @@ The write of the starter follows Y361 a (2026-12-25), which applies until the
 owner decides Y361; "Y361 b" would only turn a profile that appears during the
 run into the kept outcome, instead of a refusal.
 
-It ships in 2026.12.26.1, one release with ADR 0032.
+The profile method ships in 2026.12.26.1, one release with the original
+decisions in ADR 0032.
 
 ## Context
 
