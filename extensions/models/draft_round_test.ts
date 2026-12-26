@@ -729,6 +729,39 @@ async function bump(dir: string, next: string, body = "") {
   );
 }
 
+/**
+ * Run `fn`, and say how many factory-carry- copies of the checkout it made
+ * and which of them are still there (#245). Only its own are looked at: the
+ * temp folder is shared, and another process's copy may be there for a
+ * moment.
+ */
+async function carryCopies(
+  fn: () => Promise<unknown>,
+): Promise<{ made: number; left: string[] }> {
+  const makeTempDir = Deno.makeTempDir;
+  const made: string[] = [];
+  Deno.makeTempDir = async (options?: Deno.MakeTempOptions) => {
+    const dir = await makeTempDir(options);
+    if (options?.prefix === "factory-carry-") made.push(dir);
+    return dir;
+  };
+  try {
+    await fn();
+  } finally {
+    Deno.makeTempDir = makeTempDir;
+  }
+  const left = made.filter((dir) => {
+    try {
+      Deno.lstatSync(dir);
+      return true;
+    } catch (e) {
+      if (e instanceof Deno.errors.NotFound) return false;
+      throw e;
+    }
+  });
+  return { made: made.length, left };
+}
+
 Deno.test("round: a change that only bumps the version carries the review over", async () => {
   await withDraft(async (w, ctx, registry) => {
     await round(ctx);
@@ -741,7 +774,10 @@ Deno.test("round: a change that only bumps the version carries the review over",
     );
     await bump(w.dir, "2099.1.1.1");
     await w.commit("Release 2099.1.1.1");
-    await round(ctx);
+    // The copy it carried the review from is removed afterwards (#245 F1).
+    const copies = await carryCopies(() => round(ctx));
+    assertEquals(copies.made > 0, true, "the round made no copy to check");
+    assertEquals(copies.left, []);
     const carried = record(ctx).latest;
     assertEquals(carried.kind, "carried");
     assertEquals(carried.round, 0);
@@ -792,8 +828,6 @@ Deno.test("round: a carried report isn't written through a symlink", async () =>
 // Carrying a review over needs a copy of the checkout. A file that can't be
 // copied, such as one a tool left unreadable in an ignored folder, means no
 // review is carried: not an OS error, and no copy left in the temp folder.
-// Only the copies this round makes are checked (#245): the temp folder is
-// shared, and another process's copy may be there for a moment.
 Deno.test("round: a checkout that can't be copied carries no review, and leaves no copy behind", async () => {
   await withDraft(async (w, ctx, registry) => {
     await round(ctx);
@@ -810,30 +844,15 @@ Deno.test("round: a checkout that can't be copied carries no review, and leaves 
       () => true,
       () => false,
     );
-    const makeTempDir = Deno.makeTempDir;
-    const made: string[] = [];
-    Deno.makeTempDir = async (options?: Deno.MakeTempOptions) => {
-      const dir = await makeTempDir(options);
-      if (options?.prefix === "factory-carry-") made.push(dir);
-      return dir;
-    };
+    let copies: { made: number; left: string[] };
     try {
-      await round(ctx);
+      copies = await carryCopies(() => round(ctx));
     } finally {
-      Deno.makeTempDir = makeTempDir;
       await Deno.chmod(locked, 0o600);
     }
     if (!readable) assertEquals(record(ctx).latest.kind === "carried", false);
-    assertEquals(made.length > 0, true, "the round made no copy to check");
-    const left = made.filter((dir) => {
-      try {
-        Deno.lstatSync(dir);
-        return true;
-      } catch {
-        return false;
-      }
-    });
-    assertEquals(left, []);
+    assertEquals(copies.made > 0, true, "the round made no copy to check");
+    assertEquals(copies.left, []);
   });
 });
 
