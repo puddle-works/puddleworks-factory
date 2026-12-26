@@ -101,8 +101,13 @@ export function checkoutEnv(
  * git's own line refusing another user's checkout, in today's wording and the
  * older "unsafe repository" one (#242, Y378 a). Only git's first line that
  * starts with "fatal: " is matched, so a warning before it doesn't hide the
- * refusal, and the phrase quoted in another error, even after a newline in an
- * echoed argument, doesn't count (Y384 c).
+ * refusal, and the phrase echoed inside git's own fatal line, or after a
+ * newline in it, doesn't count (Y384 c). The limit: a value from the
+ * checkout's own config that holds a newline and is echoed in a warning
+ * before git's fatal line can still be misread as the ownership refusal
+ * (#242 review H1). That takes a crafted checkout and gives only a wrong
+ * reason; nothing leaks. Also requiring git's "To add an exception for this
+ * directory, call:" line is tracked in #243.
  */
 const OTHER_OWNER =
   /^fatal: (detected dubious ownership in repository at '|unsafe repository \(')/;

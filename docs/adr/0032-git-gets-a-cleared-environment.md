@@ -108,26 +108,33 @@ proxy or a CA certificate store given by environment variables.
    config. So `checkoutGit` recognises that refusal, git's exit code 128 with
    its first line that starts "fatal: " beginning "fatal: detected dubious
    ownership in repository at '", or older git's "fatal: unsafe repository ('"
-   (Y378 a: git's own line, so the phrase quoted inside another error doesn't
-   count; Y384 c: the first "fatal: " line only, so a warning before it doesn't
-   hide the refusal, and an echoed argument with a newline in it can't put the
-   phrase on a later line), and throws "This checkout (NAME) belongs to another
-   user, so Factory won't read it. Run Factory as the checkout's owner, or clone
-   it again as yourself." NAME is the checkout's folder name, never its full
-   path. The root is first resolved to an absolute path against the working
-   folder, without reading the filesystem, so `.` and `..` name the folder they
-   stand for, trailing slashes are ignored, a symlinked root keeps the link's
-   own name, and `/` is named as itself (Y380 a). (Y370 a: in `checkoutGit`, so
-   every local read gets it; Y371 a: the exit code and the text, since 128 alone
-   covers many errors; Y372 a: the folder name only). Every other git error is
-   shown as it was (Y373 a). The history check and `pushCheck` don't use
-   `checkoutGit`, so this doesn't reach them. Every git call of the history
-   check, its local reads as well as its fetch, goes through its own runner,
-   which keeps global config, so a global `safe.directory` does let it read
-   another user's checkout. Without one, its first read,
-   `rev-parse --is-shallow-repository`, fails, and the check records git's last
-   line as its reason: the advice to set `safe.directory`, with the checkout's
-   full path.
+   (Y378 a: the start of git's own line; Y384 c: the first "fatal: " line only,
+   so a warning before it doesn't hide the refusal, and the phrase echoed inside
+   git's own fatal line, or after a newline in it, doesn't count), and throws
+   "This checkout (NAME) belongs to another user, so Factory won't read it. Run
+   Factory as the checkout's owner, or clone it again as yourself." NAME is the
+   checkout's folder name, never its full path. The root is first resolved to an
+   absolute path against the working folder, without reading the filesystem, so
+   `.` and `..` name the folder they stand for, trailing slashes are ignored, a
+   symlinked root keeps the link's own name, and `/` is named as itself (Y380
+   a). (Y370 a: in `checkoutGit`, so every local read gets it; Y371 a: the exit
+   code and the text, since 128 alone covers many errors; Y372 a: the folder
+   name only). Every other git error is shown as it was (Y373 a). One limit
+   remains: git may warn about a value in the checkout's own config before its
+   fatal line, echoing the value, and a crafted value with a newline in it can
+   make that echo the first line that starts "fatal: detected dubious
+   ownership…". Factory then says the checkout belongs to another user when the
+   real reason is different. It takes a deliberately crafted checkout, gives
+   only a wrong reason, and leaks nothing. Also requiring git's "To add an
+   exception for this directory, call:" line would be a further behaviour
+   change, not taken here (#242 review H1) and tracked in #243. The history
+   check and `pushCheck` don't use `checkoutGit`, so this doesn't reach them.
+   Every git call of the history check, its local reads as well as its fetch,
+   goes through its own runner, which keeps global config, so a global
+   `safe.directory` does let it read another user's checkout. Without one, its
+   first read, `rev-parse --is-shallow-repository`, fails, and the check records
+   git's last line as its reason: the advice to set `safe.directory`, with the
+   checkout's full path.
 
 ## Consequences
 
