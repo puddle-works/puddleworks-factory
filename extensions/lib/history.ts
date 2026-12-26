@@ -10,7 +10,7 @@
  * @module
  */
 import type { CommitPeople, Visibility } from "./visibility.ts";
-import { checkoutEnv } from "./git.ts";
+import { checkoutEnv, otherOwner } from "./git.ts";
 
 /** One version of one file, and the first commit that has it. */
 export interface HistoryFile {
@@ -130,6 +130,13 @@ async (
   await writer.close().catch(() => {});
   const out = await done;
   if (noneIsEmpty && out.code === 1) return new Uint8Array();
+  // A local read of another user's checkout says so in Factory's words, not
+  // git's safe.directory advice with the full path (#242, Y377 a). ls-remote
+  // and fetch keep git's own words.
+  const refused = network
+    ? null
+    : otherOwner(root, { code: out.code, stderr: decoder.decode(out.stderr) });
+  if (refused) throw new Error(refused);
   if (out.code !== 0) {
     throw new Error(
       `git ${args[0]} failed: ${

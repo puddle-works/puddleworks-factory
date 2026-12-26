@@ -596,6 +596,38 @@ Deno.test("visibility: reads the real history, fetching origin first", async () 
   });
 });
 
+// #242 Y377 (a): the real history check, too, says a checkout owned by
+// another user is theirs in Factory's words, naming only its folder, not
+// git's safe.directory advice with the full path.
+Deno.test("visibility: the real history check of a checkout owned by another user records Factory's words, naming only its folder", async () => {
+  await withDraft(async (dir, ctx) => {
+    const origin = await withOrigin(dir, REPO);
+    try {
+      await withOtherOwnerGit(() =>
+        model.methods.visibility.execute(args(), {
+          ...ctx,
+          readHistory: undefined,
+        })
+      );
+      const detail = checkOf(ctx.store.get(`visibility-${NAME}`)!, "history")!
+        .detail;
+      const folder = dir.split("/").at(-1)!;
+      assertStringIncludes(
+        detail,
+        `This checkout (${folder}) belongs to another user, so Factory won't ` +
+          "read it. Run Factory as the checkout's owner, or clone it again as " +
+          "yourself.",
+      );
+      assertEquals(detail.includes("safe.directory"), false, detail);
+      for (const part of dir.split("/").filter(Boolean).slice(0, -1)) {
+        assertEquals(detail.includes(`/${part}`), false, `${part}: ${detail}`);
+      }
+    } finally {
+      await Deno.remove(origin, { recursive: true });
+    }
+  });
+});
+
 // Every committed skill goes public with the repo, shipped or not. Only the
 // ones swamp installs itself, which are public text, are left out.
 Deno.test("visibility: the history is read for every skill but swamp's own", async () => {

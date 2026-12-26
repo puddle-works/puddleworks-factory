@@ -411,12 +411,14 @@ or run a command. That means your `safe.directory` setting doesn't apply to
 them: if the checkout belongs to another user, git refuses to read it, and,
 whether your git is new or old, and even if git warns about something first, the
 check fails with "This checkout (NAME) belongs to another user, so Factory won't
-read it", naming only the checkout's folder. Run the Factory as the user who
-owns the checkout, or clone it again as yourself. It also means a file ignored
-only in your global git config, such as `.DS_Store` or an editor's folder,
-counts as uncommitted, so `round` won't start, `result` refuses a published
-result and `visibility` lists it: ignore it in the checkout's `.gitignore` or
-`.git/info/exclude`, or remove it (ADR 0032).
+read it", naming only the checkout's folder. The history check's own reads of
+the checkout are the same, so `visibility` and `readiness` say this too, and a
+global `safe.directory` doesn't help them either. Run the Factory as the user
+who owns the checkout, or clone it again as yourself. It also means a file
+ignored only in your global git config, such as `.DS_Store` or an editor's
+folder, counts as uncommitted, so `round` won't start, `result` refuses a
+published result and `visibility` lists it: ignore it in the checkout's
+`.gitignore` or `.git/info/exclude`, or remove it (ADR 0032).
 
 The manifest and `.github/workflows/ci.yml` must say what was decided before the
 review, since the review is of the content hash and the manifest's visibility is

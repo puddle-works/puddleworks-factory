@@ -13,7 +13,9 @@ owner can reverse each with its own b. Its match on git's `fatal:` line is Y378
 (a), taken the same way; the owner can reverse it with Y378 b. Resolving the
 root before naming it is Y380 (a), taken the same way; the owner can reverse it
 with Y380 b. Matching only git's first `fatal:` line is Y384 (c), taken the same
-way; the owner can reverse it with Y384 a or Y384 b.
+way; the owner can reverse it with Y384 a or Y384 b. Giving the history check's
+local reads the same words is Y377 (a), taken the same way; the owner can
+reverse it with Y377 b.
 
 It ships in 2026.12.26.1, one release with ADR 0034. Decision 2 was narrowed for
 [puddleworks-factory#241](https://github.com/puddle-works/puddleworks-factory/issues/241)
@@ -128,13 +130,16 @@ proxy or a CA certificate store given by environment variables.
    only a wrong reason, and leaks nothing. Also requiring git's "To add an
    exception for this directory, call:" line would be a further behaviour
    change, not taken here (#242 review H1) and tracked in #243. The history
-   check and `pushCheck` don't use `checkoutGit`, so this doesn't reach them.
-   Every git call of the history check, its local reads as well as its fetch,
-   goes through its own runner, which keeps global config, so a global
-   `safe.directory` does let it read another user's checkout. Without one, its
-   first read, `rev-parse --is-shallow-repository`, fails, and the check records
-   git's last line as its reason: the advice to set `safe.directory`, with the
-   checkout's full path.
+   check runs git through its own runner, and its local reads use the same match
+   and words, from `otherOwner` in `git.ts` (Y377 a). Since #241 (Y366 a) those
+   reads get no global config either, so a global `safe.directory` doesn't let
+   the history check read another user's checkout: its first read,
+   `rev-parse --is-shallow-repository`, is refused, and the check records
+   Factory's sentence, naming the checkout's folder only, never git's advice or
+   the full path. Its `git config` read of hooks, `ls-remote` and `fetch`, which
+   keep global config, keep git's own words, but run only after the local reads
+   have read the checkout. `pushCheck` uses neither runner, so git's own words
+   reach it.
 
 ## Consequences
 

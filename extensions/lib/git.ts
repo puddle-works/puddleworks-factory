@@ -132,25 +132,37 @@ function resolved(root: string): string {
 }
 
 /**
- * git for the checkout at `root`, with only `checkoutEnv`'s environment.
- * git refuses a checkout owned by another user and advises a global
- * safe.directory, which these reads never read (Y351 a), so that refusal is
- * thrown in Factory's words instead, naming the checkout by its folder only
- * (#242, Y370-Y373 a). Every other result comes back as git gave it.
+ * Factory's words for git refusing the checkout at `root` because another
+ * user owns it, naming it by its folder only (#242, Y370-Y373 a); null for
+ * any other result. git advises a global safe.directory, which the local
+ * reads never read (Y351 a). The history check's local reads use it too
+ * (Y377 a).
+ */
+export function otherOwner(
+  root: string,
+  out: { code: number; stderr: string },
+): string | null {
+  if (out.code !== 128 || !OTHER_OWNER.test(firstFatal(out.stderr))) {
+    return null;
+  }
+  const path = resolved(root);
+  return `This checkout (${
+    path.split("/").at(-1) || path
+  }) belongs to another user, so Factory won't read it. Run Factory as ` +
+    "the checkout's owner, or clone it again as yourself.";
+}
+
+/**
+ * git for the checkout at `root`, with only `checkoutEnv`'s environment. A
+ * refusal because another user owns it is thrown in Factory's words
+ * (`otherOwner`). Every other result comes back as git gave it.
  */
 export function checkoutGit(root: string): GitRun {
   const run = gitRunner({ clearEnv: true, env: checkoutEnv(root) });
   return async (args, cwd) => {
     const out = await run(args, cwd);
-    if (out.code === 128 && OTHER_OWNER.test(firstFatal(out.stderr))) {
-      const path = resolved(root);
-      throw new Error(
-        `This checkout (${
-          path.split("/").at(-1) || path
-        }) belongs to another user, so Factory won't read it. Run Factory as ` +
-          "the checkout's owner, or clone it again as yourself.",
-      );
-    }
+    const refused = otherOwner(root, out);
+    if (refused) throw new Error(refused);
     return out;
   };
 }
