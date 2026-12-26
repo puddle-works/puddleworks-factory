@@ -200,6 +200,51 @@ Deno.test("git: another user's checkout is named by its folder, with or without 
   }
 });
 
+// #242 Y380 a: a relative root is resolved against the working folder before
+// it is named, so "." and ".." get a real folder's name; a symlinked root
+// keeps the link's own name, since naming never reads the filesystem.
+Deno.test("git: a relative root is named by the folder it resolves to, and a symlink by its own name", async () => {
+  const { dir } = await gitCheckout(
+    "https://github.com/example/tide-times",
+    "factory-owner-",
+  );
+  const name = dir.split("/").at(-1)!;
+  const links = await Deno.realPath(
+    await Deno.makeTempDir({ prefix: "factory-links-" }),
+  );
+  await Deno.mkdir(`${dir}/sub`);
+  await Deno.symlink(dir, `${links}/tide-link`);
+  const before = Deno.cwd();
+  try {
+    const rows: [string, string, string][] = [
+      [dir, ".", name],
+      [`${dir}/sub`, "..", name],
+      [dir, "./sub/..", name],
+      [before, `${links}/tide-link`, "tide-link"],
+    ];
+    for (const [from, root, shown] of rows) {
+      Deno.chdir(from);
+      const e = await withOtherOwnerGit(() =>
+        assertRejects(
+          () => checkoutGit(root)(["status", "--porcelain"], dir),
+          Error,
+        )
+      );
+      assertEquals(
+        e.message.startsWith(
+          `This checkout (${shown}) belongs to another user`,
+        ),
+        true,
+        `${root} from ${from}: ${e.message}`,
+      );
+    }
+  } finally {
+    Deno.chdir(before);
+    await Deno.remove(dir, { recursive: true });
+    await Deno.remove(links, { recursive: true });
+  }
+});
+
 // A git on PATH that prints `stderr` and exits with `code`, for wordings the
 // installed git doesn't give.
 async function withFakeGit<T>(
