@@ -1,0 +1,82 @@
+{
+  "extension": "@puddleworks/puddleworks-factory",
+  "version": "2026.12.26.4",
+  "reviewedAt": "2026-12-26T19:01:39Z",
+  "dimensions": [
+    {
+      "id": "credentials-secrets",
+      "verdict": "pass",
+      "note": "Independent reviewer, two rounds: 47b3861 (FAIL, 1 medium, 2 lows, all fixed) and 8c480ed (PASS, 2 lows). Scope 79375c8..8c480ed. The gate takes no credential; gh and git use their own sign-in. Blockers and the pull request URL are cleaned of home paths, emails and secrets before they are recorded or logged, with a test."
+    },
+    {
+      "id": "logging-quality",
+      "verdict": "pass",
+      "note": "Independent reviewer, two rounds: 47b3861 (FAIL, 1 medium, 2 lows, all fixed) and 8c480ed (PASS, 2 lows). Scope 79375c8..8c480ed. check logs app and commit on entry and each cleaned answer line at the end; latest logs on entry. No input reasons or names-file path logged."
+    },
+    {
+      "id": "error-handling",
+      "verdict": "pass",
+      "note": "Independent reviewer, two rounds: 47b3861 (FAIL, 1 medium, 2 lows, all fixed) and 8c480ed (PASS, 2 lows). Scope 79375c8..8c480ed. Each part turns a throw into a blocker with its reason; ready also needs both assessment records; the one record is written last."
+    },
+    {
+      "id": "testing-completeness",
+      "verdict": "pass",
+      "note": "Independent reviewer, two rounds: 47b3861 (FAIL, 1 medium, 2 lows, all fixed) and 8c480ed (PASS, 2 lows). Scope 79375c8..8c480ed. Real git repos; ten swamp and gh commands each failing, timing out and answering nonsense; stale records, movement during the run, AC1 to AC5 and the round 1 fixes. Low, open: the Factory page can show an old private reason beside a public decision; no test for it."
+    },
+    {
+      "id": "idempotency-resilience",
+      "verdict": "pass",
+      "note": "Independent reviewer, two rounds: 47b3861 (FAIL, 1 medium, 2 lows, all fixed) and 8c480ed (PASS, 2 lows). Scope 79375c8..8c480ed. A rerun makes fresh assessments and replaces the app's answer; stale records are refused by time, checkout and commit."
+    },
+    {
+      "id": "api-contracts",
+      "verdict": "pass",
+      "note": "Independent reviewer, two rounds: 47b3861 (FAIL, 1 medium, 2 lows, all fixed) and 8c480ed (PASS, 2 lows). Scope 79375c8..8c480ed. Answers from gh, swamp and capture-spec are checked for shape before use; anything unexpected blocks. No direct HTTP and no paging. Shapes checked in code by the reviewer."
+    },
+    {
+      "id": "resource-management",
+      "verdict": "pass",
+      "note": "Independent reviewer, two rounds: 47b3861 (FAIL, 1 medium, 2 lows, all fixed) and 8c480ed (PASS, 2 lows). Scope 79375c8..8c480ed. Every subprocess has a time limit and swamp's process group is stopped; no temporary files; fetching main moves no ref, with a test."
+    },
+    {
+      "id": "published-surface-hygiene",
+      "verdict": "pass",
+      "note": "Independent reviewer, two rounds: 47b3861 (FAIL, 1 medium, 2 lows, all fixed) and 8c480ed (PASS, 2 lows). Scope 79375c8..8c480ed. Added lines hold no real home path, email or private IP, only made-up test values. The recipe's source URL is a loopback link with a request ID, a form already used here. History secrets were not scanned by the reviewer. Low, open: the README and workflow inputs don't say that a public build turned private needs new reasons."
+    },
+    {
+      "id": "schema-strictness",
+      "verdict": "pass",
+      "note": "Independent reviewer, two rounds: 47b3861 (FAIL, 1 medium, 2 lows, all fixed) and 8c480ed (PASS, 2 lows). Scope 79375c8..8c480ed. No passthrough; commit, app, folders and decision are constrained; the record's schema matches what is written."
+    },
+    {
+      "id": "lifetime-gc",
+      "verdict": "pass",
+      "note": "Independent reviewer, two rounds: 47b3861 (FAIL, 1 medium, 2 lows, all fixed) and 8c480ed (PASS, 2 lows). Scope 79375c8..8c480ed. gate is infinite, keeping 20 versions; answer is infinite, keeping 5."
+    },
+    {
+      "id": "crud-completeness",
+      "verdict": "na",
+      "note": "Independent reviewer, two rounds: 47b3861 (FAIL, 1 medium, 2 lows, all fixed) and 8c480ed (PASS, 2 lows). Scope 79375c8..8c480ed. An assessment with check and latest; it manages no outside resource."
+    },
+    {
+      "id": "preflight-checks",
+      "verdict": "pass",
+      "note": "Independent reviewer, two rounds: 47b3861 (FAIL, 1 medium, 2 lows, all fixed) and 8c480ed (PASS, 2 lows). Scope 79375c8..8c480ed. No labelled swamp checks, but the method is the check: commit, pull request and agreed spec are read before the assessments and again after."
+    },
+    {
+      "id": "instance-names",
+      "verdict": "pass",
+      "note": "Independent reviewer, two rounds: 47b3861 (FAIL, 1 medium, 2 lows, all fixed) and 8c480ed (PASS, 2 lows). Scope 79375c8..8c480ed. gate-<app> and answer cannot collide; one method writes each spec."
+    },
+    {
+      "id": "data-access",
+      "verdict": "pass",
+      "note": "Independent reviewer, two rounds: 47b3861 (FAIL, 1 medium, 2 lows, all fixed) and 8c480ed (PASS, 2 lows). Scope 79375c8..8c480ed. latest uses readResource. Factory's records, which may be in another repo, are read with swamp data query."
+    },
+    {
+      "id": "version-upgrades",
+      "verdict": "pass",
+      "note": "Independent reviewer, two rounds: 47b3861 (FAIL, 1 medium, 2 lows, all fixed) and 8c480ed (PASS, 2 lows). Scope 79375c8..8c480ed. Manifest, draft, web and gate are at 2026.12.26.4, each with a last upgrade entry that changes nothing; no existing schema changed."
+    }
+  ]
+}
