@@ -489,8 +489,10 @@ async function checkFirstBuild(
     const exchange = `${dir}/exchange`;
     if (opts.exchange) {
       await Deno.mkdir(exchange);
-      await new Deno.Command("git", { args: ["init", "-q", exchange] })
-        .output();
+      await new Deno.Command("git", {
+        args: ["init", "-q", exchange],
+        env: GIT_ENV,
+      }).output();
     }
     const check = (await firstBuildCheck()).replaceAll("DESK", `${dir}/desk`);
     const out = await new Deno.Command(shell[0], {
@@ -865,8 +867,9 @@ Deno.test("package: with herdr, a Stagecraft plan review's verdict comes from th
   const dir = await Deno.makeTempDir();
   try {
     await Deno.mkdir(`${dir}/SP`);
+    // Without the user's or the system's git config (#241).
     const git = (cwd: string, ...args: string[]) =>
-      new Deno.Command("git", { args, cwd }).output();
+      new Deno.Command("git", { args, cwd, env: GIT_ENV }).output();
     let n = 0;
     const verdict = async (reply: string) => {
       const x = `${dir}/x${++n}`;
@@ -876,13 +879,7 @@ Deno.test("package: with herdr, a Stagecraft plan review's verdict comes from th
       const out = await new Deno.Command("bash", {
         args: ["-c", block],
         cwd: dir,
-        env: {
-          AGENT_EXCHANGE: x,
-          GIT_AUTHOR_NAME: "t",
-          GIT_AUTHOR_EMAIL: "t@example.com",
-          GIT_COMMITTER_NAME: "t",
-          GIT_COMMITTER_EMAIL: "t@example.com",
-        },
+        env: { ...GIT_ENV, AGENT_EXCHANGE: x },
       }).output();
       const file = `${x}/workspaces/factory/out/NAME/NAME-plan-r1-verdict.md`;
       const written = await Deno.readTextFile(file).catch(() => null);
@@ -2985,13 +2982,9 @@ Deno.test("package: with delivery push, step 12 lands only an acceptance-only co
     `#!/bin/sh\necho '{"status":"succeeded"}'\n`,
   );
   await Deno.chmod(`${bin}/swamp`, 0o755);
-  const env = {
-    GIT_AUTHOR_NAME: "t",
-    GIT_AUTHOR_EMAIL: "t@example.com",
-    GIT_COMMITTER_NAME: "t",
-    GIT_COMMITTER_EMAIL: "t@example.com",
-    PATH: `${bin}:${Deno.env.get("PATH")}`,
-  };
+  // Without the user's or the system's git config, so none of their hooks
+  // run (#241).
+  const env = { ...GIT_ENV, PATH: `${bin}:${Deno.env.get("PATH")}` };
   const dec = new TextDecoder();
   const git = async (cwd: string, ...args: string[]) =>
     dec.decode(

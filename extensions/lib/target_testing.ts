@@ -34,16 +34,23 @@ export async function appCheckout(
 /**
  * An empty HOME and XDG_CONFIG_HOME for the tests' git, so a user's global
  * config, such as a url.<base>.insteadOf for github.com, can't change what
- * a test sees (#240). Each repo's own config still applies.
+ * a test sees (#240). A GIT_CONFIG_GLOBAL the user set is replaced by the
+ * empty HOME's, and no system config is read (#241). Each repo's own config
+ * still applies.
  */
-const NO_GLOBAL_GIT = (() => {
+export const NO_GLOBAL_GIT: Record<string, string> = (() => {
   const home = Deno.makeTempDirSync({ prefix: "factory-test-home-" });
   globalThis.addEventListener("unload", () => {
     try {
       Deno.removeSync(home, { recursive: true });
     } catch { /* already gone */ }
   });
-  return { HOME: home, XDG_CONFIG_HOME: home };
+  return {
+    HOME: home,
+    XDG_CONFIG_HOME: home,
+    GIT_CONFIG_GLOBAL: `${home}/.gitconfig`,
+    GIT_CONFIG_NOSYSTEM: "1",
+  };
 })();
 
 /**

@@ -26,6 +26,7 @@ import {
   approved,
   builtAs,
   gitIn,
+  NO_GLOBAL_GIT,
   tied,
 } from "../lib/target_testing.ts";
 import { FAKE_HASH, fakeQuality } from "../lib/evidence_testing.ts";
@@ -771,7 +772,10 @@ Deno.test("result: with publishedVersion, a readiness check with no content hash
 /** git as the tie runs it for `dir`, for a test that changes one answer. */
 const tieRunner = (dir: string) =>
   tieRunnerOf({
-    env: { GIT_CEILING_DIRECTORIES: dir.replace(/\/[^/]*$/, "") || "/" },
+    env: {
+      ...NO_GLOBAL_GIT,
+      GIT_CEILING_DIRECTORIES: dir.replace(/\/[^/]*$/, "") || "/",
+    },
   });
 
 /** Commit everything in `dir`, and give the new HEAD. */

@@ -18,6 +18,7 @@ import {
 import {
   gitCheckout,
   gitIn,
+  testGit,
   withGlobalConfig,
   withSlowGit,
 } from "./target_testing.ts";
@@ -160,6 +161,37 @@ Deno.test("git: the local reads ignore global config that hides a file or runs a
         assertEquals(commands, "");
       },
     );
+  } finally {
+    await Deno.remove(dir, { recursive: true });
+  }
+});
+
+// #241 U4 and system config: the tests' own git reads no global config a
+// GIT_CONFIG_GLOBAL in the user's environment names, and no system config,
+// even one GIT_CONFIG_SYSTEM names.
+Deno.test("test helpers: gitIn and testGit read no config GIT_CONFIG_GLOBAL or GIT_CONFIG_SYSTEM names", async () => {
+  const dir = await Deno.realPath(
+    await Deno.makeTempDir({ prefix: "factory-test-git-" }),
+  );
+  try {
+    await Deno.writeTextFile(`${dir}/planted`, "[factory]\n\tplanted = yes\n");
+    for (const name of ["GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM"]) {
+      const before = Deno.env.get(name);
+      Deno.env.set(name, `${dir}/planted`);
+      try {
+        await assertRejects(
+          () => gitIn(dir, "config", "--get", "factory.planted"),
+          Error,
+          undefined,
+          `gitIn, ${name}`,
+        );
+        const out = await testGit(["config", "--get", "factory.planted"], dir);
+        assertEquals(out.code, 1, `testGit, ${name}`);
+      } finally {
+        if (before === undefined) Deno.env.delete(name);
+        else Deno.env.set(name, before);
+      }
+    }
   } finally {
     await Deno.remove(dir, { recursive: true });
   }
