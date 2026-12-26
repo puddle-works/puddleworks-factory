@@ -189,11 +189,17 @@ proxy or a CA certificate store given by environment variables.
   only when the runner's git is older (Y381 b, taken by the manager for the
   owner under AUTO-REC; the owner can choose Y381 a or c instead), and the run
   then lists that test as ignored.
-- The test-only Git helpers and shell-block runners clear their inherited
-  environment (#244), retain `PATH` and the settings each test supplies, and use
-  an empty Git home. Git still reads a fixture checkout's own config. Tests that
-  exercise an intentionally supplied config continue to pass it explicitly. The
-  delivery-push test's Git runner is fixed in source, not run, pending Y390.
+- The test-only Git helpers, and the shell-block runners whose blocks run Git,
+  clear their inherited environment (#244), retain `PATH` and the settings each
+  test supplies, and use an empty Git home. Git still reads a fixture checkout's
+  own config. Tests that exercise an intentionally supplied config continue to
+  pass it explicitly. Shell-block runners whose blocks run no Git keep the
+  inherited environment. The pushCheck tests deliberately run the product's own
+  Git, which passes the inherited environment through, since that is what they
+  test. The delivery-push test's Git runner is fixed in source, not run, pending
+  Y390: the shared test Git settings now give that test's Git and bash block a
+  temporary `HOME` and `XDG_CONFIG_HOME` and a temporary `GIT_CONFIG_GLOBAL` in
+  place of `/dev/null`, checked by reading the code only and not run.
 - ssh finds `~/.ssh` from the password database, not through `HOME`, so an ssh
   key or `~/.ssh/config` still works for the fetch whatever `HOME` is.
 - Someone who reaches origin only through `GIT_SSH_COMMAND` or `GIT_ASKPASS` in

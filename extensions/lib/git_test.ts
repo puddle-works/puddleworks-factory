@@ -18,6 +18,7 @@ import {
 import {
   gitCheckout,
   gitIn,
+  NO_GLOBAL_GIT,
   testGit,
   withGlobalConfig,
   withOtherOwnerGit,
@@ -39,8 +40,14 @@ Deno.test("git: one that waits is given up on, and the error says so and how lon
   });
 });
 
+// #244 L1 (Y393 a): run with a cleared environment, so inherited git config
+// can't change the outcome. This no longer covers realGit's inherited-env
+// branch directly; pushCheck's tests still exercise it.
 Deno.test("git: one that fails in time keeps its own exit code and words", async () => {
-  const out = await realGit(["no-such-command"], "/");
+  const out = await gitRunner({ clearEnv: true, env: NO_GLOBAL_GIT })(
+    ["no-such-command"],
+    "/",
+  );
   assertEquals(out.code, 1);
   assertEquals(out.stderr.includes("no-such-command"), true, out.stderr);
 });
