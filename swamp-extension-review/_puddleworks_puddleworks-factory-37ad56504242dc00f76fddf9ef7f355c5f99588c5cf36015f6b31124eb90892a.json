@@ -1,0 +1,82 @@
+{
+  "extension": "@puddleworks/puddleworks-factory",
+  "version": "2026.12.26.2",
+  "reviewedAt": "2026-12-26T04:05:49Z",
+  "dimensions": [
+    {
+      "id": "credentials-secrets",
+      "verdict": "pass",
+      "note": "Head 0f8a1c3fb0a2b2045a95e8747b7b3c40e5420b80, content hash 37ad5650... (coordinator's signed-in dry run). The coordinator's signed-in git-history-secrets 2026.12.17.2 run on a fresh full clone of this head, all refs including pull heads (245 refs, 135 pulls): run c67316e3-675c-4fd0-b191-b82ac22e8d3a succeeded, status clean, shallow false, partial false, 650 commits read, 0 findings, 14 allowed (allowlist .git-history-secrets-allow, 13 entries). Cited from the coordinator's raw log (sha256 a04b6ce7...), read by this reviewer, not rerun; this reviewer stayed signed out. .git-history-secrets-allow is unchanged since 2026.12.26.1 (3536317), so no allowance was added for this release. This reviewer's match-only scan of every added line of 3536317..0f8a1c3 found 0 email, home-path, key, token or PEM shapes; all 22 commits are by Amp <amp@ampcode.com>. The new refusal names only the checkout's folder, never its path (probes P1 and V1 at aa52587: no full path or safe.directory advice in the history reason, any check detail or any log line; the full path appears only in the caller's own targetDir field and one pre-existing info line). The hooks refusal names the hook and the folder only. checkoutEnv passes no GIT_* variable from the environment."
+    },
+    {
+      "id": "logging-quality",
+      "verdict": "pass",
+      "note": "Scope: 3536317 (2026.12.26.1)..0f8a1c3, 22 commits (#241, #242, Y377 a, the L1/L2 fixes, the 2026.12.26.2 version and its M1 note fix). Product files changed: extensions/lib/git.ts, extensions/lib/history.ts, draft.ts and web.ts (version and one upgrade each), ci.yml, manifest.yaml, README, ADRs 0032 and 0034. Code unchanged since 2026.12.26.1 was not re-reviewed by this reviewer. Another user's checkout is refused in plain words, 'This checkout (NAME) belongs to another user, so Factory won't read it. Run Factory as the checkout's owner, or clone it again as yourself.', by checkoutGit and, since Y377 a, by the history check's local reads (git.ts:141-168, history.ts:133-139). A failure for another reason keeps git's own words (probe P2: 'git rev-parse failed: fatal: bad config line ...'). A hook in the checkout's own config is refused naming the hook and saying to remove it (history.ts:180-188). Reviews: rev-stack241242-aa52587, -453afc6, -0f8a1c3, and the rev-241-* and rev-242-* rounds."
+    },
+    {
+      "id": "error-handling",
+      "verdict": "pass",
+      "note": "Scope: 3536317 (2026.12.26.1)..0f8a1c3, 22 commits (#241, #242, Y377 a, the L1/L2 fixes, the 2026.12.26.2 version and its M1 note fix). Product files changed: extensions/lib/git.ts, extensions/lib/history.ts, draft.ts and web.ts (version and one upgrade each), ci.yml, manifest.yaml, README, ADRs 0032 and 0034. Code unchanged since 2026.12.26.1 was not re-reviewed by this reviewer. otherOwner maps only exit 128 with git's first 'fatal: ' line matching the ownership text (Y378 a, Y384 c); every other result is returned or thrown in git's words. Mutants at aa52587: no exit-128 check, a mapping of every failure, the mapping dropped, stdout read instead of stderr, the wording changed, and a mapping of network calls only are each caught. After b1d7031, the 'another reason' test fails by assertion under a mutant that maps every checkoutGit failure (453afc6 review). Two mutants survive and make no difference in practice: mapping the network calls too (the local reads refuse first) and ignoring the exit code in history.ts (git exits 128 on every fatal). A GIT_CONFIG_COUNT that isn't a count is refused before git runs (history.ts:85-90)."
+    },
+    {
+      "id": "testing-completeness",
+      "verdict": "pass",
+      "note": "Scope: 3536317 (2026.12.26.1)..0f8a1c3, 22 commits (#241, #242, Y377 a, the L1/L2 fixes, the 2026.12.26.2 version and its M1 note fix). Product files changed: extensions/lib/git.ts, extensions/lib/history.ts, draft.ts and web.ts (version and one upgrade each), ci.yml, manifest.yaml, README, ADRs 0032 and 0034. Code unchanged since 2026.12.26.1 was not re-reviewed by this reviewer. Full suite at 453afc6 and aa52587, in a network namespace (unshare -cn), file-only git, git 2.55.0 and deno 2.9.7, per HOME (empty and planted hostile): 1224 passed, 1 ignored (zsh), and 2 loopback tests (viewer_serve_test, web_test) that pass outside the namespace with loopback-only network (10/10). Hooks fired under the planted HOME: 0; the plant itself fires 14 times on plain git. 0f8a1c3 changes one string only: package_test and draft_assess_test passed 113 per HOME, and the pinned version test in web_test passed. Fail-then-pass: each new #242 test, ported to a2796de with only the test helper copied in, and the Y377 test on 5fea01e failed by assertion and pass at the head. The 'another reason' test is a guard that fails by assertion under a mutant (L2 of the aa52587 review, fixed in b1d7031). fmt and check are clean; lint reports 117, the base count. Unreconciled: the worker reported 1238 tests per HOME; this reviewer counts 1227."
+    },
+    {
+      "id": "idempotency-resilience",
+      "verdict": "pass",
+      "note": "Scope: the read paths this release changed. Tested at 0f8a1c3 in a network namespace (unshare -cn), file-only git 2.55.0, under both an empty and a planted hostile HOME (0 hook firings), with a git that treats the checkout as another user's (withOtherOwnerGit). Each path ran twice. The history check (historyReader, local reads with the ownership mapping) gave the same Factory reason both times. visibility (real history reader) recorded the same history and emails-check reasons, both in Factory's words, and the same record apart from assessedAt. round rejected twice with the same message and recorded nothing; the store's keys were unchanged. In all three, git status --porcelain (run with GIT_OPTIONAL_LOCKS=0) was the same before and after each run, and the checkout's whole tree, .git included (paths, modes, mtimes and SHA-256 of contents), was unchanged after both runs. The history check otherwise stays read-only (fetch with --no-tags --no-write-fetch-head, refspecs from stdin, history.ts:309-325); draft.ts and web.ts change only their version and upgrade entries. Probes: pf232/zz_probe_idem_test.ts, probe_idem_vis_append.ts, probe_idem_round_append.ts (58 passed per HOME)."
+    },
+    {
+      "id": "api-contracts",
+      "verdict": "pass",
+      "note": "Scope: 3536317 (2026.12.26.1)..0f8a1c3, 22 commits (#241, #242, Y377 a, the L1/L2 fixes, the 2026.12.26.2 version and its M1 note fix). Product files changed: extensions/lib/git.ts, extensions/lib/history.ts, draft.ts and web.ts (version and one upgrade each), ci.yml, manifest.yaml, README, ADRs 0032 and 0034. Code unchanged since 2026.12.26.1 was not re-reviewed by this reviewer. No method, argument schema, resource or workflow changed: the diff of draft.ts and web.ts holds only the version and one upgrade each, plus the M1 wording fix. The history check's contract is narrowed as ADR 0032 records (Y366 a): only ls-remote, fetch and the hooks config read keep global config, so insteadOf and credential helpers still reach origin, and a global safe.directory no longer lets the history check in (probe S1: read at 3536317, refused at 453afc6 and 0f8a1c3). Not run against real swamp (signed out); the coordinator's signed-in dry run gave content hash 37ad5650... (cited, not rerun)."
+    },
+    {
+      "id": "resource-management",
+      "verdict": "pass",
+      "note": "Scope: 3536317 (2026.12.26.1)..0f8a1c3, 22 commits (#241, #242, Y377 a, the L1/L2 fixes, the 2026.12.26.2 version and its M1 note fix). Product files changed: extensions/lib/git.ts, extensions/lib/history.ts, draft.ts and web.ts (version and one upgrade each), ci.yml, manifest.yaml, README, ADRs 0032 and 0034. Code unchanged since 2026.12.26.1 was not re-reviewed by this reviewer. The history check's git keeps clearEnv, a piped stdin that is closed, and a 120 s AbortSignal timeout (history.ts:96-131); checkoutGit keeps gitRunner's timeout. The new test helper withOtherOwnerGit removes its temp bin and restores PATH in finally. After git_test, history_test, draft_visibility_test and draft_round_test (89 passed) the throwaway TMPDIR held 0 entries."
+    },
+    {
+      "id": "published-surface-hygiene",
+      "verdict": "pass",
+      "note": "Scope: 3536317 (2026.12.26.1)..0f8a1c3, 22 commits (#241, #242, Y377 a, the L1/L2 fixes, the 2026.12.26.2 version and its M1 note fix). Product files changed: extensions/lib/git.ts, extensions/lib/history.ts, draft.ts and web.ts (version and one upgrade each), ci.yml, manifest.yaml, README, ADRs 0032 and 0034. Code unchanged since 2026.12.26.1 was not re-reviewed by this reviewer. FB-009: README (400-421) and ADR 0032 (Status, decisions 1, 2 and 6, Consequences) and ADR 0034 agree with the code at 0f8a1c3. Fixed in this stack: Y377 (b) described truly (L1, b1d7031), and the upgrade note's false 'still' about safe.directory (M1, 0f8a1c3); no other 'still' claim is false (rg -w still over README and ADRs). ADR 0032 splits 2026.12.26.1 from 2026.12.26.2 truthfully, and no doc claims 2026.12.26.1 for #241, #242 or Y377. prose-term-lint was not run (signed out; the coordinator runs it after this review). No new prose names a person, host or home path."
+    },
+    {
+      "id": "schema-strictness",
+      "verdict": "pass",
+      "note": "Scope: 3536317 (2026.12.26.1)..0f8a1c3, 22 commits (#241, #242, Y377 a, the L1/L2 fixes, the 2026.12.26.2 version and its M1 note fix). Product files changed: extensions/lib/git.ts, extensions/lib/history.ts, draft.ts and web.ts (version and one upgrade each), ci.yml, manifest.yaml, README, ADRs 0032 and 0034. Code unchanged since 2026.12.26.1 was not re-reviewed by this reviewer. No schema was added or changed in non-test code: the diff of draft.ts and web.ts has no Schema, z., globalArguments, arguments or resources line. No instance setting changed, so swamp's injected settings meet no new strict schema."
+    },
+    {
+      "id": "lifetime-gc",
+      "verdict": "na",
+      "note": "This release adds no record, resource or data name and collects nothing (the diff of draft.ts and web.ts holds only the version and upgrade entries). Expiry of existing records was not re-reviewed at this version."
+    },
+    {
+      "id": "crud-completeness",
+      "verdict": "na",
+      "note": "This release adds no record type or operation; the changes are to how git reads a checkout and to the version. Existing operations were not re-reviewed at this version."
+    },
+    {
+      "id": "preflight-checks",
+      "verdict": "pass",
+      "note": "Scope: 3536317 (2026.12.26.1)..0f8a1c3, 22 commits (#241, #242, Y377 a, the L1/L2 fixes, the 2026.12.26.2 version and its M1 note fix). Product files changed: extensions/lib/git.ts, extensions/lib/history.ts, draft.ts and web.ts (version and one upgrade each), ci.yml, manifest.yaml, README, ADRs 0032 and 0034. Code unchanged since 2026.12.26.1 was not re-reviewed by this reviewer. Before ls-remote, the history check reads git config --show-scope for hooks and refuses a checkout whose own (local or worktree) config sets one, naming it (history.ts:162-191, tested for names with a space, '=', a tab, a '.' and an empty name). It checks GIT_CONFIG_COUNT before git runs, and its first local read refuses another user's checkout before anything reaches origin. No setting was made required and no default was dropped, so the stale-instance case doesn't arise."
+    },
+    {
+      "id": "instance-names",
+      "verdict": "pass",
+      "note": "Scope: 3536317 (2026.12.26.1)..0f8a1c3, 22 commits (#241, #242, Y377 a, the L1/L2 fixes, the 2026.12.26.2 version and its M1 note fix). Product files changed: extensions/lib/git.ts, extensions/lib/history.ts, draft.ts and web.ts (version and one upgrade each), ci.yml, manifest.yaml, README, ADRs 0032 and 0034. Code unchanged since 2026.12.26.1 was not re-reviewed by this reviewer. No new data name: no writeResource or createFileWriter line changed in the delta. Whether the tests' stand-in store refuses 'latest' was not rechecked by this reviewer at this version; the release writes no new name for it to matter."
+    },
+    {
+      "id": "data-access",
+      "verdict": "pass",
+      "note": "Scope: 3536317 (2026.12.26.1)..0f8a1c3, 22 commits (#241, #242, Y377 a, the L1/L2 fixes, the 2026.12.26.2 version and its M1 note fix). Product files changed: extensions/lib/git.ts, extensions/lib/history.ts, draft.ts and web.ts (version and one upgrade each), ci.yml, manifest.yaml, README, ADRs 0032 and 0034. Code unchanged since 2026.12.26.1 was not re-reviewed by this reviewer. Every local git read, the history check's included since #241 (Y366 a), gets only PATH, HOME, a ceiling at the checkout's parent, GIT_CONFIG_GLOBAL=/dev/null and GIT_CONFIG_NOSYSTEM=1 (git.ts:76-97, history.ts:80). Only ls-remote, fetch and the hooks config read keep global config and the network variables. They run with -c core.fsmonitor=false -c core.hooksPath=/dev/null and hook.<name>.enabled=false appended as GIT_CONFIG_KEY_<n> for each global hook (history.ts:83-112). Under a planted hostile HOME (core.hooksPath, core.fsmonitor, excludesFile, three config hooks with odd names, insteadOf to *.invalid) the full suite ran with 0 firings. A global safe.directory no longer lets the history check read another user's checkout (probe S1). Known, documented in the note: GIT_CONFIG_COUNT and GIT_CONFIG_PARAMETERS still reach the test helpers gitIn and testGit (probe C1; #244). pushCheck keeps the builder's environment on purpose (unchanged)."
+    },
+    {
+      "id": "version-upgrades",
+      "verdict": "pass",
+      "note": "manifest.yaml:3, draft.ts:4241, web.ts:29 and web_test.ts:17 say 2026.12.26.2; both models' last upgrade is to 2026.12.26.2 and is an identity upgrade (old => old; draft.ts, web.ts:203). The 2026.12.26.1 upgrade entries are byte-identical to 3536317's. 'No data migration required' holds: no resource or stored schema changed in the delta. Every sentence of the draft note is true at 0f8a1c3, including 'A global safe.directory no longer lets the history check read another user's checkout, because its local reads now ignore global config (#241)' (probe S1 at 3536317 vs 0f8a1c3) and the #244 sentence (probe C1). package_test 'each behavior is at the manifest's version, with an upgrade to it' and web_test's version test pass at 0f8a1c3. Not done: release-fingerprint and real-swamp upgrade runs (signed out)."
+    }
+  ]
+}
