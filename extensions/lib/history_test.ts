@@ -629,6 +629,21 @@ Deno.test("history: a hook set in the checkout's own git config is refused, nami
         `${where}: only the folder name`,
       );
     }
+    // A key in a [hook] section with no name, such as hook.foo, is no hook,
+    // so it is not refused (#241 review of 0860bb6, L1).
+    await gitIn(
+      dir,
+      "config",
+      "--worktree",
+      "--unset-all",
+      "hook.mine.command",
+    );
+    await Deno.writeTextFile(config, "[hook]\n\tfoo = bar\n", { append: true });
+    const h = await readHistory(dir, {
+      repoVisibility: "private",
+      skip: () => false,
+    });
+    assertEquals("error" in h ? h.error : "", "", "hook.foo is no hook");
   });
 });
 
