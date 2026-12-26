@@ -106,6 +106,21 @@ const OTHER_OWNER =
   /^fatal: (detected dubious ownership in repository at '|unsafe repository \(')/m;
 
 /**
+ * `root` as an absolute path, resolved against the working folder without
+ * reading the filesystem, so "." and ".." become real folders and a symlink
+ * keeps its own name (#242, Y380 a). No trailing slash, except for "/".
+ */
+function resolved(root: string): string {
+  const parts: string[] = [];
+  const full = root.startsWith("/") ? root : `${Deno.cwd()}/${root}`;
+  for (const part of full.split("/")) {
+    if (part === "..") parts.pop();
+    else if (part && part !== ".") parts.push(part);
+  }
+  return `/${parts.join("/")}`;
+}
+
+/**
  * git for the checkout at `root`, with only `checkoutEnv`'s environment.
  * git refuses a checkout owned by another user and advises a global
  * safe.directory, which these reads never read (Y351 a), so that refusal is
@@ -117,9 +132,10 @@ export function checkoutGit(root: string): GitRun {
   return async (args, cwd) => {
     const out = await run(args, cwd);
     if (out.code === 128 && OTHER_OWNER.test(out.stderr)) {
+      const path = resolved(root);
       throw new Error(
         `This checkout (${
-          root.replace(/\/+$/, "").split("/").at(-1) || root
+          path.split("/").at(-1) || path
         }) belongs to another user, so Factory won't read it. Run Factory as ` +
           "the checkout's owner, or clone it again as yourself.",
       );

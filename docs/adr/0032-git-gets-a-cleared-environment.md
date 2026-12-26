@@ -10,7 +10,9 @@ way; the owner can reverse it with Y350 a or Y350 b. Decision 6 is Y370 to Y373
 (a), taken the same way for
 [#242](https://github.com/puddle-works/puddleworks-factory/issues/242); the
 owner can reverse each with its own b. Its match on git's `fatal:` line is Y378
-(a), taken the same way; the owner can reverse it with Y378 b.
+(a), taken the same way; the owner can reverse it with Y378 b. Resolving the
+root before naming it is Y380 (a), taken the same way; the owner can reverse it
+with Y380 b.
 
 It ships in 2026.12.26.1, one release with ADR 0034. Decision 2 was narrowed for
 [puddleworks-factory#241](https://github.com/puddle-works/puddleworks-factory/issues/241)
@@ -108,17 +110,20 @@ proxy or a CA certificate store given by environment variables.
    phrase quoted inside another error doesn't count), and throws "This checkout
    (NAME) belongs to another user, so Factory won't read it. Run Factory as the
    checkout's owner, or clone it again as yourself." NAME is the checkout's
-   folder name, never its full path, with any trailing slashes on the root
-   ignored, and `/` named as itself (Y370 a: in `checkoutGit`, so every local
-   read gets it; Y371 a: the exit code and the text, since 128 alone covers many
-   errors; Y372 a: the folder name only). Every other git error is shown as it
-   was (Y373 a). The history check and `pushCheck` don't use `checkoutGit`, so
-   this doesn't reach them. Every git call of the history check, its local reads
-   as well as its fetch, goes through its own runner, which keeps global config,
-   so a global `safe.directory` does let it read another user's checkout.
-   Without one, its first read, `rev-parse --is-shallow-repository`, fails, and
-   the check records git's last line as its reason: the advice to set
-   `safe.directory`, with the checkout's full path.
+   folder name, never its full path. The root is first resolved to an absolute
+   path against the working folder, without reading the filesystem, so `.` and
+   `..` name the folder they stand for, trailing slashes are ignored, a
+   symlinked root keeps the link's own name, and `/` is named as itself (Y380
+   a). (Y370 a: in `checkoutGit`, so every local read gets it; Y371 a: the exit
+   code and the text, since 128 alone covers many errors; Y372 a: the folder
+   name only). Every other git error is shown as it was (Y373 a). The history
+   check and `pushCheck` don't use `checkoutGit`, so this doesn't reach them.
+   Every git call of the history check, its local reads as well as its fetch,
+   goes through its own runner, which keeps global config, so a global
+   `safe.directory` does let it read another user's checkout. Without one, its
+   first read, `rev-parse --is-shallow-repository`, fails, and the check records
+   git's last line as its reason: the advice to set `safe.directory`, with the
+   checkout's full path.
 
 ## Consequences
 
