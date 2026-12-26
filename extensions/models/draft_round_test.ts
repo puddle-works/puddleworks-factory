@@ -792,6 +792,8 @@ Deno.test("round: a carried report isn't written through a symlink", async () =>
 // Carrying a review over needs a copy of the checkout. A file that can't be
 // copied, such as one a tool left unreadable in an ignored folder, means no
 // review is carried: not an OS error, and no copy left in the temp folder.
+// Only the copies this round makes are checked (#245): the temp folder is
+// shared, and another process's copy may be there for a moment.
 Deno.test("round: a checkout that can't be copied carries no review, and leaves no copy behind", async () => {
   await withDraft(async (w, ctx, registry) => {
     await round(ctx);
@@ -803,24 +805,35 @@ Deno.test("round: a checkout that can't be copied carries no review, and leaves 
     const locked = `${w.dir}/cache/locked`;
     await Deno.writeTextFile(locked, "x");
     await Deno.chmod(locked, 0o000);
-    const temp = w.dir.slice(0, w.dir.lastIndexOf("/"));
-    const copies = () =>
-      [...Deno.readDirSync(temp)].map((e) => e.name).filter((n) =>
-        n.startsWith("factory-carry-")
-      ).sort();
-    const before = copies();
     // As root every file can be read, and there is nothing to show.
     const readable = await Deno.readTextFile(locked).then(
       () => true,
       () => false,
     );
+    const makeTempDir = Deno.makeTempDir;
+    const made: string[] = [];
+    Deno.makeTempDir = async (options?: Deno.MakeTempOptions) => {
+      const dir = await makeTempDir(options);
+      if (options?.prefix === "factory-carry-") made.push(dir);
+      return dir;
+    };
     try {
       await round(ctx);
-      if (!readable) assertEquals(record(ctx).latest.kind === "carried", false);
-      assertEquals(copies(), before);
     } finally {
+      Deno.makeTempDir = makeTempDir;
       await Deno.chmod(locked, 0o600);
     }
+    if (!readable) assertEquals(record(ctx).latest.kind === "carried", false);
+    assertEquals(made.length > 0, true, "the round made no copy to check");
+    const left = made.filter((dir) => {
+      try {
+        Deno.lstatSync(dir);
+        return true;
+      } catch {
+        return false;
+      }
+    });
+    assertEquals(left, []);
   });
 });
 
