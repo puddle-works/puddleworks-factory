@@ -1046,15 +1046,15 @@ lists that test as ignored; CI sets it only when it couldn't install zsh.
 
 The test Git helpers, and the shell-block runners whose blocks run Git, clear
 inherited settings, including Git config supplied through environment variables
-(#244). They retain `PATH`, use an empty Git home and pass through settings a
-test supplies on purpose; a checkout's own config still applies. Shell-block
-runners whose blocks run no Git keep the inherited environment. The pushCheck
-tests are a deliberate exception: they run the product's own Git, which passes
-the inherited environment through, because that is what they test. The
-delivery-push test's Git runner is fixed in source, not run, pending Y390: the
-shared test Git settings now give that test's Git and bash block a temporary
-home and a temporary global Git config file in place of `/dev/null`, which was
-checked by reading the code only and not run.
+(#244). They retain `PATH`, use an empty Git home with no global config file and
+pass through settings a test supplies on purpose; a checkout's own config still
+applies. Shell-block runners whose blocks run no Git keep the inherited
+environment. The pushCheck tests are a deliberate exception: they run the
+product's own Git, which passes the inherited environment through, because that
+is what they test. The delivery-push test resets only its own throwaway fixture
+(Y390 a) and runs with the others: the shared test Git settings give its Git and
+bash block a temporary home and a temporary global Git config file in place of
+`/dev/null`, so Git config planted in the environment no longer reaches it.
 
 ## Licence
 

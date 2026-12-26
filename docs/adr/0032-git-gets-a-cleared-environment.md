@@ -24,9 +24,11 @@ message is Y394 (a), taken the same way; the owner can reverse it with Y394 b, a
 wider match that allows those lines.
 
 The original decisions ship in 2026.12.26.1, one release with ADR 0034. The #241
-and #242 changes, including Y377, ship in 2026.12.26.2 under Y386 (a); the owner
-can choose Y386 (b), which would supersede Y369, instead. Decision 2 was
-narrowed for
+and #242 changes, including Y377, were built as 2026.12.26.2 under Y386 (a); the
+owner can choose Y386 (b), which would supersede Y369, instead. 2026.12.26.2 was
+never published (Y406 a, the owner's answer), so they ship first in
+2026.12.26.3, with #243 and #244, under Y400 (a); the owner can reverse that
+with Y400 b. Decision 2 was narrowed for
 [puddleworks-factory#241](https://github.com/puddle-works/puddleworks-factory/issues/241)
 (Y366 a): only the history check's `ls-remote` and `fetch` keep global config,
 not its local reads. Under Y374 (b), taken by the manager for the owner under
@@ -205,15 +207,17 @@ proxy or a CA certificate store given by environment variables.
   then lists that test as ignored.
 - The test-only Git helpers, and the shell-block runners whose blocks run Git,
   clear their inherited environment (#244), retain `PATH` and the settings each
-  test supplies, and use an empty Git home. Git still reads a fixture checkout's
-  own config. Tests that exercise an intentionally supplied config continue to
-  pass it explicitly. Shell-block runners whose blocks run no Git keep the
-  inherited environment. The pushCheck tests deliberately run the product's own
-  Git, which passes the inherited environment through, since that is what they
-  test. The delivery-push test's Git runner is fixed in source, not run, pending
-  Y390: the shared test Git settings now give that test's Git and bash block a
-  temporary `HOME` and `XDG_CONFIG_HOME` and a temporary `GIT_CONFIG_GLOBAL` in
-  place of `/dev/null`, checked by reading the code only and not run.
+  test supplies, and use an empty Git home with no global config file. Git still
+  reads a fixture checkout's own config. Tests that exercise an intentionally
+  supplied config continue to pass it explicitly. Shell-block runners whose
+  blocks run no Git keep the inherited environment. The pushCheck tests
+  deliberately run the product's own Git, which passes the inherited environment
+  through, since that is what they test. The delivery-push test resets only its
+  own throwaway fixture (Y390 a, the owner's answer) and runs with the others:
+  the shared test Git settings give its Git and bash block a temporary `HOME`
+  and `XDG_CONFIG_HOME` and a temporary `GIT_CONFIG_GLOBAL` in place of
+  `/dev/null` (Y391 a). With Git config planted in the environment it fails at
+  7197f12 and passes with #244.
 - ssh finds `~/.ssh` from the password database, not through `HOME`, so an ssh
   key or `~/.ssh/config` still works for the fetch whatever `HOME` is.
 - Someone who reaches origin only through `GIT_SSH_COMMAND` or `GIT_ASKPASS` in

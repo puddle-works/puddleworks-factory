@@ -4238,7 +4238,7 @@ async function checkPush(args: PushCheckArgs, context: MethodContext) {
  */
 export const model = {
   type: "@puddleworks/puddleworks-factory/draft",
-  version: "2026.12.26.2",
+  version: "2026.12.26.3",
   upgrades: [
     {
       toVersion: "2026.10.16.2",
@@ -4853,6 +4853,27 @@ export const model = {
         "GIT_CONFIG_COUNT and GIT_CONFIG_PARAMETERS can still reach those " +
         "helpers (#244). Existing records are valid as they are: no data " +
         "migration required.",
+      upgradeAttributes: (old: Record<string, unknown>) => old,
+    },
+    {
+      toVersion: "2026.12.26.3",
+      description:
+        "2026.12.26.2 was never published: its changes (#241 and #242) ship " +
+        "first in 2026.12.26.3, with this release's. When git refuses a " +
+        "local checkout read because another user owns it, Factory now also " +
+        "needs git's own advice line straight after the fatal line before " +
+        "saying so, so an echoed config value can't fake the refusal (#243). " +
+        "On Windows with git 2.38 or later, and for a checkout whose path " +
+        "holds a line break, the refusal shows git's own message. The test " +
+        "helpers' git no longer reads GIT_CONFIG_COUNT or " +
+        "GIT_CONFIG_PARAMETERS from the environment, which closes the gap " +
+        "named in the 2026.12.26.2 upgrade note above (#244). The Stagecraft " +
+        "definition no longer declares spec in two stages, which Stagecraft " +
+        "refused in 2026.12.25.2 and 2026.12.26.1, and the unpublished " +
+        "2026.12.26.2 build (#246): a lead records a revised app spec as " +
+        "revised-spec at implement, and the pr gate and code-review read " +
+        "revised-spec when it is recorded and intake's spec otherwise. " +
+        "Existing records are valid as they are: no data migration required.",
       upgradeAttributes: (old: Record<string, unknown>) => old,
     },
   ],
