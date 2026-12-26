@@ -99,11 +99,17 @@ export function checkoutEnv(
 
 /**
  * git's own line refusing another user's checkout, in today's wording and the
- * older "unsafe repository" one, at the start of a "fatal: " line, so the
- * phrase echoed in another error doesn't count (#242, Y378 a).
+ * older "unsafe repository" one (#242, Y378 a). Only git's first line that
+ * starts with "fatal: " is matched, so a warning before it doesn't hide the
+ * refusal, and the phrase quoted in another error, even after a newline in an
+ * echoed argument, doesn't count (Y384 c).
  */
 const OTHER_OWNER =
-  /^fatal: (detected dubious ownership in repository at '|unsafe repository \(')/m;
+  /^fatal: (detected dubious ownership in repository at '|unsafe repository \(')/;
+
+/** git's first stderr line that starts with "fatal: ", if any. */
+const firstFatal = (stderr: string) =>
+  stderr.split("\n").find((line) => line.startsWith("fatal: ")) ?? "";
 
 /**
  * `root` as an absolute path, resolved against the working folder without
@@ -131,7 +137,7 @@ export function checkoutGit(root: string): GitRun {
   const run = gitRunner({ clearEnv: true, env: checkoutEnv(root) });
   return async (args, cwd) => {
     const out = await run(args, cwd);
-    if (out.code === 128 && OTHER_OWNER.test(out.stderr)) {
+    if (out.code === 128 && OTHER_OWNER.test(firstFatal(out.stderr))) {
       const path = resolved(root);
       throw new Error(
         `This checkout (${
