@@ -106,12 +106,14 @@ export function checkoutEnv(
  * exception for this directory, call:", must come straight after it (#243,
  * Y392 a), so a config value echoed in a warning before git's fatal line no
  * longer reads as the refusal: git ends the echo with a quote, so it can't
- * end on the advice line. Two limits remain. A crafted value that echoes the
- * fatal line, the advice line and more text after it is still misread; that
- * takes a deliberately crafted checkout, gives only a wrong reason, and
- * leaks nothing. On Windows, git 2.38 and later puts lines about the owner
- * between the two, so a refusal there shows git's own message again, as
- * before #242 (Y394 a).
+ * end on the advice line. Three limits remain. A crafted value that echoes
+ * the fatal line and the advice line, with a line break after it, is still
+ * misread; that takes a deliberately crafted checkout, gives only a wrong
+ * reason, and leaks nothing. On Windows, git 2.38 and later puts
+ * lines about the owner between the two, so a refusal there shows git's own
+ * message again, as before #242 (Y394 a). And a real refusal of a checkout
+ * whose path holds a line break splits git's fatal line, so it too shows
+ * git's own message, with the full path.
  */
 const OTHER_OWNER =
   /^fatal: (detected dubious ownership in repository at '|unsafe repository \(')/;

@@ -138,23 +138,25 @@ proxy or a CA certificate store given by environment variables.
    newline in it can make that echo the first line that starts "fatal: detected
    dubious ownership…" (#242 review H1). Requiring the advice line straight
    after it (#243, Y392 a) stops that echo counting, since git ends the echo
-   with a quote. Two limits remain. A crafted value that echoes the fatal line,
-   the advice line and more text after it is still misread, so Factory says the
-   checkout belongs to another user when the real reason is different; that
-   takes a deliberately crafted checkout, gives only a wrong reason, and leaks
-   nothing. On Windows, git 2.38 and later puts lines about the owner between
-   the fatal line and the advice line, so there a refusal shows git's own
-   message again, with the full path and its `safe.directory` advice, as before
-   #242 (Y394 a). The history check runs git through its own runner, and its
-   local reads use the same match and words, from `otherOwner` in `git.ts` (Y377
-   a). Since #241 (Y366 a) those reads get no global config either, so a global
-   `safe.directory` doesn't let the history check read another user's checkout:
-   its first read, `rev-parse --is-shallow-repository`, is refused, and the
-   check records Factory's sentence, naming the checkout's folder only, never
-   git's advice or the full path. Its `git config` read of hooks, `ls-remote`
-   and `fetch`, which keep global config, keep git's own words, but run only
-   after the local reads have read the checkout. `pushCheck` uses neither
-   runner, so git's own words reach it.
+   with a quote. Three limits remain. A crafted value that echoes the fatal line
+   and the advice line, with a line break after it, is still misread, so Factory
+   says the checkout belongs to another user when the real reason is different;
+   that takes a deliberately crafted checkout, gives only a wrong reason, and
+   leaks nothing. On Windows, git 2.38 and later puts lines about the owner
+   between the fatal line and the advice line, so there a refusal shows git's
+   own message again, with the full path and its `safe.directory` advice, as
+   before #242 (Y394 a). And when the checkout's path holds a line break, git's
+   fatal line is split, so a real refusal there also shows git's own message,
+   with the full path. The history check runs git through its own runner, and
+   its local reads use the same match and words, from `otherOwner` in `git.ts`
+   (Y377 a). Since #241 (Y366 a) those reads get no global config either, so a
+   global `safe.directory` doesn't let the history check read another user's
+   checkout: its first read, `rev-parse --is-shallow-repository`, is refused,
+   and the check records Factory's sentence, naming the checkout's folder only,
+   never git's advice or the full path. Its `git config` read of hooks,
+   `ls-remote` and `fetch`, which keep global config, keep git's own words, but
+   run only after the local reads have read the checkout. `pushCheck` uses
+   neither runner, so git's own words reach it.
 
 ## Consequences
 
