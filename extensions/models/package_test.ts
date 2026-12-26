@@ -2810,13 +2810,22 @@ Deno.test("package: step 4's Initial-commit check hides only GitHub no-reply add
   )?.[1];
   if (!script) throw new Error("step 4 has no Initial-commit check");
   const dir = await Deno.makeTempDir();
+  // Only these, with no user or system git config, whatever the user's
+  // environment sets (#241 N1).
+  const isolated = {
+    PATH: Deno.env.get("PATH") ?? "/usr/bin:/bin",
+    HOME: dir,
+    GIT_CONFIG_GLOBAL: "/dev/null",
+    GIT_CONFIG_NOSYSTEM: "1",
+  };
   try {
     const git = async (args: string[], email = "") => {
       const out = await new Deno.Command("git", {
         args,
         cwd: `${dir}/APP`,
+        clearEnv: true,
         env: {
-          HOME: dir,
+          ...isolated,
           GIT_AUTHOR_NAME: "A",
           GIT_COMMITTER_NAME: "A",
           GIT_AUTHOR_EMAIL: email,
@@ -2836,7 +2845,8 @@ Deno.test("package: step 4's Initial-commit check hides only GitHub no-reply add
       const out = await new Deno.Command("sh", {
         args: ["-c", script],
         cwd: dir,
-        env: { HOME: dir },
+        clearEnv: true,
+        env: isolated,
       }).output();
       assertEquals(new TextDecoder().decode(out.stderr), "");
       return new TextDecoder().decode(out.stdout).trim();
