@@ -1,0 +1,82 @@
+{
+  "extension": "@puddleworks/puddleworks-factory",
+  "version": "2026.12.26.3",
+  "reviewedAt": "2026-12-26T07:25:53Z",
+  "dimensions": [
+    {
+      "id": "credentials-secrets",
+      "verdict": "pass",
+      "note": "Head d52afa428081ba46dab86edbb99881ad722fedf9, content hash 56072b2d... (two signed-in dry runs in fresh clones, equal). The coordinator's signed-in git-history-secrets 2026.12.17.2 on a fresh full clone, all refs including pull heads (249 refs, 135 pulls): run f68a7426-3dee-4ddc-918e-fb7bfff646cf succeeded, status clean, shallow false, partial false, 662 commits read, 0 findings, 14 allowed (allowlist .git-history-secrets-allow, 13 entries, unchanged in this range). The personal-details gate on the full log -p of 7197f12..d52afa4 (7 commits, a8b037f and d3435a4 included) and on the packaged tree passed with 0 hits, and the hidden-text check found 0. All 7 commits are by Amp <amp@ampcode.com> with no trailers. Reviewers' greps of the added lines found no email, home path, key or token shape."
+    },
+    {
+      "id": "logging-quality",
+      "verdict": "pass",
+      "note": "Scope: 7197f12 (2026.12.26.2, unpublished)..d52afa4, 7 commits: #244 (a8b037f, d3435a4), #243 (c5e0d5e, 68e8270), #246 (540533e), the 2026.12.26.3 version commit 9b7bf70 and the Y416 a lows fix d52afa4. Reviews: rev-stack263-9b7bf70 (PASS, 4 lows) and rev-stack263-d52afa4 (PASS, 0 findings), plus rev-244-a8b037f/d3435a4 and rev-243-44f7e58/ae782db for the patches range-diff shows identical. Code unchanged since 7197f12 was not re-reviewed. #243: the refusal for another user's checkout keeps its plain wording and is now given only when git's own advice line follows the fatal line; any other failure keeps git's own words. On Windows git 2.38+ and for a checkout path with a line break, git's own message is shown, as the README and ADR 0032 say. #246 and the version commit change no message or log line."
+    },
+    {
+      "id": "error-handling",
+      "verdict": "pass",
+      "note": "Scope: 7197f12 (2026.12.26.2, unpublished)..d52afa4, 7 commits: #244 (a8b037f, d3435a4), #243 (c5e0d5e, 68e8270), #246 (540533e), the 2026.12.26.3 version commit 9b7bf70 and the Y416 a lows fix d52afa4. Reviews: rev-stack263-9b7bf70 (PASS, 4 lows) and rev-stack263-d52afa4 (PASS, 0 findings), plus rev-244-a8b037f/d3435a4 and rev-243-44f7e58/ae782db for the patches range-diff shows identical. Code unchanged since 7197f12 was not re-reviewed. #243's mapping requires exit 128, git's ownership fatal line and the advice line straight after it; the remaining misread (a crafted value that echoes both lines) is stated in git.ts:109-112, ADR 0032:143-147, README 417-420 and, since d52afa4, the 2026.12.26.3 upgrade note. #246: with neither spec artifact recorded, code-review gets its 'no app spec' text and the pr gate compares against null."
+    },
+    {
+      "id": "testing-completeness",
+      "verdict": "pass",
+      "note": "Scope: 7197f12 (2026.12.26.2, unpublished)..d52afa4, 7 commits: #244 (a8b037f, d3435a4), #243 (c5e0d5e, 68e8270), #246 (540533e), the 2026.12.26.3 version commit 9b7bf70 and the Y416 a lows fix d52afa4. Reviews: rev-stack263-9b7bf70 (PASS, 4 lows) and rev-stack263-d52afa4 (PASS, 0 findings), plus rev-244-a8b037f/d3435a4 and rev-243-44f7e58/ae782db for the patches range-diff shows identical. Code unchanged since 7197f12 was not re-reviewed. Full suite at 9b7bf70 (reviewer) in unshare -cn with git 2.55.0 and no Y390 filter: 1228 passed, 2 failed (the two localhost tests), 1 ignored (zsh, none on the orb); the localhost pair passed outside the namespace with loopback-only network, total 1230 passed, 0 failed. The worker's run at d52afa4's tree: 1243 passed, 2 failed (the same pair, passing on the LOOP=1 rerun) per HOME, empty and planted. Step 12 passed with the checkout's HEAD and status unchanged (Y390 a). #246's uniqueness test fails by assertion on 7197f12's definition and on a restored second 'spec'; 7 of 8 mutants were caught at 9b7bf70, and the survivor M6 is killed by d52afa4's new test (M6 and M6b each fail only that test, reproduced by the reviewer). Planted GIT_CONFIG_COUNT/PARAMETERS/KEY sweep: only the documented pushCheck exception fails. fmt and check clean; lint 117, the base count."
+    },
+    {
+      "id": "idempotency-resilience",
+      "verdict": "pass",
+      "note": "Scope: 7197f12 (2026.12.26.2, unpublished)..d52afa4, 7 commits: #244 (a8b037f, d3435a4), #243 (c5e0d5e, 68e8270), #246 (540533e), the 2026.12.26.3 version commit 9b7bf70 and the Y416 a lows fix d52afa4. Reviews: rev-stack263-9b7bf70 (PASS, 4 lows) and rev-stack263-d52afa4 (PASS, 0 findings), plus rev-244-a8b037f/d3435a4 and rev-243-44f7e58/ae782db for the patches range-diff shows identical. Code unchanged since 7197f12 was not re-reviewed. Recording revised-spec again replaces the value its readers see. The step-12 test resets only its own temp-dir fixture, and the clone was unchanged after every suite. #243 and #244 add no write path."
+    },
+    {
+      "id": "api-contracts",
+      "verdict": "pass",
+      "note": "Scope: 7197f12 (2026.12.26.2, unpublished)..d52afa4, 7 commits: #244 (a8b037f, d3435a4), #243 (c5e0d5e, 68e8270), #246 (540533e), the 2026.12.26.3 version commit 9b7bf70 and the Y416 a lows fix d52afa4. Reviews: rev-stack263-9b7bf70 (PASS, 4 lows) and rev-stack263-d52afa4 (PASS, 0 findings), plus rev-244-a8b037f/d3435a4 and rev-243-44f7e58/ae782db for the patches range-diff shows identical. Code unchanged since 7197f12 was not re-reviewed. The Stagecraft definition renames implement's re-recorded spec to revised-spec (#246) with the same schema as intake's spec; code-review and the pr gate read revised-spec first, then spec. Signed-in Stagecraft validate (scval.sh 8c0c3554, reviewed PASS, on CI's pinned swamp 20261225.092239.0-sha.e92d2cec, @swamp/stagecraft@2026.11.11.1): d52afa4 STAGECRAFT VALID; 7197f12, 2eec4af (2026.12.25.2) and 3536317 (2026.12.26.1) INVALID with \"artifact 'spec' is declared more than once\", matching main CI runs 51907979765 and 51908141677. No model method, argument schema or resource changed."
+    },
+    {
+      "id": "resource-management",
+      "verdict": "pass",
+      "note": "Scope: 7197f12 (2026.12.26.2, unpublished)..d52afa4, 7 commits: #244 (a8b037f, d3435a4), #243 (c5e0d5e, 68e8270), #246 (540533e), the 2026.12.26.3 version commit 9b7bf70 and the Y416 a lows fix d52afa4. Reviews: rev-stack263-9b7bf70 (PASS, 4 lows) and rev-stack263-d52afa4 (PASS, 0 findings), plus rev-244-a8b037f/d3435a4 and rev-243-44f7e58/ae782db for the patches range-diff shows identical. Code unchanged since 7197f12 was not re-reviewed. #244's test homes are temporary directories removed by the helpers; the new d52afa4 test creates nothing, and the reviewer's TTMP was empty after the runs. No product code holds new handles or timers."
+    },
+    {
+      "id": "published-surface-hygiene",
+      "verdict": "pass",
+      "note": "Scope: 7197f12 (2026.12.26.2, unpublished)..d52afa4, 7 commits: #244 (a8b037f, d3435a4), #243 (c5e0d5e, 68e8270), #246 (540533e), the 2026.12.26.3 version commit 9b7bf70 and the Y416 a lows fix d52afa4. Reviews: rev-stack263-9b7bf70 (PASS, 4 lows) and rev-stack263-d52afa4 (PASS, 0 findings), plus rev-244-a8b037f/d3435a4 and rev-243-44f7e58/ae782db for the patches range-diff shows identical. Code unchanged since 7197f12 was not re-reviewed. FB-009: README, ADR 0032, ADR-002 and SKILL.md agree with the code at d52afa4 (L1, L2 and L4 of the 9b7bf70 review fixed and confirmed true to the code by the d52afa4 review). prose-term-lint 2026.12.13.1 (signed in, run 28596d4f-681b-4542-a49c-6a5a5b26ac2a): 36 files, 1 finding, SKILL.md:708 'Puddle', a product name in a line unchanged since f42dfc4 and present in every published release. No new prose names a person, host or home path."
+    },
+    {
+      "id": "schema-strictness",
+      "verdict": "pass",
+      "note": "Scope: 7197f12 (2026.12.26.2, unpublished)..d52afa4, 7 commits: #244 (a8b037f, d3435a4), #243 (c5e0d5e, 68e8270), #246 (540533e), the 2026.12.26.3 version commit 9b7bf70 and the Y416 a lows fix d52afa4. Reviews: rev-stack263-9b7bf70 (PASS, 4 lows) and rev-stack263-d52afa4 (PASS, 0 findings), plus rev-244-a8b037f/d3435a4 and rev-243-44f7e58/ae782db for the patches range-diff shows identical. Code unchanged since 7197f12 was not re-reviewed. revised-spec's schema equals intake's spec (required name, source, digest; additionalProperties false; 64-hex digest), checked by a YAML probe; loosening it is caught (mutant M5). No model schema changed."
+    },
+    {
+      "id": "lifetime-gc",
+      "verdict": "na",
+      "note": "This release adds no record, resource or data name and collects nothing. Expiry of existing records was not re-reviewed at this version."
+    },
+    {
+      "id": "crud-completeness",
+      "verdict": "pass",
+      "note": "Scope: 7197f12 (2026.12.26.2, unpublished)..d52afa4, 7 commits: #244 (a8b037f, d3435a4), #243 (c5e0d5e, 68e8270), #246 (540533e), the 2026.12.26.3 version commit 9b7bf70 and the Y416 a lows fix d52afa4. Reviews: rev-stack263-9b7bf70 (PASS, 4 lows) and rev-stack263-d52afa4 (PASS, 0 findings), plus rev-244-a8b037f/d3435a4 and rev-243-44f7e58/ae782db for the patches range-diff shows identical. Code unchanged since 7197f12 was not re-reviewed. Every reader of the spec artifact from implement onward (code-review let, inject and optional; the pr gate's specDigest) handles revised-spec, and no transition leads back before implement. No record type or operation was added."
+    },
+    {
+      "id": "preflight-checks",
+      "verdict": "pass",
+      "note": "Scope: 7197f12 (2026.12.26.2, unpublished)..d52afa4, 7 commits: #244 (a8b037f, d3435a4), #243 (c5e0d5e, 68e8270), #246 (540533e), the 2026.12.26.3 version commit 9b7bf70 and the Y416 a lows fix d52afa4. Reviews: rev-stack263-9b7bf70 (PASS, 4 lows) and rev-stack263-d52afa4 (PASS, 0 findings), plus rev-244-a8b037f/d3435a4 and rev-243-44f7e58/ae782db for the patches range-diff shows identical. Code unchanged since 7197f12 was not re-reviewed. #243 tightens the existing ownership check before any local read; no setting became required and no default was dropped, so the stale-instance case doesn't arise."
+    },
+    {
+      "id": "instance-names",
+      "verdict": "pass",
+      "note": "Scope: 7197f12 (2026.12.26.2, unpublished)..d52afa4, 7 commits: #244 (a8b037f, d3435a4), #243 (c5e0d5e, 68e8270), #246 (540533e), the 2026.12.26.3 version commit 9b7bf70 and the Y416 a lows fix d52afa4. Reviews: rev-stack263-9b7bf70 (PASS, 4 lows) and rev-stack263-d52afa4 (PASS, 0 findings), plus rev-244-a8b037f/d3435a4 and rev-243-44f7e58/ae782db for the patches range-diff shows identical. Code unchanged since 7197f12 was not re-reviewed. No new data name: no writeResource or createFileWriter line changed in the range."
+    },
+    {
+      "id": "data-access",
+      "verdict": "pass",
+      "note": "Scope: 7197f12 (2026.12.26.2, unpublished)..d52afa4, 7 commits: #244 (a8b037f, d3435a4), #243 (c5e0d5e, 68e8270), #246 (540533e), the 2026.12.26.3 version commit 9b7bf70 and the Y416 a lows fix d52afa4. Reviews: rev-stack263-9b7bf70 (PASS, 4 lows) and rev-stack263-d52afa4 (PASS, 0 findings), plus rev-244-a8b037f/d3435a4 and rev-243-44f7e58/ae782db for the patches range-diff shows identical. Code unchanged since 7197f12 was not re-reviewed. #244: the test helpers' git runs with a temporary home and no global config file and no longer reads GIT_CONFIG_COUNT or GIT_CONFIG_PARAMETERS (planted sweep: only the documented pushCheck exception fails). Product git environments are unchanged from 2026.12.26.2; pushCheck keeps the builder's environment on purpose."
+    },
+    {
+      "id": "version-upgrades",
+      "verdict": "pass",
+      "note": "manifest.yaml, draft.ts:4241, web.ts:29 and web_test.ts:17 say 2026.12.26.3. Both upgrade chains ascend and end at 2026.12.26.3 with identity upgrades (draft 34 entries, web 25). The 2026.12.26.2 entries are byte-identical to 7197f12's. The draft note states 2026.12.26.2 was never published, and its #243 sentence matches the code since d52afa4. The 'refused in 2026.12.25.2 and 2026.12.26.1' claim holds: Stagecraft validate refused 2eec4af and 3536317 on the pinned swamp, and main CI runs 51907979765 and 51908141677 failed the same way. release-fingerprint 2026.12.13.1 (signed in): MATCH on hash, version, commit and clean."
+    }
+  ]
+}
