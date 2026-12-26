@@ -36,7 +36,9 @@ not be the repo it runs in, and reads what they recorded.
   hooks off and the environment the history check uses (ADR 0032). Its commit is
   fetched when missing, and no branch, tag or `FETCH_HEAD` moves.
 - **git's assume-unchanged and skip-worktree flags block**, since `git status`
-  doesn't list an edit under one.
+  doesn't list an edit under one. So does a file git ignores under `extensions/`
+  or `workflows/`: the tests and the package would use it, and the commit
+  doesn't have it. One elsewhere, such as `.env` or `node_modules`, doesn't.
 - **Text from other programs is cleaned** of home paths, emails and secrets
   before it is recorded, because the answer is shown in a chat.
 - **The phrase answers from the last record.** An assessment takes minutes and a

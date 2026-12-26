@@ -420,6 +420,30 @@ export async function checkGate(
             "--no-skip-worktree.",
         );
       }
+      // Nor does it list an ignored file, which the tests and the package
+      // would use though the commit doesn't have it.
+      const ignored = await git([
+        "ls-files",
+        "--others",
+        "--ignored",
+        "--exclude-standard",
+        "-z",
+        "--",
+        "extensions",
+        "workflows",
+      ], root);
+      if (ignored.code !== 0) throw new Error(lastLine(ignored.stderr));
+      const hidden = ignored.stdout.split("\0").filter((p) =>
+        p && !p.endsWith(".DS_Store")
+      );
+      if (hidden.length) {
+        block(
+          "git",
+          `The checkout has files git ignores beside the package's code, so the commit doesn't have them: ${
+            shown(hidden)
+          }.`,
+        );
+      }
       const head = await git(["rev-parse", "--verify", "HEAD"], root);
       if (head.code !== 0) throw new Error(lastLine(head.stderr));
       if (head.stdout.trim() !== commit) {
@@ -438,6 +462,16 @@ export async function checkGate(
         root,
       );
       if (code === 1) {
+        // A cut-off history can't show that main is behind the commit.
+        const shallow = await git(
+          ["rev-parse", "--is-shallow-repository"],
+          root,
+        );
+        if (shallow.stdout.trim() !== "false") {
+          throw new Error(
+            "the checkout is shallow, so run git fetch --unshallow in it first",
+          );
+        }
         block(
           "git",
           `The approved commit ${commit} doesn't fast-forward main, which is at ${main.commit}.`,
@@ -611,9 +645,10 @@ export async function checkGate(
               "publicWhen for private",
           );
         }
-        const why = last?.decision === decision
-          ? last.privateReason
-          : undefined;
+        // Turning a public build private needs a reason of its own.
+        const why = decision === "private" && last?.decision === "public"
+          ? undefined
+          : last?.privateReason;
         const whoSees = await part(
           "visibility",
           "Who can see the repo isn't known",
@@ -627,13 +662,13 @@ export async function checkGate(
           provisionalQuality: String(quality.later),
           repoVisibility: whoSees ?? "unknown",
           decision,
-          ...(decision === "private"
-            ? {
-              privateReason: args.privateReason ?? why?.reason,
-              privateUntil: args.privateUntil ?? why?.until,
-              publicWhen: args.publicWhen ?? why?.publicWhen,
-            }
-            : { namesFile: args.namesFile ?? last?.namesFile }),
+          // A public decision has them too while its manifest is still private.
+          privateReason: args.privateReason ?? why?.reason,
+          privateUntil: args.privateUntil ?? why?.until,
+          publicWhen: args.publicWhen ?? why?.publicWhen,
+          namesFile: decision === "public"
+            ? args.namesFile ?? last?.namesFile
+            : undefined,
           targetDir: root,
         }, VISIBILITY_MS);
         const data = await assessed(VisibilityFacts, name, since, root);

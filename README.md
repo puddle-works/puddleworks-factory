@@ -1003,13 +1003,13 @@ swamp workflow run @puddleworks/factory-readiness-gate \
   --input captureNumber=42
 ```
 
-| Check        | Blocks when                                                                                                                                                                    |
-| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| commit       | The checkout isn't clean, hides an edit from `git status` (assume-unchanged or skip-worktree), or isn't at the commit; or origin's `main`, asked then, isn't an ancestor of it |
-| pull request | Given as `pullRequest`: it isn't in the build's repo, or its head isn't the commit                                                                                             |
-| agreed spec  | Asked for with `captureNumber`, the request's number: the spec agreed now isn't the version and hash the build was made for, or the request isn't agreed, building or released |
-| visibility   | Factory's `visibility`, run then, fails a required check or can't finish                                                                                                       |
-| readiness    | Factory's `readiness`, run then at that commit, has a blocker or can't finish                                                                                                  |
+| Check        | Blocks when                                                                                                                                                                                                                                |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| commit       | The checkout isn't clean, hides an edit from `git status` (assume-unchanged or skip-worktree), has a file git ignores under `extensions/` or `workflows/`, or isn't at the commit; or origin's `main`, asked then, isn't an ancestor of it |
+| pull request | Given as `pullRequest`: it isn't in the build's repo, or its head isn't the commit                                                                                                                                                         |
+| agreed spec  | Asked for with `captureNumber`, the request's number: the spec agreed now isn't the version and hash the build was made for, or the request isn't agreed, building or released                                                             |
+| visibility   | Factory's `visibility`, run then, fails a required check or can't finish                                                                                                                                                                   |
+| readiness    | Factory's `readiness`, run then at that commit, has a blocker or can't finish                                                                                                                                                              |
 
 Every check runs even when an earlier one blocks, so the record lists all there
 is to fix. The first three are read again after the assessments, which take

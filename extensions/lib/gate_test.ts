@@ -472,6 +472,54 @@ Deno.test("gate: an input is passed to a workflow as text, never as a file or an
     assertEquals(w.calls.some((c) => c.key === "visibility"), false);
   }));
 
+Deno.test("gate: a public decision keeps the reason its manifest is still private, and a given one replaces it", () =>
+  withWorld(async (w) => {
+    const last = {
+      decision: "public",
+      namesFile: "/lists/names.txt",
+      privateReason: { reason: "r", until: "u", publicWhen: "p" },
+    };
+    w.store.set("visibility-widgets", last);
+    await check(w);
+    const { args } = w.calls.find((c) => c.key === "visibility")!;
+    assertEquals(input(args, "privateReason"), "r");
+    assertEquals(input(args, "privateUntil"), "u");
+    assertEquals(input(args, "publicWhen"), "p");
+    assertEquals(input(args, "namesFile"), "/lists/names.txt");
+    w.calls.length = 0;
+    await check(w, { privateReason: "other" });
+    const given = w.calls.find((c) => c.key === "visibility")!;
+    assertEquals(input(given.args, "privateReason"), "other");
+    // Turning private needs a reason of its own, not the one of a public build.
+    w.store.set("visibility-widgets", last);
+    w.calls.length = 0;
+    await check(w, { decision: "private" });
+    const turned = w.calls.find((c) => c.key === "visibility")!;
+    assertEquals(input(turned.args, "privateReason"), undefined);
+  }));
+
+Deno.test("gate AC3: a file git ignores where the package's code is blocks, and one elsewhere doesn't", () =>
+  withWorld(async (w) => {
+    await Deno.writeTextFile(
+      `${w.dir}/.git/info/exclude`,
+      "hidden.ts\n.env\n.DS_Store\n",
+    );
+    await Deno.mkdir(`${w.dir}/extensions/lib`, { recursive: true });
+    await Deno.writeTextFile(`${w.dir}/.env`, "x");
+    await Deno.writeTextFile(`${w.dir}/extensions/.DS_Store`, "x");
+    assertEquals((await check(w)).blockers, []);
+    await Deno.writeTextFile(`${w.dir}/extensions/lib/hidden.ts`, "x");
+    assertBlocked(await check(w), "ignores", "extensions/lib/hidden.ts");
+  }));
+
+Deno.test("gate: a shallow checkout is blocked with what to run, not called behind main", () =>
+  withWorld(async (w) => {
+    await Deno.writeTextFile(`${w.dir}/.git/shallow`, `${w.commit}\n`);
+    const r = await check(w);
+    assertBlocked(r, "git fetch --unshallow");
+    assertEquals(all(r).includes("fast-forward"), false);
+  }));
+
 // Every command, failing, timing out and answering nonsense in turn.
 for (
   const key of [
