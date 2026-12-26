@@ -401,19 +401,20 @@ The history check's fetch and `ls-remote` read your global git config, so an
 `insteadOf` or credential helper set there still works, but no hook
 (`core.hooksPath`) or `core.fsmonitor` command runs during them, neither a
 global one nor the checkout's own. A hook set in your global or system git
-config (`hook.<name>.command`) is turned off for them too. A hook set in the
-checkout's own git config makes the history check refuse, naming the hook:
-remove it from the checkout's config, then run the check again. The other checks
-that read the checkout with `git` use only the checkout's own git config, not
-your global or system config, so a setting there can't hide a file from them or
-run a command. That means your `safe.directory` setting doesn't apply to them:
-if the checkout belongs to another user, git refuses to read it, and the check
-fails with git's advice to run `git config --global --add safe.directory`, which
-won't help. Run the Factory as the user who owns the checkout, or clone it again
-as yourself. It also means a file ignored only in your global git config, such
-as `.DS_Store` or an editor's folder, counts as uncommitted, so `round` won't
-start, `result` refuses a published result and `visibility` lists it: ignore it
-in the checkout's `.gitignore` or `.git/info/exclude`, or remove it (ADR 0032).
+config (`hook.<name>.command`) is turned off for them too, even one whose name
+holds a space, `=` or tab. A hook set in the checkout's own git config makes the
+history check refuse, naming the hook: remove it from the checkout's config,
+then run the check again. The other checks that read the checkout with `git` use
+only the checkout's own git config, not your global or system config, so a
+setting there can't hide a file from them or run a command. That means your
+`safe.directory` setting doesn't apply to them: if the checkout belongs to
+another user, git refuses to read it, and the check fails with git's advice to
+run `git config --global --add safe.directory`, which won't help. Run the
+Factory as the user who owns the checkout, or clone it again as yourself. It
+also means a file ignored only in your global git config, such as `.DS_Store` or
+an editor's folder, counts as uncommitted, so `round` won't start, `result`
+refuses a published result and `visibility` lists it: ignore it in the
+checkout's `.gitignore` or `.git/info/exclude`, or remove it (ADR 0032).
 
 The manifest and `.github/workflows/ci.yml` must say what was decided before the
 review, since the review is of the content hash and the manifest's visibility is

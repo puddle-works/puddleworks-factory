@@ -59,13 +59,17 @@ proxy or a CA certificate store given by environment variables.
    git 2.55.0 also runs hooks set in git config (`hook.<name>.command` with
    `hook.<name>.event`), which `core.hooksPath` doesn't stop. So before
    `ls-remote`, the check reads
-   `git config --show-scope --get-regexp
-   '^hook\.'`: for each hook set in
-   global, XDG or system config it gives the two commands
-   `-c hook.<name>.enabled=false`, and a hook set in the checkout's own config
-   (local or worktree) is refused, naming the hook and only the checkout's
-   folder name (Y379 a). No hook or fsmonitor command then runs anywhere in the
-   history check.
+   `git config -z --show-scope --get-regexp '^hook\.'`, whose records are
+   `scope`, NUL, then the key, a newline and the value, then NUL, so a hook's
+   name is all of the key between `hook.` and its last `.`, even with a space,
+   `=` or tab in it; git refuses a name with a newline. For each hook set in
+   global, XDG or system config it turns `hook.<name>.enabled` off for the two
+   commands through `GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_<n>` and
+   `GIT_CONFIG_VALUE_<n>`, after any entries the check's environment already
+   has, never a `-c` argument, which git splits at its first `=` (#241 review
+   F1). A hook set in the checkout's own config (local or worktree) is refused,
+   naming the hook and only the checkout's folder name (Y379 a). No hook or
+   fsmonitor command then runs anywhere in the history check.
 3. No `GIT_*` variable from the environment reaches git, so `GIT_SSH_COMMAND`
    and `GIT_ASKPASS` are dropped too.
 4. `pushCheck` keeps the builder's environment, but refuses, before any git runs
@@ -125,9 +129,12 @@ proxy or a CA certificate store given by environment variables.
   planted hook or fsmonitor command runs, not even during `ls-remote` or the
   fetch (Y374 b). Another plants a hook in global git config on
   `reference-transaction` and makes the fetch start ref transactions: it never
-  runs, and both commands get `-c hook.<name>.enabled=false`; a hook in the
-  checkout's own config is refused (Y379 a). These need git 2.55.0 or newer
-  first on `PATH`; a test fails by name on an older git, unless
+  runs, and both commands get `hook.<name>.enabled=false` as a
+  `GIT_CONFIG_KEY_<n>` entry, for names with a space, `=` and a tab too, after
+  an entry the environment already gives git, which still applies; a hook in the
+  checkout's own config is refused, by each of those names (Y379 a, #241 review
+  F1). Another test shows git refuses a hook name with a newline. These need git
+  2.55.0 or newer first on `PATH`; a test fails by name on an older git, unless
   `FACTORY_SKIP_GITHOOKS=1`, which CI sets only when the runner's git is older
   (Y381 b, taken by the manager for the owner under AUTO-REC; the owner can
   choose Y381 a or c instead), and the run then lists that test as ignored.

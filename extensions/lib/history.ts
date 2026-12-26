@@ -57,8 +57,12 @@ type Git = (
   input?: string,
   opts?: {
     network?: boolean;
-    /** More `-c` settings, for the commands that reach origin. */
-    settings?: string[];
+    /**
+     * Hooks to turn off, by name, for the commands that reach origin. Each
+     * goes to git as a GIT_CONFIG_KEY_n entry, after any the environment
+     * already has, so a name with a space or "=" stays whole (#241 F1).
+     */
+    hooksOff?: string[];
     /** Exit code 1 means nothing was found, not a failure. */
     noneIsEmpty?: boolean;
   },
@@ -70,8 +74,27 @@ async (
   root,
   args,
   input = "",
-  { network = false, settings = [], noneIsEmpty = false } = {},
+  { network = false, hooksOff = [], noneIsEmpty = false } = {},
 ) => {
+  const env: Record<string, string> = {
+    ...checkoutEnv(root, { network }),
+    GIT_TERMINAL_PROMPT: "0",
+    GIT_NO_REPLACE_OBJECTS: "1",
+    ...extra,
+  };
+  if (hooksOff.length) {
+    const count = Number(env.GIT_CONFIG_COUNT ?? "0");
+    if (!Number.isInteger(count) || count < 0) {
+      throw new Error(
+        "GIT_CONFIG_COUNT is not a count, so git would refuse it",
+      );
+    }
+    hooksOff.forEach((name, n) => {
+      env[`GIT_CONFIG_KEY_${count + n}`] = `hook.${name}.enabled`;
+      env[`GIT_CONFIG_VALUE_${count + n}`] = "false";
+    });
+    env.GIT_CONFIG_COUNT = String(count + hooksOff.length);
+  }
   // No shell is involved, so each argument stays one; the README says
   // visibility and readiness run git, and fetch.
   // swamp-quality-ignore deno-command
@@ -86,7 +109,6 @@ async (
       ...(network
         ? ["-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null"]
         : []),
-      ...settings.flatMap((s) => ["-c", s]),
       ...args,
     ],
     // Only what git needs here (#237, ADR 0032): never a repo above the
@@ -95,12 +117,7 @@ async (
     // local reads get the other reads' environment, so no global hook,
     // fsmonitor or excludesFile applies to them (Y366 a, #241).
     clearEnv: true,
-    env: {
-      ...checkoutEnv(root, { network }),
-      GIT_TERMINAL_PROMPT: "0",
-      GIT_NO_REPLACE_OBJECTS: "1",
-      ...extra,
-    },
+    env,
     stdin: "piped",
     stdout: "piped",
     stderr: "piped",
@@ -127,24 +144,27 @@ const textOf = (git: Git) => async (...args: Parameters<Git>) =>
   decoder.decode(await git(...args));
 
 /**
- * The `-c` settings that turn off each hook set in global, XDG or system git
- * config (`hook.<name>.command`), for the commands that reach origin, which
- * read that config (Y379 a). A hook set in the checkout's own config is
- * refused instead: git would run it while the history is fetched.
+ * The name of each hook set in global, XDG or system git config
+ * (`hook.<name>.command`), to turn off for the commands that reach origin,
+ * which read that config (Y379 a). A hook set in the checkout's own config is
+ * refused instead: git would run it while the history is fetched. A name may
+ * hold a space, "=" or tab, so the config is read with -z (#241 F1); git
+ * refuses one with a newline.
  */
 async function hooksOff(git: Git, root: string): Promise<string[]> {
-  const lines = decoder.decode(
+  // Each record is `scope\0key\nvalue\0`.
+  const fields = decoder.decode(
     await git(
       root,
-      ["config", "--show-scope", "--get-regexp", "^hook\\."],
+      ["config", "-z", "--show-scope", "--get-regexp", "^hook\\."],
       "",
       { network: true, noneIsEmpty: true },
     ),
-  ).split("\n").filter(Boolean);
+  ).split("\0");
   const names = new Set<string>();
-  for (const line of lines) {
-    const [scope, rest = ""] = line.split("\t");
-    const key = rest.split(" ")[0];
+  for (let i = 0; i + 1 < fields.length; i += 2) {
+    const scope = fields[i];
+    const key = fields[i + 1].split("\n")[0];
     const name = key.slice("hook.".length, key.lastIndexOf("."));
     if (!name) continue;
     if (scope === "local" || scope === "worktree") {
@@ -158,16 +178,16 @@ async function hooksOff(git: Git, root: string): Promise<string[]> {
     }
     names.add(name);
   }
-  return [...names].map((name) => `hook.${name}.enabled=false`);
+  return [...names];
 }
 
 /** What origin has, by full ref name, and the commit its default branch is at. */
-async function originRefs(git: Git, root: string, settings: string[]) {
+async function originRefs(git: Git, root: string, off: string[]) {
   const refs = new Map<string, string>();
   let main: string | undefined;
   const lines = (await textOf(git)(root, ["ls-remote", "origin"], "", {
     network: true,
-    settings,
+    hooksOff: off,
   })).split("\n");
   for (const line of lines) {
     const [sha, ref] = line.split("\t");
@@ -274,8 +294,8 @@ async (root, opts) => {
     ])).split("\0").filter(Boolean).map((l) => l.slice(3)).sort();
     const head = (await text(root, ["rev-parse", "--verify", "--quiet", "HEAD"])
       .catch(() => "")).trim() || null;
-    const settings = await hooksOff(git, root);
-    const { refs, main } = await originRefs(git, root, settings);
+    const off = await hooksOff(git, root);
+    const { refs, main } = await originRefs(git, root, off);
     if (refs.size) {
       // By name with nowhere to store them, so no branch or tag here changes.
       await git(
@@ -289,7 +309,7 @@ async (root, opts) => {
           "--stdin",
         ],
         [...refs.keys()].map((r) => `${r}\n`).join(""),
-        { network: true, settings },
+        { network: true, hooksOff: off },
       );
     }
     // What is on a public repo's default branch is public already.
