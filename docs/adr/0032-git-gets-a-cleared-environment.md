@@ -109,8 +109,13 @@ proxy or a CA certificate store given by environment variables.
    ignored, and `/` named as itself (Y370 a: in `checkoutGit`, so every local
    read gets it; Y371 a: the exit code and the text, since 128 alone covers many
    errors; Y372 a: the folder name only). Every other git error is shown as it
-   was (Y373 a). The history check's fetch and `pushCheck` use other runners, so
-   git's own words reach them.
+   was (Y373 a). The history check and `pushCheck` don't use `checkoutGit`, so
+   this doesn't reach them. Every git call of the history check, its local reads
+   as well as its fetch, goes through its own runner, which keeps global config,
+   so a global `safe.directory` does let it read another user's checkout.
+   Without one, its first read, `rev-parse --is-shallow-repository`, fails, and
+   the check records git's last line as its reason: the advice to set
+   `safe.directory`, with the checkout's full path.
 
 ## Consequences
 
