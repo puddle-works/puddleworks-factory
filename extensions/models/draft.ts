@@ -4843,8 +4843,9 @@ export const model = {
         "it, Factory now says so in its own words, naming only the folder " +
         "(#242). The history check's local reads do the same: they no longer " +
         "show git's safe.directory advice or the full path. A global " +
-        "safe.directory still does not let the history check read another " +
-        "user's checkout. Its network calls keep git's words, still use " +
+        "safe.directory no longer lets the history check read another " +
+        "user's checkout, because its local reads now ignore global config " +
+        "(#241). Its network calls keep git's words, still use " +
         "global config for connections, and run no hooks or fsmonitor " +
         "commands (#241). The test helpers' git ignores the user's global, " +
         "XDG and system git config, including their hooks and fsmonitor " +
