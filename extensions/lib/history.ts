@@ -211,6 +211,53 @@ async function originRefs(git: Git, root: string, off: string[]) {
   return { refs, main };
 }
 
+/** The commit origin's `main` is at now, or why it can't be told. */
+export type MainReader = (
+  root: string,
+) => Promise<{ commit: string } | { error: string }>;
+
+/**
+ * Asks origin itself where `main` is, not the checkout's copy of it, and
+ * fetches that commit when the checkout doesn't have it, so its history can
+ * be compared. Only objects are fetched: no branch, tag or FETCH_HEAD moves.
+ * `env` is laid over git's environment, as a test passes an empty HOME.
+ */
+export const mainReader = (
+  { env = {} }: { env?: Record<string, string> } = {},
+): MainReader =>
+async (root) => {
+  const git = gitWith(env);
+  try {
+    const off = await hooksOff(git, root);
+    const main = (await originRefs(git, root, off)).refs.get("refs/heads/main");
+    if (!main) return { error: "origin has no main branch" };
+    const [, type] = (await textOf(git)(
+      root,
+      ["cat-file", "--batch-check"],
+      `${main}\n`,
+    )).trim().split(" ");
+    if (type !== "commit") {
+      await git(
+        root,
+        [
+          "fetch",
+          "--quiet",
+          "--no-tags",
+          "--no-write-fetch-head",
+          "--refmap=",
+          "origin",
+          "refs/heads/main",
+        ],
+        "",
+        { network: true, hooksOff: off },
+      );
+    }
+    return { commit: main };
+  } catch (e) {
+    return { error: (e as Error).message };
+  }
+};
+
 /** Each object's type and bytes, by id; blobs over the limit without bytes. */
 async function objects(git: Git, root: string, ids: string[]) {
   const text = textOf(git);

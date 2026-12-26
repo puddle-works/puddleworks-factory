@@ -1,0 +1,37 @@
+id: b4faf04b-8ac8-4898-8e8c-220fe70be47e
+name: "@puddleworks/factory-readiness-gate-recipe"
+description: >-
+  Answer "readiness for an app" from the last check recorded for it, without
+  calling a model. It runs no check.
+version: 1
+tags:
+  maxReruns: "3"
+  maxWallClock: "1m"
+  puddlerouterRecipe: '{"id":"factory-readiness","extension":"@puddleworks/puddleworks-factory/gate","pattern":"^readiness for ([a-z0-9][a-z0-9-]*)(?: ?[?.!]+)?$","dataName":"answer","inputs":{"app":{"capture":1,"as":"word"}},"each":{"path":"items","line":"{line}"},"template":"{lines}","empty":"No readiness check has been run for that app yet.","source":{"url":"http://127.0.0.1:3002/requests/4d913fb5-83da-403d-bf00-a0c1e2cd2a36","version":2}}'
+
+inputs:
+  type: object
+  properties:
+    app:
+      type: string
+      description: The app's name.
+  required:
+    - app
+
+jobs:
+  - name: main
+    description: Read the last check of the app.
+    dependsOn: []
+    weight: 0
+    steps:
+      - name: latest
+        description: The last answer for the app, one line an item.
+        dependsOn: []
+        weight: 0
+        allowFailure: false
+        task:
+          type: model_method
+          modelIdOrName: factory-readiness-gate
+          methodName: latest
+          inputs:
+            app: ${{ inputs.app }}

@@ -25,10 +25,15 @@ import {
   gitCheckout,
   gitIn,
   NAMES_FILE,
+  NO_GLOBAL_GIT,
   readyInHand,
   tied,
+  withOrigin,
 } from "../lib/target_testing.ts";
 import { passingTests } from "../lib/evidence_testing.ts";
+import { checkGate } from "../lib/gate.ts";
+import { checkoutGit } from "../lib/git.ts";
+import { mainReader } from "../lib/history.ts";
 import type { TestRunner } from "../lib/evidence.ts";
 import { REVIEW_DIMENSIONS } from "../lib/readiness.ts";
 import type { SwampRun } from "../lib/recipe_check.ts";
@@ -960,5 +965,86 @@ Deno.test("reuse: takes a package name with more than two parts", async () => {
       entryPointRef: "@swamp/aws/ec2-stock-reorder",
     });
     assertEquals(ctx.store.get(`reuse-${NAME}`)!.extension, "@swamp/aws/ec2");
+  });
+});
+
+// Request 312, AC2: the gate, with Factory's real visibility and readiness
+// behind its swamp commands, on a build with a reuse record and no draft.
+Deno.test("gate AC2: a reuse build with no draft is assessed, and is ready", async () => {
+  await withReviewedReuse(async (w, _check, ctx) => {
+    await gitIn(w.dir, "add", "-A");
+    await gitIn(w.dir, "commit", "-qm", "the review report");
+    const head = (await gitIn(w.dir, "rev-parse", "HEAD")).trim();
+    const origin = await withOrigin(w.dir, REPO);
+    try {
+      await gitIn(
+        w.dir,
+        "push",
+        "-q",
+        "origin",
+        "refs/remotes/origin/main:refs/heads/main",
+      );
+      assertEquals(ctx.store.has(NAME), false, "no draft");
+      const real = readinessSwamp();
+      const ran: string[] = [];
+      const out = (value: unknown) => ({
+        code: 0,
+        stdout: JSON.stringify(value),
+        stderr: "",
+      });
+      const swampFor: SwampRun = async (args, dir) => {
+        if (args[0] === "data") {
+          const name = /name == "([^"]+)"/.exec(args[2])![1];
+          const held = ctx.store.get(name);
+          return out({ results: held ? [held] : [] });
+        }
+        if (args[0] === "extension") {
+          const { stdout } = await real(args, dir);
+          return out({ ...JSON.parse(stdout), percentage: 100 });
+        }
+        const method = args[2].split("-").at(-1)!;
+        ran.push(method);
+        const inputs = Object.fromEntries(
+          args.filter((_, i) => args[i - 1] === "--input").map((a) => {
+            const [key, ...value] = a.split("=");
+            const text = value.join("=");
+            return [key, /uality$/.test(key) ? Number(text) : text];
+          }),
+        );
+        await call(
+          {
+            ...ctx,
+            runSwamp: real,
+            runTests: passingTests,
+            readHistory: async () => ({ ...await cleanHistory(), head }),
+          } as Ctx,
+          method,
+          inputs,
+        );
+        return out({ status: "succeeded" });
+      };
+      const answer = await checkGate(
+        { app: NAME, commit: head },
+        {
+          factoryRepo: "/records",
+          ownRepo: "/records",
+          captureSpec: "capture-spec-model",
+        },
+        {
+          swamp: swampFor,
+          gh: () => Promise.resolve(out({ visibility: "PRIVATE" })),
+          git: checkoutGit,
+          main: mainReader({ env: NO_GLOBAL_GIT }),
+          now: () => new Date(),
+        },
+      );
+      assertEquals(answer.blockers, []);
+      assertEquals(answer.ready, true);
+      assertEquals(answer.commit, head);
+      assertEquals(answer.package, PKG);
+      assertEquals(ran, ["visibility", "readiness"]);
+    } finally {
+      await Deno.remove(origin, { recursive: true });
+    }
   });
 });

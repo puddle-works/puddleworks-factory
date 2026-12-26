@@ -1,11 +1,12 @@
 manifestVersion: 1
 name: "@puddleworks/puddleworks-factory"
-version: "2026.12.26.3"
-description: "Puddleworks Factory: prefill an app spec from an agreed puddleworks.dev/outcome-spec/v1, build the first draft of a swamp app from a puddleworks.dev/app-spec/v1 spec read from a file, an https URL or inline JSON, change an app that is already built for a newer version of its request or for another request, check that it can go public, history and names included, check the independent review before publishing, report where it went, and every recipe it published, as a puddleworks.dev/build-result/v2, and show every app by stage on a read-only page on 127.0.0.1"
+version: "2026.12.26.4"
+description: "Puddleworks Factory: prefill an app spec from an agreed puddleworks.dev/outcome-spec/v1, build the first draft of a swamp app from a puddleworks.dev/app-spec/v1 spec read from a file, an https URL or inline JSON, change an app that is already built for a newer version of its request or for another request, check that it can go public, history and names included, check the independent review before publishing, report where it went, and every recipe it published, as a puddleworks.dev/build-result/v2, check that a build is ready at one approved commit before it is pushed or published, and show every app by stage on a read-only page on 127.0.0.1"
 repository: "https://github.com/puddle-works/puddleworks-factory"
 license: MIT
 labels:
   - puddleworks
+  - puddlerouter-recipe
 additionalFiles:
   - README.md
   - LICENSE
@@ -13,6 +14,7 @@ additionalFiles:
 models:
   - draft.ts
   - web.ts
+  - gate.ts
 workflows:
   - workflow-assess.yaml
   - workflow-build.yaml
@@ -27,5 +29,7 @@ workflows:
   - workflow-plan-review.yaml
   - workflow-publication.yaml
   - workflow-reuse.yaml
+  - workflow-readiness-gate.yaml
+  - workflow-readiness-gate-recipe.yaml
 skills:
   - factory-build

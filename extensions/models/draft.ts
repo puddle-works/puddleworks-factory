@@ -4238,7 +4238,7 @@ async function checkPush(args: PushCheckArgs, context: MethodContext) {
  */
 export const model = {
   type: "@puddleworks/puddleworks-factory/draft",
-  version: "2026.12.26.3",
+  version: "2026.12.26.4",
   upgrades: [
     {
       toVersion: "2026.10.16.2",
@@ -4875,6 +4875,12 @@ export const model = {
         "revised-spec at implement, and the pr gate and code-review read " +
         "revised-spec when it is recorded and intake's spec otherwise. " +
         "Existing records are valid as they are: no data migration required.",
+      upgradeAttributes: (old: Record<string, unknown>) => old,
+    },
+    {
+      toVersion: "2026.12.26.4",
+      description:
+        "No change to this behavior; the version moves with the package, which adds the gate behavior. No data migration required.",
       upgradeAttributes: (old: Record<string, unknown>) => old,
     },
   ],

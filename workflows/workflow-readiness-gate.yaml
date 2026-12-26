@@ -1,0 +1,88 @@
+id: 58dbc2b3-650b-44a1-bf79-ada81fb4ac45
+name: "@puddleworks/factory-readiness-gate"
+description: >-
+  Check that a build is ready at one approved commit. It runs Factory's
+  visibility and readiness assessments on the checkout, and checks that the
+  checkout is clean and at that commit, that the commit fast-forwards main,
+  and, when asked, that a pull request's head is that commit and that Capture
+  still holds the spec the build was made for. One ready or blocked record,
+  with every blocker, is kept on the factory-readiness-gate model. It never
+  pushes, publishes or merges, and calls no model.
+version: 1
+
+inputs:
+  type: object
+  properties:
+    app:
+      type: string
+      description: "The app's name in Factory's records, or a reuse build's name."
+    commit:
+      type: string
+      description: "The approved commit, in full (40 characters)."
+    targetDir:
+      type: string
+      description: "The checkout, as an absolute path. Leave blank for the one in the build's record."
+      default: ""
+    review:
+      type: string
+      description: "The review report. Leave blank for the one for the content as it is."
+      default: ""
+    pullRequest:
+      type: string
+      description: "https URL of a pull request whose head must be the commit. Leave blank when there is none."
+      default: ""
+    captureNumber:
+      type: integer
+      description: "The Capture request whose agreed spec must be the build's. Leave at 0 to leave that check out."
+      default: 0
+    decision:
+      type: string
+      description: "public or private. Leave blank for the decision last recorded for the build."
+      default: ""
+    privateReason:
+      type: string
+      description: "Why it stays private. Leave blank for the reason last recorded."
+      default: ""
+    privateUntil:
+      type: string
+      description: "How long it stays private. Leave blank for what was last recorded."
+      default: ""
+    publicWhen:
+      type: string
+      description: "What would make it public. Leave blank for what was last recorded."
+      default: ""
+    namesFile:
+      type: string
+      description: "The file of names that must not be public, as an absolute path. Leave blank for the one last recorded."
+      default: ""
+  required:
+    - app
+    - commit
+
+jobs:
+  - name: gate
+    description: Check the build and record the answer.
+    dependsOn: []
+    weight: 0
+    steps:
+      - name: check
+        description: Run every check and write the gate resource.
+        dependsOn: []
+        weight: 0
+        allowFailure: false
+        task:
+          type: model_method
+          modelIdOrName: factory-readiness-gate
+          methodName: check
+          inputs:
+            app: ${{ inputs.app }}
+            commit: ${{ inputs.commit }}
+            targetDir: ${{ inputs.targetDir }}
+            review: ${{ inputs.review }}
+            pullRequest: ${{ inputs.pullRequest }}
+            captureNumber: ${{ inputs.captureNumber }}
+            decision: ${{ inputs.decision }}
+            privateReason: ${{ inputs.privateReason }}
+            privateUntil: ${{ inputs.privateUntil }}
+            publicWhen: ${{ inputs.publicWhen }}
+            namesFile: ${{ inputs.namesFile }}

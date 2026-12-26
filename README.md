@@ -100,6 +100,7 @@ steps do, and you don't need Stagecraft to build.
 | -------- | ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Model    | `@puddleworks/puddleworks-factory/draft`       | `render` reads a spec and writes the extension, its tests, a workflow, the manifest, the app docs, a CI workflow and a starter builder profile; `profile` writes that starter for an app that has none; `planReview` records a review of the build plan; `visibility` checks the files, the history and the names before it goes public, and keeps the reason when it is to stay private; `round` starts and counts each review round, eight at most, which the builder's agent runs without asking; `readiness` checks the review before publishing, against a fresh quality score and test run of the checkout, and the app definition against the type, and the builder profile when there is one; `publication` makes a published package public, or checks it is not; `pushCheck` checks the exact push about to be made, by a person to an Amp project or by the skill to GitHub |
 | Model    | `@puddleworks/puddleworks-factory/web`         | `serve` shows every app by stage, and each app's records, on a read-only page on 127.0.0.1                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| Model    | `@puddleworks/puddleworks-factory/gate`        | `check` says whether a build is ready at one approved commit, and records it with every blocker; `latest` answers from that record                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | Workflow | `@puddleworks/puddleworks-factory-assess`      | Runs `assess`: before anything is built, records whether an existing extension method or recipe already does what an outcome spec asks, and so whether to write a recipe or workflow for it, build nothing, extend one of our own extensions, or build an app                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | Workflow | `@puddleworks/puddleworks-factory-prefill`     | Runs `prefill`: turns an `outcome-spec/v1` into a starter `app-spec/v1`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | Workflow | `@puddleworks/puddleworks-factory-build`       | Runs `render` on the `puddleworks-factory` instance                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
@@ -113,6 +114,8 @@ steps do, and you don't need Stagecraft to build.
 | Workflow | `@puddleworks/puddleworks-factory-readiness`   | Runs `readiness`: scores and tests the checkout itself, checks the review report is for its current content hash and that each acceptance criterion's tests passed, and writes a one-screen summary                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | Workflow | `@puddleworks/puddleworks-factory-round`       | Runs `round`: starts a review round once the publish dry run is clean but for the review, counts it against the limit of eight, and carries the last review over a change that only bumps the version, and after a publish answers with the published version's round when only `spec/` changed                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | Workflow | `@puddleworks/puddleworks-factory-result`      | Runs `result`: writes a `build-result/v2` for the last draft of a spec, with what was published                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| Workflow | `@puddleworks/factory-readiness-gate`          | Runs `check`: Factory's visibility and readiness assessments at the approved commit, with the checks around them, as one ready or blocked record                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| Workflow | `@puddleworks/factory-readiness-gate-recipe`   | Runs `latest`, for the phrase "readiness for" and an app's name: the last answer recorded, without running a check                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | Skill    | `factory-build`                                | Takes a spec to a published extension: check for reuse, agree the spec, make the app repo, generate, build test-first, check, settle visibility, publish on one yes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 
 ## Use
@@ -970,6 +973,73 @@ An app built before requests had folders keeps its first request's files in
 `spec/` itself (`spec/outcome-spec.vN.json`, `spec/acceptance.json`). It is
 still read there, and `extend` and `revise` move those files into the request's
 folder with plain renames.
+
+## Check a build at one commit
+
+`readiness` checks a checkout, and leaves some things to the builder: that the
+checkout is the commit that was approved, that the commit can go to `main`, and
+that the request wasn't revised meanwhile. The `gate` behavior checks those too,
+and gives one answer, ready or blocked. Create it once, in the swamp repo you
+ask from:
+
+```bash
+swamp behavior create @puddleworks/puddleworks-factory/gate factory-readiness-gate
+```
+
+It has two settings. `factoryRepo` is the swamp repo that holds the build's
+records, as an absolute path or one that starts with `~/`; leave it out when
+that is the repo the gate is in. `captureSpec` is the name of the
+`@puddleworks/capture-spec` behavior in the gate's own repo,
+`capture-spec-model` unless you set it; only the agreed spec check needs one.
+The repo that holds the records needs this package at 2026.12.24.8 or later to
+assess a reuse build.
+
+Then give it the app and the whole commit ID:
+
+```bash
+swamp workflow run @puddleworks/factory-readiness-gate \
+  --input app=obsidian-puddle-scanner \
+  --input commit=0123456789abcdef0123456789abcdef01234567 \
+  --input captureNumber=42
+```
+
+| Check        | Blocks when                                                                                                                                                                    |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| commit       | The checkout isn't clean, hides an edit from `git status` (assume-unchanged or skip-worktree), or isn't at the commit; or origin's `main`, asked then, isn't an ancestor of it |
+| pull request | Given as `pullRequest`: it isn't in the build's repo, or its head isn't the commit                                                                                             |
+| agreed spec  | Asked for with `captureNumber`, the request's number: the spec agreed now isn't the version and hash the build was made for, or the request isn't agreed, building or released |
+| visibility   | Factory's `visibility`, run then, fails a required check or can't finish                                                                                                       |
+| readiness    | Factory's `readiness`, run then at that commit, has a blocker or can't finish                                                                                                  |
+
+Every check runs even when an earlier one blocks, so the record lists all there
+is to fix. The first three are read again after the assessments, which take
+minutes and run the app's tests. A command that fails, times out or gives an
+answer that can't be read blocks, and so does an assessment whose record isn't
+from this run, this checkout and this commit. An app Factory has no draft of is
+looked up as a reuse build.
+
+The rest is optional. `targetDir` is the checkout, when it isn't the one in the
+build's record. `review` is the review report, when it isn't the one in
+`swamp-extension-review/` for the content as it is. The visibility decision, the
+reasons for private and the names file are those last recorded for the build;
+`decision`, `privateReason`, `privateUntil`, `publicWhen` and `namesFile`
+replace them. With no decision given or recorded, the gate blocks and says so.
+
+The answer is kept as `gate-` and the app's name, with home paths, emails and
+secrets taken out. "readiness for obsidian-puddle-scanner", sent to
+puddlerouter, answers from it: ready or blocked, the commit, each blocker, and
+which of the two optional checks weren't asked for. It runs no check itself. An
+app never checked gets "No readiness check has been run for that app yet."
+
+The gate starts `swamp`, `git` and `gh` as subprocesses, without a shell. It
+never pushes, publishes or merges, and calls no model. `check` changes only
+Factory's own records and its own, and fetches the commit `main` is at into the
+checkout when it isn't there, moving no branch. Readiness runs the app's tests,
+so use it only on code you would run. Because `check` writes records, the
+package doesn't carry the `effects-read` label; to have puddlerouter answer the
+phrase without asking first, list `@puddleworks/puddleworks-factory/gate latest`
+under `reads:` in the desk's `puddlerouter.yaml`
+([ADR 0035](https://github.com/puddle-works/puddleworks-factory/blob/main/docs/adr/0035-a-gate-at-one-approved-commit.md)).
 
 ## See what the Factory has done
 

@@ -14,6 +14,7 @@ import {
 import { parse } from "jsr:@std/yaml@1.0.12";
 import { model as draftModel } from "./draft.ts";
 import { model as webModel } from "./web.ts";
+import { model as gateModel } from "./gate.ts";
 import { loadAppSpec } from "../lib/spec_source.ts";
 import { ROUND_LIMIT } from "../lib/rounds.ts";
 import { NO_GLOBAL_GIT } from "../lib/target_testing.ts";
@@ -27,7 +28,7 @@ Deno.test("package: each behavior is at the manifest's version, with an upgrade 
   const { version } = parse(
     await Deno.readTextFile(new URL("manifest.yaml", ROOT)),
   ) as { version: string };
-  for (const model of [draftModel, webModel]) {
+  for (const model of [draftModel, webModel, gateModel]) {
     assertEquals(model.version, version, model.type);
     assertEquals(model.upgrades.at(-1)?.toVersion, version, model.type);
     const old = { draft: "kept" };
