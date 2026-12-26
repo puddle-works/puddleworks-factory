@@ -431,9 +431,14 @@ Deno.test("git: a local read that fails for another reason keeps git's own reaso
     await Deno.makeTempDir({ prefix: "factory-not-repo-" }),
   );
   try {
-    const out = await checkoutGit(dir)(["status", "--porcelain"], dir);
-    assertEquals(out.code, 128);
+    const out = await checkoutGit(dir)(["status", "--porcelain"], dir).catch(
+      (error: unknown) => ({
+        code: null,
+        stderr: error instanceof Error ? error.message : String(error),
+      }),
+    );
     assertEquals(out.stderr.includes("not a git repository"), true, out.stderr);
+    assertEquals(out.code, 128);
     assertEquals(out.stderr.includes("belongs to another user"), false);
   } finally {
     await Deno.remove(dir, { recursive: true });

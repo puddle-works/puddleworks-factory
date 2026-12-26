@@ -14,8 +14,8 @@ owner can reverse each with its own b. Its match on git's `fatal:` line is Y378
 root before naming it is Y380 (a), taken the same way; the owner can reverse it
 with Y380 b. Matching only git's first `fatal:` line is Y384 (c), taken the same
 way; the owner can reverse it with Y384 a or Y384 b. Giving the history check's
-local reads the same words is Y377 (a), taken the same way; the owner can
-reverse it with Y377 b.
+local reads the same words is Y377 (a), taken the same way. Y377 (b) was to
+document that the history check shows git's own advice and path.
 
 It ships in 2026.12.26.1, one release with ADR 0034. Decision 2 was narrowed for
 [puddleworks-factory#241](https://github.com/puddle-works/puddleworks-factory/issues/241)
