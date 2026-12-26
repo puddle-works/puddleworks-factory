@@ -55,7 +55,13 @@ type Git = (
   root: string,
   args: string[],
   input?: string,
-  opts?: { network?: boolean },
+  opts?: {
+    network?: boolean;
+    /** More `-c` settings, for the commands that reach origin. */
+    settings?: string[];
+    /** Exit code 1 means nothing was found, not a failure. */
+    noneIsEmpty?: boolean;
+  },
 ) => Promise<Uint8Array>;
 
 /** git for the history check, with `extra` laid over its environment. */
@@ -64,7 +70,7 @@ async (
   root,
   args,
   input = "",
-  { network = false } = {},
+  { network = false, settings = [], noneIsEmpty = false } = {},
 ) => {
   // No shell is involved, so each argument stays one; the README says
   // visibility and readiness run git, and fetch.
@@ -80,6 +86,7 @@ async (
       ...(network
         ? ["-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null"]
         : []),
+      ...settings.flatMap((s) => ["-c", s]),
       ...args,
     ],
     // Only what git needs here (#237, ADR 0032): never a repo above the
@@ -105,6 +112,7 @@ async (
   await writer.write(new TextEncoder().encode(input)).catch(() => {});
   await writer.close().catch(() => {});
   const out = await done;
+  if (noneIsEmpty && out.code === 1) return new Uint8Array();
   if (out.code !== 0) {
     throw new Error(
       `git ${args[0]} failed: ${
@@ -118,12 +126,48 @@ async (
 const textOf = (git: Git) => async (...args: Parameters<Git>) =>
   decoder.decode(await git(...args));
 
+/**
+ * The `-c` settings that turn off each hook set in global, XDG or system git
+ * config (`hook.<name>.command`), for the commands that reach origin, which
+ * read that config (Y379 a). A hook set in the checkout's own config is
+ * refused instead: git would run it while the history is fetched.
+ */
+async function hooksOff(git: Git, root: string): Promise<string[]> {
+  const lines = decoder.decode(
+    await git(
+      root,
+      ["config", "--show-scope", "--get-regexp", "^hook\\."],
+      "",
+      { network: true, noneIsEmpty: true },
+    ),
+  ).split("\n").filter(Boolean);
+  const names = new Set<string>();
+  for (const line of lines) {
+    const [scope, rest = ""] = line.split("\t");
+    const key = rest.split(" ")[0];
+    const name = key.slice("hook.".length, key.lastIndexOf("."));
+    if (!name) continue;
+    if (scope === "local" || scope === "worktree") {
+      throw new Error(
+        `the checkout ${
+          root.split("/").at(-1)
+        } sets a git hook in its own git config (hook.${name}), which git ` +
+          "would run while the history is fetched: remove it, then run this " +
+          "again",
+      );
+    }
+    names.add(name);
+  }
+  return [...names].map((name) => `hook.${name}.enabled=false`);
+}
+
 /** What origin has, by full ref name, and the commit its default branch is at. */
-async function originRefs(git: Git, root: string) {
+async function originRefs(git: Git, root: string, settings: string[]) {
   const refs = new Map<string, string>();
   let main: string | undefined;
   const lines = (await textOf(git)(root, ["ls-remote", "origin"], "", {
     network: true,
+    settings,
   })).split("\n");
   for (const line of lines) {
     const [sha, ref] = line.split("\t");
@@ -230,7 +274,8 @@ async (root, opts) => {
     ])).split("\0").filter(Boolean).map((l) => l.slice(3)).sort();
     const head = (await text(root, ["rev-parse", "--verify", "--quiet", "HEAD"])
       .catch(() => "")).trim() || null;
-    const { refs, main } = await originRefs(git, root);
+    const settings = await hooksOff(git, root);
+    const { refs, main } = await originRefs(git, root, settings);
     if (refs.size) {
       // By name with nowhere to store them, so no branch or tag here changes.
       await git(
@@ -244,7 +289,7 @@ async (root, opts) => {
           "--stdin",
         ],
         [...refs.keys()].map((r) => `${r}\n`).join(""),
-        { network: true },
+        { network: true, settings },
       );
     }
     // What is on a public repo's default branch is public already.

@@ -443,3 +443,97 @@ Deno.test("history: ls-remote and fetch run with no hook or fsmonitor", async ()
     }
   });
 });
+
+// Y379 a: a hook set in git config (hook.<name>.command and .event), not
+// through core.hooksPath, is turned off for ls-remote and fetch when it is
+// global, and refused when the checkout's own config sets it.
+Deno.test("history: a hook set in global git config never runs, and is turned off for ls-remote and fetch", async () => {
+  await withRepo(async (dir, commit) => {
+    await commit("built");
+    await gitIn(dir, "push", "-q", "origin", "main");
+    // Loose objects and gc.auto=1, so the fetch's own maintenance runs gc,
+    // which starts ref transactions: the planted hook's events.
+    for (let i = 0; i < 400; i++) {
+      await Deno.writeTextFile(`${dir}/.blob`, `x${i}\n`);
+      await gitIn(dir, "hash-object", "-w", ".blob");
+    }
+    await Deno.remove(`${dir}/.blob`);
+    await withGlobalConfig(
+      (home) =>
+        `[hook "planted"]\n\tcommand = ${home}/hook\n` +
+        `\tevent = reference-transaction\n\tevent = pre-auto-gc\n` +
+        `[gc]\n\tauto = 1\n\tautoDetach = false\n` +
+        `[maintenance]\n\tautoDetach = false\n`,
+      async (home) => {
+        const log = `${home}/ran.txt`;
+        await Deno.writeTextFile(
+          `${home}/hook`,
+          `#!/bin/sh\necho "$*" >> '${log}'\n`,
+        );
+        await Deno.chmod(`${home}/hook`, 0o755);
+        const bin = await Deno.makeTempDir({ prefix: "factory-history-args-" });
+        const seen = `${bin}/args.txt`;
+        const real = new TextDecoder().decode(
+          (await new Deno.Command("sh", { args: ["-c", "command -v git"] })
+            .output()).stdout,
+        ).trim();
+        await Deno.writeTextFile(
+          `${bin}/git`,
+          `#!/bin/sh\necho "$*" >> '${seen}'\nexec '${real}' "$@"\n`,
+        );
+        await Deno.chmod(`${bin}/git`, 0o755);
+        const path = Deno.env.get("PATH");
+        Deno.env.set("PATH", `${bin}:${path}`);
+        try {
+          const h = await readHistory(dir, {
+            repoVisibility: "private",
+            skip: () => false,
+          });
+          if ("error" in h) throw new Error(h.error);
+        } finally {
+          if (path === undefined) Deno.env.delete("PATH");
+          else Deno.env.set("PATH", path);
+        }
+        assertEquals(
+          await Deno.readTextFile(log).catch(() => ""),
+          "",
+          "the planted hook ran",
+        );
+        const calls = (await Deno.readTextFile(seen)).split("\n");
+        await Deno.remove(bin, { recursive: true });
+        const remote = calls.filter((c) => / (ls-remote|fetch) /.test(c));
+        assertEquals(remote.length, 2, calls.join("\n"));
+        for (const c of remote) {
+          assertStringIncludes(c, "-c hook.planted.enabled=false");
+        }
+      },
+    );
+  });
+});
+
+Deno.test("history: a hook set in the checkout's own git config is refused, naming only its folder", async () => {
+  await withRepo(async (dir, commit) => {
+    await commit("built");
+    await gitIn(dir, "push", "-q", "origin", "main");
+    for (const where of ["--local", "--worktree"]) {
+      if (where === "--worktree") {
+        await gitIn(dir, "config", "--unset-all", "hook.mine.command");
+        await gitIn(dir, "config", "extensions.worktreeConfig", "true");
+      }
+      await gitIn(dir, "config", where, "hook.mine.command", "/bin/true");
+      const h = await readHistory(dir, {
+        repoVisibility: "private",
+        skip: () => false,
+      });
+      assertEquals("error" in h, true, where);
+      const error = (h as { error: string }).error;
+      assertStringIncludes(error, "hook.mine");
+      assertStringIncludes(error, dir.split("/").at(-1)!);
+      assertEquals(
+        error.includes(dir),
+        false,
+        `${where}: only the folder name`,
+      );
+    }
+  });
+});

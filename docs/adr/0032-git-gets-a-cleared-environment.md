@@ -13,7 +13,10 @@ It ships in 2026.12.26.1, one release with ADR 0034. Decision 2 was narrowed for
 (Y366 a): only the history check's `ls-remote` and `fetch` keep global config,
 not its local reads. Under Y374 (b), taken by the manager for the owner under
 AUTO-REC, those two commands run no hook or `core.fsmonitor` command; the owner
-can go back to (a), where they still may, by reverting that change.
+can go back to (a), where they still may, by reverting that change. Under Y379
+(a), taken the same way, those two commands also turn off each hook set in
+global, XDG or system git config (`hook.<name>.command`), and the check refuses
+a checkout whose own config sets one; the owner can choose Y379 b or c instead.
 
 ## Context
 
@@ -50,11 +53,19 @@ proxy or a CA certificate store given by environment variables.
    `GIT_TERMINAL_PROMPT=0` and `GIT_NO_REPLACE_OBJECTS=1`, and these two
    commands read global, XDG and system config as git does (Y351 a, narrowed by
    Y366 a), so an `insteadOf` or credential helper set there still reaches
-   origin. They run no hook or `core.fsmonitor` command (Y374 b): the Factory
-   gives just these two `-c core.fsmonitor=false` and
-   `-c core.hooksPath=/dev/null`, so no global, XDG or system hook or fsmonitor
-   command runs anywhere in the history check, and the checkout's own hooks
-   don't run for that fetch either.
+   origin. They run no hook or `core.fsmonitor` command. The Factory gives just
+   these two `-c core.fsmonitor=false` and `-c core.hooksPath=/dev/null` (Y374
+   b), which stops hook scripts in a hooks folder, the checkout's own included.
+   git 2.55.0 also runs hooks set in git config (`hook.<name>.command` with
+   `hook.<name>.event`), which `core.hooksPath` doesn't stop. So before
+   `ls-remote`, the check reads
+   `git config --show-scope --get-regexp
+   '^hook\.'`: for each hook set in
+   global, XDG or system config it gives the two commands
+   `-c hook.<name>.enabled=false`, and a hook set in the checkout's own config
+   (local or worktree) is refused, naming the hook and only the checkout's
+   folder name (Y379 a). No hook or fsmonitor command then runs anywhere in the
+   history check.
 3. No `GIT_*` variable from the environment reaches git, so `GIT_SSH_COMMAND`
    and `GIT_ASKPASS` are dropped too.
 4. `pushCheck` keeps the builder's environment, but refuses, before any git runs
@@ -112,7 +123,11 @@ proxy or a CA certificate store given by environment variables.
   and `core.excludesFile` for the history check: its local reads run neither and
   see the ignored file, its fetch still follows a global `insteadOf`, and no
   planted hook or fsmonitor command runs, not even during `ls-remote` or the
-  fetch (Y374 b).
+  fetch (Y374 b). Another plants a hook in global git config on
+  `reference-transaction` and makes the fetch start ref transactions: it never
+  runs, and both commands get `-c hook.<name>.enabled=false`; a hook in the
+  checkout's own config is refused (Y379 a). These need git 2.55.0 or newer
+  first on `PATH`; a test fails by name on an older git.
 - ssh finds `~/.ssh` from the password database, not through `HOME`, so an ssh
   key or `~/.ssh/config` still works for the fetch whatever `HOME` is.
 - Someone who reaches origin only through `GIT_SSH_COMMAND` or `GIT_ASKPASS` in
