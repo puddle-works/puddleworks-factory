@@ -15,7 +15,13 @@ root before naming it is Y380 (a), taken the same way; the owner can reverse it
 with Y380 b. Matching only git's first `fatal:` line is Y384 (c), taken the same
 way; the owner can reverse it with Y384 a or Y384 b. Giving the history check's
 local reads the same words is Y377 (a), taken the same way. Y377 (b) was to
-document that the history check shows git's own advice and path.
+document that the history check shows git's own advice and path. Requiring git's
+advice line straight after the fatal line is Y392 (a), for
+[#243](https://github.com/puddle-works/puddleworks-factory/issues/243), taken
+the same way; the owner can reverse it with Y392 b. Leaving Windows git 2.38 and
+later, which puts lines about the owner between the two, to show git's own
+message is Y394 (a), taken the same way; the owner can reverse it with Y394 b, a
+wider match that allows those lines.
 
 The original decisions ship in 2026.12.26.1, one release with ADR 0034. The #241
 and #242 changes, including Y377, ship in 2026.12.26.2 under Y386 (a); the owner
@@ -115,34 +121,40 @@ proxy or a CA certificate store given by environment variables.
    ownership in repository at '", or older git's "fatal: unsafe repository ('"
    (Y378 a: the start of git's own line; Y384 c: the first "fatal: " line only,
    so a warning before it doesn't hide the refusal, and the phrase echoed inside
-   git's own fatal line, or after a newline in it, doesn't count), and throws
-   "This checkout (NAME) belongs to another user, so Factory won't read it. Run
-   Factory as the checkout's owner, or clone it again as yourself." NAME is the
-   checkout's folder name, never its full path. The root is first resolved to an
-   absolute path against the working folder, without reading the filesystem, so
-   `.` and `..` name the folder they stand for, trailing slashes are ignored, a
-   symlinked root keeps the link's own name, and `/` is named as itself (Y380
-   a). (Y370 a: in `checkoutGit`, so every local read gets it; Y371 a: the exit
-   code and the text, since 128 alone covers many errors; Y372 a: the folder
-   name only). Every other git error is shown as it was (Y373 a). One limit
-   remains: git may warn about a value in the checkout's own config before its
-   fatal line, echoing the value, and a crafted value with a newline in it can
-   make that echo the first line that starts "fatal: detected dubious
-   ownership…". Factory then says the checkout belongs to another user when the
-   real reason is different. It takes a deliberately crafted checkout, gives
-   only a wrong reason, and leaks nothing. Also requiring git's "To add an
-   exception for this directory, call:" line would be a further behaviour
-   change, not taken here (#242 review H1) and tracked in #243. The history
-   check runs git through its own runner, and its local reads use the same match
-   and words, from `otherOwner` in `git.ts` (Y377 a). Since #241 (Y366 a) those
-   reads get no global config either, so a global `safe.directory` doesn't let
-   the history check read another user's checkout: its first read,
-   `rev-parse --is-shallow-repository`, is refused, and the check records
-   Factory's sentence, naming the checkout's folder only, never git's advice or
-   the full path. Its `git config` read of hooks, `ls-remote` and `fetch`, which
-   keep global config, keep git's own words, but run only after the local reads
-   have read the checkout. `pushCheck` uses neither runner, so git's own words
-   reach it.
+   git's own fatal line, or after a newline in it, doesn't count; Y392 a: git's
+   advice line, "To add an exception for this directory, call:", straight after
+   it, as git prints it after either wording from 2.35.2 on, except on Windows
+   from 2.38), and throws "This checkout (NAME) belongs to another user, so
+   Factory won't read it. Run Factory as the checkout's owner, or clone it again
+   as yourself." NAME is the checkout's folder name, never its full path. The
+   root is first resolved to an absolute path against the working folder,
+   without reading the filesystem, so `.` and `..` name the folder they stand
+   for, trailing slashes are ignored, a symlinked root keeps the link's own
+   name, and `/` is named as itself (Y380 a). (Y370 a: in `checkoutGit`, so
+   every local read gets it; Y371 a: the exit code and the text, since 128 alone
+   covers many errors; Y372 a: the folder name only). Every other git error is
+   shown as it was (Y373 a). git may warn about a value in the checkout's own
+   config before its fatal line, echoing the value, and a crafted value with a
+   newline in it can make that echo the first line that starts "fatal: detected
+   dubious ownership…" (#242 review H1). Requiring the advice line straight
+   after it (#243, Y392 a) stops that echo counting, since git ends the echo
+   with a quote. Two limits remain. A crafted value that echoes the fatal line,
+   the advice line and more text after it is still misread, so Factory says the
+   checkout belongs to another user when the real reason is different; that
+   takes a deliberately crafted checkout, gives only a wrong reason, and leaks
+   nothing. On Windows, git 2.38 and later puts lines about the owner between
+   the fatal line and the advice line, so there a refusal shows git's own
+   message again, with the full path and its `safe.directory` advice, as before
+   #242 (Y394 a). The history check runs git through its own runner, and its
+   local reads use the same match and words, from `otherOwner` in `git.ts` (Y377
+   a). Since #241 (Y366 a) those reads get no global config either, so a global
+   `safe.directory` doesn't let the history check read another user's checkout:
+   its first read, `rev-parse --is-shallow-repository`, is refused, and the
+   check records Factory's sentence, naming the checkout's folder only, never
+   git's advice or the full path. Its `git config` read of hooks, `ls-remote`
+   and `fetch`, which keep global config, keep git's own words, but run only
+   after the local reads have read the checkout. `pushCheck` uses neither
+   runner, so git's own words reach it.
 
 ## Consequences
 
