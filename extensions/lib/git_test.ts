@@ -20,6 +20,7 @@ import {
   gitIn,
   testGit,
   withGlobalConfig,
+  withOtherOwnerGit,
   withSlowGit,
 } from "./target_testing.ts";
 
@@ -216,6 +217,40 @@ Deno.test("test helpers: gitIn and testGit read no config GIT_CONFIG_GLOBAL or G
         if (before === undefined) Deno.env.delete(name);
         else Deno.env.set(name, before);
       }
+    }
+  } finally {
+    await Deno.remove(dir, { recursive: true });
+  }
+});
+
+// #242 review F2: result passes its targetDir as given, so a trailing slash
+// must still name the checkout's folder, not an empty one.
+Deno.test("git: another user's checkout is named by its folder, with or without trailing slashes, and / by itself", async () => {
+  const { dir } = await gitCheckout(
+    "https://github.com/example/tide-times",
+    "factory-owner-",
+  );
+  const name = dir.split("/").at(-1)!;
+  try {
+    // A root of "/" has no folder name, so the root itself names it.
+    const rows = [[dir, name], [`${dir}/`, name], [`${dir}//`, name], [
+      "/",
+      "/",
+    ]];
+    for (const [root, shown] of rows) {
+      const e = await withOtherOwnerGit(() =>
+        assertRejects(
+          () => checkoutGit(root)(["status", "--porcelain"], dir),
+          Error,
+        )
+      );
+      assertEquals(
+        e.message.startsWith(
+          `This checkout (${shown}) belongs to another user`,
+        ),
+        true,
+        `${root}: ${e.message}`,
+      );
     }
   } finally {
     await Deno.remove(dir, { recursive: true });

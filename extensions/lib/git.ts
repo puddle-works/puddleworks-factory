@@ -114,7 +114,7 @@ export function checkoutGit(root: string): GitRun {
     ) {
       throw new Error(
         `This checkout (${
-          root.split("/").at(-1)
+          root.replace(/\/+$/, "").split("/").at(-1) || root
         }) belongs to another user, so Factory won't read it. Run Factory as ` +
           "the checkout's owner, or clone it again as yourself.",
       );

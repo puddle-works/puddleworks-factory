@@ -105,7 +105,8 @@ proxy or a CA certificate store given by environment variables.
    "detected dubious ownership in repository", and throws "This checkout (NAME)
    belongs to another user, so Factory won't read it. Run Factory as the
    checkout's owner, or clone it again as yourself." NAME is the checkout's
-   folder name, never its full path (Y370 a: in `checkoutGit`, so every local
+   folder name, never its full path, with any trailing slashes on the root
+   ignored, and `/` named as itself (Y370 a: in `checkoutGit`, so every local
    read gets it; Y371 a: the exit code and the text, since 128 alone covers many
    errors; Y372 a: the folder name only). Every other git error is shown as it
    was (Y373 a). The history check's fetch and `pushCheck` use other runners, so
