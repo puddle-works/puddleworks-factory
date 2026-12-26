@@ -11,7 +11,9 @@ way; the owner can reverse it with Y350 a or Y350 b.
 It ships in 2026.12.26.1, one release with ADR 0034. Decision 2 was narrowed for
 [puddleworks-factory#241](https://github.com/puddle-works/puddleworks-factory/issues/241)
 (Y366 a): only the history check's `ls-remote` and `fetch` keep global config,
-not its local reads.
+not its local reads. Under Y374 (b), taken by the manager for the owner under
+AUTO-REC, those two commands run no hook or `core.fsmonitor` command; the owner
+can go back to (a), where they still may, by reverting that change.
 
 ## Context
 
@@ -48,8 +50,11 @@ proxy or a CA certificate store given by environment variables.
    `GIT_TERMINAL_PROMPT=0` and `GIT_NO_REPLACE_OBJECTS=1`, and these two
    commands read global, XDG and system config as git does (Y351 a, narrowed by
    Y366 a), so an `insteadOf` or credential helper set there still reaches
-   origin. So does a `core.hooksPath` hook or `core.fsmonitor` command set
-   there, but only during these two commands.
+   origin. They run no hook or `core.fsmonitor` command (Y374 b): the Factory
+   gives just these two `-c core.fsmonitor=false` and
+   `-c core.hooksPath=/dev/null`, so no global, XDG or system hook or fsmonitor
+   command runs anywhere in the history check, and the checkout's own hooks
+   don't run for that fetch either.
 3. No `GIT_*` variable from the environment reaches git, so `GIT_SSH_COMMAND`
    and `GIT_ASKPASS` are dropped too.
 4. `pushCheck` keeps the builder's environment, but refuses, before any git runs
@@ -105,10 +110,9 @@ proxy or a CA certificate store given by environment variables.
   sees the file and neither command runs, while the history check still follows
   a global `insteadOf`. Since #241 a test plants a global hook, `core.fsmonitor`
   and `core.excludesFile` for the history check: its local reads run neither and
-  see the ignored file, and its fetch still follows a global `insteadOf`. The
-  fetch and `ls-remote` may still run a global hook or `core.fsmonitor` command;
-  someone who doesn't want that must unset it in their global, XDG or system git
-  config.
+  see the ignored file, its fetch still follows a global `insteadOf`, and no
+  planted hook or fsmonitor command runs, not even during `ls-remote` or the
+  fetch (Y374 b).
 - ssh finds `~/.ssh` from the password database, not through `HOME`, so an ssh
   key or `~/.ssh/config` still works for the fetch whatever `HOME` is.
 - Someone who reaches origin only through `GIT_SSH_COMMAND` or `GIT_ASKPASS` in

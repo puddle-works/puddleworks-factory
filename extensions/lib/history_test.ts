@@ -327,8 +327,9 @@ Deno.test("history: reaching origin still reads global config, such as an instea
 // Y366 a (#241): the history check's local reads get the other reads'
 // environment, so a global hook, fsmonitor command or excludesFile doesn't
 // apply to them. Only the commands that reach origin, ls-remote and fetch,
-// keep global config, so the global insteadOf still gets them there.
-Deno.test("history: a global hook, fsmonitor or excludesFile doesn't reach its local reads", async () => {
+// keep global config, so the global insteadOf still gets them there, and
+// they turn off a global hook or fsmonitor command (Y374 b).
+Deno.test("history: a global hook or fsmonitor never runs, and a global excludesFile doesn't reach its local reads", async () => {
   await withRepo(async (dir, commit, origin) => {
     const head = await commit("built");
     // Pushed, so origin has a branch and the fetch runs too.
@@ -371,8 +372,7 @@ Deno.test("history: a global hook, fsmonitor or excludesFile doesn't reach its l
         assertEquals(h.dirty, ["late.md"], "the global excludesFile");
         const ran = (await Deno.readTextFile(log).catch(() => ""))
           .split("\n").filter(Boolean);
-        const local = ran.filter((l) => !/ (ls-remote|fetch) /.test(l));
-        assertEquals(local, [], "only ls-remote and fetch may run them");
+        assertEquals(ran, [], "no global hook or fsmonitor runs");
       },
     );
   });
@@ -400,6 +400,44 @@ Deno.test("history: a checkout whose .git isn't a repo isn't read as the repo ab
     } finally {
       await Deno.remove(above.dir, { recursive: true });
       await Deno.remove(origin, { recursive: true });
+    }
+  });
+});
+
+// Y374 b: ls-remote and fetch keep global config, but run no hook or
+// fsmonitor command, the checkout's own included. A fetch that stores nothing
+// triggers no hook a test can plant, so this checks the two settings git gets.
+Deno.test("history: ls-remote and fetch run with no hook or fsmonitor", async () => {
+  await withRepo(async (dir, commit) => {
+    await commit("built");
+    await gitIn(dir, "push", "-q", "origin", "main");
+    const bin = await Deno.makeTempDir({ prefix: "factory-history-args-" });
+    const seen = `${bin}/args.txt`;
+    const real = new TextDecoder().decode(
+      (await new Deno.Command("sh", { args: ["-c", "command -v git"] })
+        .output()).stdout,
+    ).trim();
+    // A git that writes down its arguments, one call a line, then is git.
+    await Deno.writeTextFile(
+      `${bin}/git`,
+      `#!/bin/sh\necho "$*" >> '${seen}'\nexec '${real}' "$@"\n`,
+    );
+    await Deno.chmod(`${bin}/git`, 0o755);
+    const path = Deno.env.get("PATH");
+    Deno.env.set("PATH", `${bin}:${path}`);
+    try {
+      await read(dir);
+    } finally {
+      if (path === undefined) Deno.env.delete("PATH");
+      else Deno.env.set("PATH", path);
+    }
+    const calls = (await Deno.readTextFile(seen)).split("\n").filter(Boolean);
+    await Deno.remove(bin, { recursive: true });
+    const remote = calls.filter((c) => / (ls-remote|fetch) /.test(c));
+    assertEquals(remote.length, 2, calls.join("\n"));
+    for (const c of remote) {
+      assertStringIncludes(c, "-c core.fsmonitor=false");
+      assertStringIncludes(c, "-c core.hooksPath=/dev/null");
     }
   });
 });

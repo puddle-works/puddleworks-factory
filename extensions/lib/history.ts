@@ -70,7 +70,18 @@ async (
   // visibility and readiness run git, and fetch.
   // swamp-quality-ignore deno-command
   const child = new Deno.Command("git", {
-    args: ["-C", root, "-c", "log.showRoot=true", ...args],
+    args: [
+      "-C",
+      root,
+      "-c",
+      "log.showRoot=true",
+      // What reaches origin keeps global config for insteadOf and credential
+      // helpers, but runs no hook or fsmonitor command set there.
+      ...(network
+        ? ["-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null"]
+        : []),
+      ...args,
+    ],
     // Only what git needs here (#237, ADR 0032): never a repo above the
     // checkout or another one, and never a question. Only what reaches
     // origin keeps global and system config and what the network needs; the
