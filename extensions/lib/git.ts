@@ -97,9 +97,30 @@ export function checkoutEnv(
   return env;
 }
 
-/** git for the checkout at `root`, with only `checkoutEnv`'s environment. */
+/**
+ * git for the checkout at `root`, with only `checkoutEnv`'s environment.
+ * git refuses a checkout owned by another user and advises a global
+ * safe.directory, which these reads never read (Y351 a), so that refusal is
+ * thrown in Factory's words instead, naming the checkout by its folder only
+ * (#242, Y370-Y373 a). Every other result comes back as git gave it.
+ */
 export function checkoutGit(root: string): GitRun {
-  return gitRunner({ clearEnv: true, env: checkoutEnv(root) });
+  const run = gitRunner({ clearEnv: true, env: checkoutEnv(root) });
+  return async (args, cwd) => {
+    const out = await run(args, cwd);
+    if (
+      out.code === 128 &&
+      out.stderr.includes("detected dubious ownership in repository")
+    ) {
+      throw new Error(
+        `This checkout (${
+          root.split("/").at(-1)
+        }) belongs to another user, so Factory won't read it. Run Factory as ` +
+          "the checkout's owner, or clone it again as yourself.",
+      );
+    }
+    return out;
+  };
 }
 
 /** git itself, as `gitRunner` runs it when nothing else is asked. */

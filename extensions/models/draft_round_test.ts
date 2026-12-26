@@ -30,6 +30,7 @@ import {
   readyInHand,
   tied,
   tiedGit,
+  withOtherOwnerGit,
 } from "../lib/target_testing.ts";
 import {
   fakeType,
@@ -408,6 +409,22 @@ Deno.test("round: a checkout whose .git isn't a repo isn't read as the repo abov
     } finally {
       await Deno.remove(above.dir, { recursive: true });
     }
+  });
+});
+
+// #242 (Y370-Y373 a): git refuses a checkout owned by another user and
+// advises a global safe.directory, which Factory's local reads don't read, so
+// Factory says what to do instead, naming the checkout by its folder only.
+Deno.test("round: a checkout owned by another user is refused in Factory's words, without git's advice or the full path", async () => {
+  await withDraft(async ({ dir }, ctx) => {
+    const e = await withOtherOwnerGit(() =>
+      assertRejects(() => round(ctx), Error, "belongs to another user")
+    );
+    assertStringIncludes(e.message, dir.split("/").at(-1)!);
+    assertStringIncludes(e.message, "clone it again as yourself");
+    assertEquals(e.message.includes("safe.directory"), false, e.message);
+    assertEquals(e.message.includes(dir), false, e.message);
+    assertEquals(record(ctx), undefined);
   });
 });
 

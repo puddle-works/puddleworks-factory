@@ -221,3 +221,19 @@ Deno.test("test helpers: gitIn and testGit read no config GIT_CONFIG_GLOBAL or G
     await Deno.remove(dir, { recursive: true });
   }
 });
+
+// #242: only git's ownership refusal gets Factory's words; any other failure
+// of a local read keeps git's own exit code and reason.
+Deno.test("git: a local read that fails for another reason keeps git's own reason", async () => {
+  const dir = await Deno.realPath(
+    await Deno.makeTempDir({ prefix: "factory-not-repo-" }),
+  );
+  try {
+    const out = await checkoutGit(dir)(["status", "--porcelain"], dir);
+    assertEquals(out.code, 128);
+    assertEquals(out.stderr.includes("not a git repository"), true, out.stderr);
+    assertEquals(out.stderr.includes("belongs to another user"), false);
+  } finally {
+    await Deno.remove(dir, { recursive: true });
+  }
+});

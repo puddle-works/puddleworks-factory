@@ -6,7 +6,10 @@ Accepted (2026-12-25), for
 [puddleworks-factory#237](https://github.com/puddle-works/puddleworks-factory/issues/237).
 The manager took decision Y346 (a) for the owner under AUTO-REC; the owner can
 still reverse it with Y346 b or Y346 c. Decision 4 is Y350 (c), taken the same
-way; the owner can reverse it with Y350 a or Y350 b.
+way; the owner can reverse it with Y350 a or Y350 b. Decision 6 is Y370 to Y373
+(a), taken the same way for
+[#242](https://github.com/puddle-works/puddleworks-factory/issues/242); the
+owner can reverse each with its own b.
 
 It ships in 2026.12.26.1, one release with ADR 0034. Decision 2 was narrowed for
 [puddleworks-factory#241](https://github.com/puddle-works/puddleworks-factory/issues/241)
@@ -96,6 +99,17 @@ proxy or a CA certificate store given by environment variables.
    proxy, would fail. Y346 option (c), the whole environment less every `GIT_*`
    variable, was not taken: anything else that changes git's behaviour would
    still reach it.
+6. git refuses a checkout owned by another user, and its advice, a global
+   `safe.directory`, can't help, because the local reads don't read global
+   config. So `checkoutGit` recognises that refusal, git's exit code 128 with
+   "detected dubious ownership in repository", and throws "This checkout (NAME)
+   belongs to another user, so Factory won't read it. Run Factory as the
+   checkout's owner, or clone it again as yourself." NAME is the checkout's
+   folder name, never its full path (Y370 a: in `checkoutGit`, so every local
+   read gets it; Y371 a: the exit code and the text, since 128 alone covers many
+   errors; Y372 a: the folder name only). Every other git error is shown as it
+   was (Y373 a). The history check's fetch and `pushCheck` use other runners, so
+   git's own words reach them.
 
 ## Consequences
 
@@ -113,17 +127,16 @@ proxy or a CA certificate store given by environment variables.
   git config don't apply to the local reads (decision 1). That includes
   `safe.directory`, which git honours only in those files, never in the
   checkout's own config. So when the checkout belongs to another user, git
-  refuses to read it ("detected dubious ownership in repository"). The Factory's
-  check can then show only git's last line, which is git's suggestion to run
-  `git config --global --add safe.directory` and the checkout's path; that
-  doesn't help here. Instead, run the Factory as the user who owns the checkout,
-  or make a fresh clone as yourself and point the Factory at it. Likewise, a
-  file ignored only in global config, such as `.DS_Store` or an editor's folder,
-  counts as uncommitted to the local reads, so `round` refuses to start,
-  `result`'s clean check refuses a published result, and `visibility`'s
-  uncommitted check, which is one of the history check's local reads, lists it
-  (#241): ignore it in the checkout's `.gitignore` or `.git/info/exclude`, or
-  remove it.
+  refuses to read it ("detected dubious ownership in repository"), and the
+  Factory says so in its own words (decision 6) instead of git's advice to set
+  `safe.directory`, which doesn't help here. Run the Factory as the user who
+  owns the checkout, or make a fresh clone as yourself and point the Factory at
+  it. Likewise, a file ignored only in global config, such as `.DS_Store` or an
+  editor's folder, counts as uncommitted to the local reads, so `round` refuses
+  to start, `result`'s clean check refuses a published result, and
+  `visibility`'s uncommitted check, which is one of the history check's local
+  reads, lists it (#241): ignore it in the checkout's `.gitignore` or
+  `.git/info/exclude`, or remove it.
 - Tests plant a global config that hides an untracked file, sets
   `core.fsmonitor` and sets `core.hooksPath`: the local reads' clean check still
   sees the file and neither command runs, while the history check still follows
