@@ -9,16 +9,23 @@
  * @module
  */
 import { assertEquals, assertStringIncludes } from "jsr:@std/assert@1.0.19";
-import { type History, readHistory } from "./history.ts";
+import { type History, historyReader, readHistory } from "./history.ts";
 import {
   folderIn,
   gitCheckout,
   gitIn,
+  NO_GLOBAL_GIT,
   withGlobalConfig,
   withOrigin,
 } from "./target_testing.ts";
 
 const REPO = "https://github.com/example/tide-times";
+
+/**
+ * The history check without the user's global or system git config (#241),
+ * for the tests that aren't about what of it reaches git.
+ */
+const isolated = historyReader({ env: NO_GLOBAL_GIT });
 
 /** A checkout with an origin that git can fetch from, on this disk. */
 async function withRepo(
@@ -43,7 +50,7 @@ async function read(
   repoVisibility: "public" | "private" = "private",
   skip: (path: string) => boolean = () => false,
 ): Promise<History> {
-  const h = await readHistory(dir, { repoVisibility, skip });
+  const h = await isolated(dir, { repoVisibility, skip });
   if ("error" in h) throw new Error(h.error);
   return h;
 }
@@ -180,7 +187,7 @@ Deno.test("history: an origin that can't be read, or a shallow clone, is an erro
     );
     try {
       await gitIn(shallow, "clone", "-q", "--depth=1", `file://${origin}`, "c");
-      const h = await readHistory(`${shallow}/c`, {
+      const h = await isolated(`${shallow}/c`, {
         repoVisibility: "private",
         skip: () => false,
       });
@@ -190,7 +197,7 @@ Deno.test("history: an origin that can't be read, or a shallow clone, is an erro
     }
     await Deno.rename(origin, `${origin}-gone`);
     try {
-      const h = await readHistory(dir, {
+      const h = await isolated(dir, {
         repoVisibility: "private",
         skip: () => false,
       });
@@ -294,16 +301,79 @@ Deno.test("history: git gets what reaching origin needs, and no other setting", 
   });
 });
 
-// Y351 a: only the local reads go without global config. The history check
-// keeps it, so an insteadOf or credential helper set there still reaches
-// origin.
-Deno.test("history: git still reads global config, such as an insteadOf", async () => {
+// Y351 a: only the local reads go without global config. What reaches
+// origin keeps it, so an insteadOf or credential helper set there still
+// works.
+Deno.test("history: reaching origin still reads global config, such as an insteadOf", async () => {
   await withRepo(async (dir, commit, origin) => {
     const head = await commit("built");
+    // Pushed, so origin has a branch and the fetch runs too.
+    await gitIn(dir, "push", "-q", "origin", "main");
     await gitIn(dir, "config", "--unset", `url.${origin}.insteadOf`);
     await withGlobalConfig(
       () => `[url "${origin}"]\n\tinsteadOf = ${REPO}.git\n`,
-      async () => assertEquals((await read(dir)).head, head),
+      async () => {
+        const h = await readHistory(dir, {
+          repoVisibility: "private",
+          skip: () => false,
+        });
+        if ("error" in h) throw new Error(h.error);
+        assertEquals(h.head, head);
+      },
+    );
+  });
+});
+
+// Y366 a (#241): the history check's local reads get the other reads'
+// environment, so a global hook, fsmonitor command or excludesFile doesn't
+// apply to them. Only the commands that reach origin, ls-remote and fetch,
+// keep global config, so the global insteadOf still gets them there.
+Deno.test("history: a global hook, fsmonitor or excludesFile doesn't reach its local reads", async () => {
+  await withRepo(async (dir, commit, origin) => {
+    const head = await commit("built");
+    // Pushed, so origin has a branch and the fetch runs too.
+    await gitIn(dir, "push", "-q", "origin", "main");
+    await gitIn(dir, "config", "--unset", `url.${origin}.insteadOf`);
+    await Deno.writeTextFile(`${dir}/late.md`, "late\n");
+    await withGlobalConfig(
+      (home) =>
+        `[url "${origin}"]\n\tinsteadOf = ${REPO}.git\n` +
+        `[core]\n\thooksPath = ${home}/hooks\n` +
+        `\tfsmonitor = ${home}/fsmonitor\n` +
+        `\texcludesFile = ${home}/excludes\n`,
+      async (home) => {
+        // Each writes down what it is and the git command that ran it.
+        const log = `${home}/ran.txt`;
+        const script = (what: string) =>
+          `#!/bin/sh\necho "${what} :: $(ps -o args= -p $PPID)" >> '${log}'\n` +
+          (what === "fsmonitor" ? "exit 1\n" : "exit 0\n");
+        await Deno.mkdir(`${home}/hooks`);
+        for (
+          const hook of [
+            "post-index-change",
+            "reference-transaction",
+            "post-checkout",
+            "pre-auto-gc",
+          ]
+        ) {
+          await Deno.writeTextFile(`${home}/hooks/${hook}`, script(hook));
+          await Deno.chmod(`${home}/hooks/${hook}`, 0o755);
+        }
+        await Deno.writeTextFile(`${home}/fsmonitor`, script("fsmonitor"));
+        await Deno.chmod(`${home}/fsmonitor`, 0o755);
+        await Deno.writeTextFile(`${home}/excludes`, "late.md\n");
+        const h = await readHistory(dir, {
+          repoVisibility: "private",
+          skip: () => false,
+        });
+        if ("error" in h) throw new Error(h.error);
+        assertEquals(h.head, head, "the fetch followed the global insteadOf");
+        assertEquals(h.dirty, ["late.md"], "the global excludesFile");
+        const ran = (await Deno.readTextFile(log).catch(() => ""))
+          .split("\n").filter(Boolean);
+        const local = ran.filter((l) => !/ (ls-remote|fetch) /.test(l));
+        assertEquals(local, [], "only ls-remote and fetch may run them");
+      },
     );
   });
 });
@@ -318,7 +388,7 @@ Deno.test("history: a checkout whose .git isn't a repo isn't read as the repo ab
     try {
       const inner = await folderIn(above.dir, dir);
       await above.commit("above");
-      const h = await readHistory(inner, {
+      const h = await isolated(inner, {
         repoVisibility: "private",
         skip: () => false,
       });

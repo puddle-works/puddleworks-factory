@@ -51,23 +51,37 @@ const LIMIT = 512 * 1024;
 const decoder = new TextDecoder();
 
 /** Run git in root, with `input` on its stdin; an error names the command. */
-async function git(
+type Git = (
   root: string,
   args: string[],
+  input?: string,
+  opts?: { network?: boolean },
+) => Promise<Uint8Array>;
+
+/** git for the history check, with `extra` laid over its environment. */
+const gitWith = (extra: Record<string, string>): Git =>
+async (
+  root,
+  args,
   input = "",
-): Promise<Uint8Array> {
+  { network = false } = {},
+) => {
   // No shell is involved, so each argument stays one; the README says
   // visibility and readiness run git, and fetch.
   // swamp-quality-ignore deno-command
   const child = new Deno.Command("git", {
     args: ["-C", root, "-c", "log.showRoot=true", ...args],
-    // Only what git needs here, reaching origin included (#237, ADR 0032):
-    // never a repo above the checkout or another one, and never a question.
+    // Only what git needs here (#237, ADR 0032): never a repo above the
+    // checkout or another one, and never a question. Only what reaches
+    // origin keeps global and system config and what the network needs; the
+    // local reads get the other reads' environment, so no global hook,
+    // fsmonitor or excludesFile applies to them (Y366 a, #241).
     clearEnv: true,
     env: {
-      ...checkoutEnv(root, { network: true }),
+      ...checkoutEnv(root, { network }),
       GIT_TERMINAL_PROMPT: "0",
       GIT_NO_REPLACE_OBJECTS: "1",
+      ...extra,
     },
     stdin: "piped",
     stdout: "piped",
@@ -88,16 +102,18 @@ async function git(
     );
   }
   return out.stdout;
-}
+};
 
-const text = async (...args: Parameters<typeof git>) =>
+const textOf = (git: Git) => async (...args: Parameters<Git>) =>
   decoder.decode(await git(...args));
 
 /** What origin has, by full ref name, and the commit its default branch is at. */
-async function originRefs(root: string) {
+async function originRefs(git: Git, root: string) {
   const refs = new Map<string, string>();
   let main: string | undefined;
-  const lines = (await text(root, ["ls-remote", "origin"])).split("\n");
+  const lines = (await textOf(git)(root, ["ls-remote", "origin"], "", {
+    network: true,
+  })).split("\n");
   for (const line of lines) {
     const [sha, ref] = line.split("\t");
     if (ref === "HEAD") main = sha;
@@ -111,7 +127,8 @@ async function originRefs(root: string) {
 }
 
 /** Each object's type and bytes, by id; blobs over the limit without bytes. */
-async function objects(root: string, ids: string[]) {
+async function objects(git: Git, root: string, ids: string[]) {
+  const text = textOf(git);
   const found = new Map<string, { type: string; bytes: Uint8Array | null }>();
   const input = (list: string[]) => list.map((id) => `${id}\n`).join("");
   const small: string[] = [];
@@ -136,7 +153,8 @@ async function objects(root: string, ids: string[]) {
 }
 
 /** Every version of every file in the commits `range` names, oldest first. */
-async function fileVersions(root: string, range: string) {
+async function fileVersions(git: Git, root: string, range: string) {
+  const text = textOf(git);
   const seen = new Map<string, { commit: string; path: string; id: string }>();
   // -m: a merge against each parent, so what only the merge wrote is there.
   const tokens = (await text(root, [
@@ -170,8 +188,17 @@ async function fileVersions(root: string, range: string) {
   return [...seen.values()];
 }
 
-/** git itself. It fetches origin's branches, tags and pull requests first. */
-export const readHistory: HistoryReader = async (root, opts) => {
+/**
+ * git itself, with `env` laid over the environment each git gets, as a test
+ * passes an empty HOME. It fetches origin's branches, tags and pull requests
+ * first.
+ */
+export const historyReader = (
+  { env = {} }: { env?: Record<string, string> } = {},
+): HistoryReader =>
+async (root, opts) => {
+  const git = gitWith(env);
+  const text = textOf(git);
   try {
     if (
       (await text(root, ["rev-parse", "--is-shallow-repository"])).trim() ===
@@ -192,17 +219,22 @@ export const readHistory: HistoryReader = async (root, opts) => {
     ])).split("\0").filter(Boolean).map((l) => l.slice(3)).sort();
     const head = (await text(root, ["rev-parse", "--verify", "--quiet", "HEAD"])
       .catch(() => "")).trim() || null;
-    const { refs, main } = await originRefs(root);
+    const { refs, main } = await originRefs(git, root);
     if (refs.size) {
       // By name with nowhere to store them, so no branch or tag here changes.
-      await git(root, [
-        "fetch",
-        "--quiet",
-        "--no-tags",
-        "--no-write-fetch-head",
-        "origin",
-        "--stdin",
-      ], [...refs.keys()].map((r) => `${r}\n`).join(""));
+      await git(
+        root,
+        [
+          "fetch",
+          "--quiet",
+          "--no-tags",
+          "--no-write-fetch-head",
+          "origin",
+          "--stdin",
+        ],
+        [...refs.keys()].map((r) => `${r}\n`).join(""),
+        { network: true },
+      );
     }
     // What is on a public repo's default branch is public already.
     const isPublic = opts.repoVisibility === "public";
@@ -249,7 +281,7 @@ export const readHistory: HistoryReader = async (root, opts) => {
       });
     }
 
-    const versions = await fileVersions(root, range);
+    const versions = await fileVersions(git, root, range);
     const notRead = new Set<string>();
     const wanted = versions.filter((v) => {
       if (!opts.skip(v.path)) return true;
@@ -259,7 +291,7 @@ export const readHistory: HistoryReader = async (root, opts) => {
     const tags = isPublic
       ? []
       : [...refs].filter(([ref]) => ref.startsWith("refs/tags/"));
-    const read = await objects(root, [
+    const read = await objects(git, root, [
       ...new Set([...wanted.map((v) => v.id), ...tags.map(([, id]) => id)]),
     ]);
     for (const { commit, path, id } of wanted) {
@@ -299,3 +331,6 @@ export const readHistory: HistoryReader = async (root, opts) => {
     return { error: e instanceof Error ? e.message : String(e) };
   }
 };
+
+/** The history check as Factory runs it. */
+export const readHistory: HistoryReader = historyReader();

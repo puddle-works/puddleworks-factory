@@ -8,7 +8,10 @@ The manager took decision Y346 (a) for the owner under AUTO-REC; the owner can
 still reverse it with Y346 b or Y346 c. Decision 4 is Y350 (c), taken the same
 way; the owner can reverse it with Y350 a or Y350 b.
 
-It ships in 2026.12.26.1, one release with ADR 0034.
+It ships in 2026.12.26.1, one release with ADR 0034. Decision 2 was narrowed for
+[puddleworks-factory#241](https://github.com/puddle-works/puddleworks-factory/issues/241)
+(Y366 a): only the history check's `ls-remote` and `fetch` keep global config,
+not its local reads.
 
 ## Context
 
@@ -35,16 +38,18 @@ proxy or a CA certificate store given by environment variables.
    no global, XDG or system config: none can hide a file from the clean check,
    with `core.excludesFile`, or run a command while git only reads, with
    `core.fsmonitor` or a `core.hooksPath` hook. That covers `round`, the commits
-   `visibility` and `readiness` check, `result`'s tie, and `result`'s check of a
-   replacement checkout (`targetDir`).
-2. The history check, which reaches origin, also gets these, each only when it
-   is set: `SSH_AUTH_SOCK`; `HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY` and
-   `ALL_PROXY`, in upper and lower case; `SSL_CERT_FILE` and `SSL_CERT_DIR`. It
-   keeps its own `GIT_TERMINAL_PROMPT=0` and `GIT_NO_REPLACE_OBJECTS=1`, and it
-   reads global, XDG and system config as git does, so an `insteadOf` or
-   credential helper set there still reaches origin. So does a `core.hooksPath`
-   hook or `core.fsmonitor` command set there: git still runs it for the history
-   check (Y351 a keeps global config for this check only).
+   `visibility` and `readiness` check, `result`'s tie, `result`'s check of a
+   replacement checkout (`targetDir`), and the history check's own local reads
+   (its status, log and object reads, #241, Y366 a).
+2. The two commands of the history check that reach origin, `git ls-remote` and
+   `git fetch`, also get these, each only when it is set: `SSH_AUTH_SOCK`;
+   `HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY` and `ALL_PROXY`, in upper and lower
+   case; `SSL_CERT_FILE` and `SSL_CERT_DIR`. The history check keeps its own
+   `GIT_TERMINAL_PROMPT=0` and `GIT_NO_REPLACE_OBJECTS=1`, and these two
+   commands read global, XDG and system config as git does (Y351 a, narrowed by
+   Y366 a), so an `insteadOf` or credential helper set there still reaches
+   origin. So does a `core.hooksPath` hook or `core.fsmonitor` command set
+   there, but only during these two commands.
 3. No `GIT_*` variable from the environment reaches git, so `GIT_SSH_COMMAND`
    and `GIT_ASKPASS` are dropped too.
 4. `pushCheck` keeps the builder's environment, but refuses, before any git runs
@@ -79,29 +84,31 @@ proxy or a CA certificate store given by environment variables.
   git and records nothing, and another checks `GIT_SSH_COMMAND` and
   `GIT_ASKPASS` are still allowed.
 - Because `HOME` passes through, the user's global git config (`~/.gitconfig`)
-  still reaches the history check, so a credential helper or `insteadOf` set
-  there still works for the fetch. Global, XDG and system git config don't apply
-  to the local reads (decision 1). That includes `safe.directory`, which git
-  honours only in those files, never in the checkout's own config. So when the
-  checkout belongs to another user, git refuses to read it ("detected dubious
-  ownership in repository"). The Factory's check can then show only git's last
-  line, which is git's suggestion to run
+  still reaches the history check's `ls-remote` and `fetch`, so a credential
+  helper or `insteadOf` set there still works for them. Global, XDG and system
+  git config don't apply to the local reads (decision 1). That includes
+  `safe.directory`, which git honours only in those files, never in the
+  checkout's own config. So when the checkout belongs to another user, git
+  refuses to read it ("detected dubious ownership in repository"). The Factory's
+  check can then show only git's last line, which is git's suggestion to run
   `git config --global --add safe.directory` and the checkout's path; that
   doesn't help here. Instead, run the Factory as the user who owns the checkout,
   or make a fresh clone as yourself and point the Factory at it. Likewise, a
   file ignored only in global config, such as `.DS_Store` or an editor's folder,
-  counts as uncommitted to the local reads, so `round` refuses to start and
-  `result`'s clean check refuses a published result, while `visibility`'s
-  uncommitted check, which goes through the history check's git, still hides it:
-  ignore it in the checkout's `.gitignore` or `.git/info/exclude`, or remove it.
+  counts as uncommitted to the local reads, so `round` refuses to start,
+  `result`'s clean check refuses a published result, and `visibility`'s
+  uncommitted check, which is one of the history check's local reads, lists it
+  (#241): ignore it in the checkout's `.gitignore` or `.git/info/exclude`, or
+  remove it.
 - Tests plant a global config that hides an untracked file, sets
   `core.fsmonitor` and sets `core.hooksPath`: the local reads' clean check still
   sees the file and neither command runs, while the history check still follows
-  a global `insteadOf`. The history check also still runs a global
-  `core.hooksPath` hook or `core.fsmonitor` command: with a planted global
-  config, its fetch ran a global hook. Someone who doesn't want a global hook or
-  fsmonitor command to run while the Factory checks history must unset it in
-  their global, XDG or system git config.
+  a global `insteadOf`. Since #241 a test plants a global hook, `core.fsmonitor`
+  and `core.excludesFile` for the history check: its local reads run neither and
+  see the ignored file, and its fetch still follows a global `insteadOf`. The
+  fetch and `ls-remote` may still run a global hook or `core.fsmonitor` command;
+  someone who doesn't want that must unset it in their global, XDG or system git
+  config.
 - ssh finds `~/.ssh` from the password database, not through `HOME`, so an ssh
   key or `~/.ssh/config` still works for the fetch whatever `HOME` is.
 - Someone who reaches origin only through `GIT_SSH_COMMAND` or `GIT_ASKPASS` in
