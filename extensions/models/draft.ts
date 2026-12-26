@@ -4862,7 +4862,8 @@ export const model = {
         "first in 2026.12.26.3, with this release's. When git refuses a " +
         "local checkout read because another user owns it, Factory now also " +
         "needs git's own advice line straight after the fatal line before " +
-        "saying so, so an echoed config value can't fake the refusal (#243). " +
+        "saying so, so an echoed config value no longer fakes the refusal, " +
+        "unless it is crafted to echo git's advice line too (#243). " +
         "On Windows with git 2.38 or later, and for a checkout whose path " +
         "holds a line break, the refusal shows git's own message. The test " +
         "helpers' git no longer reads GIT_CONFIG_COUNT or " +

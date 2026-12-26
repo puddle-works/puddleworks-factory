@@ -1785,6 +1785,27 @@ Deno.test("package: implement can record the spec again after a revision, and th
   );
 });
 
+// #246 review L3: the reviewer is given the revised spec when there is one,
+// and its absence doesn't stop the dispatch.
+Deno.test("package: code-review injects revised-spec, as an optional artifact", async () => {
+  const { definition } = parse(
+    await Deno.readTextFile(
+      new URL("docs/stagecraft/factory-build.yaml", ROOT),
+    ),
+  ) as {
+    definition: {
+      stages: Array<{
+        id: string;
+        work: { context?: { inject?: string[]; optional?: string[] } };
+      }>;
+    };
+  };
+  const context = definition.stages.find((s) => s.id === "code-review")!
+    .work.context!;
+  assertEquals(context.inject?.includes("revised-spec"), true, "inject");
+  assertEquals(context.optional?.includes("revised-spec"), true, "optional");
+});
+
 // Review F5, F6 (#228): the pr stage's push branch is walked by saved
 // scenarios, not only named in the text, and a push URL must be of its head.
 Deno.test("package: saved scenarios deliver by push, and refuse a PR and a push together", async () => {
