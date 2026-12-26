@@ -227,12 +227,25 @@ A request revised during a build kept version 1's app spec as the work item's
 `spec`, because only `intake` declared it (#226). The `pr` gate then compared
 the publish request with a spec the build no longer was of, and `code-review`
 pointed reviewers at the old file. `implement`, the stage every way back from
-`code-review` and `pr` re-enters, now declares `spec` too, so the lead records
-the revised app spec there before the next `change-summary`. The gate and the
-review prompt read the latest `spec`, so they follow. The definition file now
-holds 19 saved scenarios, counted from the file. The new one,
-`spec-revised-before-publish`, records a second spec at `implement` and expects
-a publish request that names the first to be refused.
+`code-review` and `pr` re-enters, declared `spec` too, so the lead recorded the
+revised app spec there before the next `change-summary`, and the gate and the
+review prompt read the latest `spec`. Since #246 (below), `implement` declares
+`revised-spec` instead, and the gate and the prompt read it when it was
+recorded. The definition file now holds 19 saved scenarios, counted from the
+file. The new one, `spec-revised-before-publish`, records a second spec at
+`implement` and expects a publish request that names the first to be refused.
+
+Corrected for
+[#246](https://github.com/puddle-works/puddleworks-factory/issues/246) (Y409 a):
+Stagecraft refuses a definition that declares one artifact name in two stages
+("artifact names are unique across the definition"), so it refuses the
+definition as published in 2026.12.25.2 and 2026.12.26.1, and the unpublished
+2026.12.26.2 build. `implement` now declares `revised-spec`, with `spec`'s
+schema, instead of `spec`. The `pr` gate and the `code-review` prompt read
+`revised-spec` when it was recorded and `spec` otherwise, and the saved scenario
+records `revised-spec`. A package test checks that no artifact name is declared
+by two stages; the signed-in Stagecraft validate of the exact head stays with
+the release check (Y408).
 
 ## Amendment: delivery by push
 

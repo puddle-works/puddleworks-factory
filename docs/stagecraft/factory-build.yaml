@@ -738,13 +738,14 @@ definition:
           Implement the approved plan. Commit the work, then record
           change-summary with the full SHA of the commit you want checked and
           reviewed. After rework, record it again for the new commit. If the
-          request was revised since intake, record spec again first, with the
-          revised app spec's path and SHA-256, so the review and the publish
-          request are of the spec this build now is.
+          request was revised since intake, record revised-spec first, with
+          the revised app spec's path and SHA-256 and the same name as spec,
+          so the review and the publish request are of the spec this build
+          now is.
         context:
           inject: [plan, plan-review]
       artifacts:
-        - name: spec
+        - name: revised-spec
           schema:
             type: object
             required: [name, source, digest]
@@ -1366,7 +1367,9 @@ definition:
             "specDir" in evidence["round"].payload ?
             evidence["round"].payload.specDir : "spec"
           spec: >-
-            "spec" in artifacts ? artifacts["spec"].payload.source :
+            "revised-spec" in artifacts ?
+            artifacts["revised-spec"].payload.source : "spec" in artifacts ?
+            artifacts["spec"].payload.source :
             "no app spec: a recipe or workflow for an existing method"
           scope: >-
             evidence["round"].payload.round >= 2 ?
@@ -1377,8 +1380,17 @@ definition:
             "Review the whole repo."
         context:
           inject:
-            [plan, change-summary, checks, quality, quality-waiver, spec, round]
-          optional: [quality, quality-waiver, spec]
+            [
+              plan,
+              change-summary,
+              checks,
+              quality,
+              quality-waiver,
+              spec,
+              revised-spec,
+              round,
+            ]
+          optional: [quality, quality-waiver, spec, revised-spec]
       artifacts:
         - name: code-review
           kind: findings
@@ -1647,8 +1659,9 @@ definition:
                   artifacts["publish-request"].payload.visibility ==
                   evidence["visibility-choice"].payload.visibility &&
                   artifacts["publish-request"].payload.specDigest ==
-                  ("spec" in artifacts ? artifacts["spec"].payload.digest :
-                  null))
+                  ("revised-spec" in artifacts ?
+                  artifacts["revised-spec"].payload.digest : "spec" in
+                  artifacts ? artifacts["spec"].payload.digest : null))
                 message: >-
                   the publish request must name the reviewed commit and
                   version, the PR or pushed commit and its head, the chosen visibility and the
@@ -2853,7 +2866,7 @@ scenarios:
       - { "expect": { "stage": "pr" } }
 
   - scenario: spec-revised-before-publish
-    description: "The request is revised to version 2 after its spec was agreed at intake. implement records the revised spec, and the publish request must name its digest: one that names version 1's is refused, so the gate checks the spec this build now is (#226)."
+    description: "The request is revised to version 2 after its spec was agreed at intake. implement records the revised spec as revised-spec, and the publish request must name its digest: one that names version 1's is refused, so the gate checks the spec this build now is (#226, #246)."
     steps:
       - {
           "record": { "artifact": "spec" },
@@ -2911,7 +2924,7 @@ scenarios:
       - { "approve": "plan-approval" }
       - { "move": "approve" }
       - {
-          "record": { "artifact": "spec" },
+          "record": { "artifact": "revised-spec" },
           "payload": {
             "name": "tide-times",
             "source": "/specs/tide-times.v2.json",

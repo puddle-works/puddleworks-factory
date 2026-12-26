@@ -1006,6 +1006,32 @@ async function stagecraft() {
   return { text, stage, prompt };
 }
 
+// puddleworks-factory#246: Stagecraft refuses a definition that declares one
+// artifact name in two stages ("artifact names are unique across the
+// definition"). Signed out, this applies the same rule to the shipped file.
+Deno.test("package: each artifact name is declared by one stage only", async () => {
+  const { definition } = parse(
+    await Deno.readTextFile(
+      new URL("docs/stagecraft/factory-build.yaml", ROOT),
+    ),
+  ) as {
+    definition: {
+      stages: Array<{ id: string; artifacts?: Array<{ name: string }> }>;
+    };
+  };
+  const owners = new Map<string, string[]>();
+  for (const s of definition.stages) {
+    for (const a of s.artifacts ?? []) {
+      owners.set(a.name, [...(owners.get(a.name) ?? []), s.id]);
+    }
+  }
+  assertEquals(owners.size > 0, true, "the definition declares artifacts");
+  assertEquals(
+    [...owners].filter(([, ids]) => ids.length > 1),
+    [],
+  );
+});
+
 // puddleworks-factory#174: a field named matchesChoice was read as "does the
 // manifest say the choice", though a failed required check also makes it false.
 Deno.test("package: the visibility stage's yes/no is named and explained for both things it says", async () => {
@@ -1680,6 +1706,8 @@ Deno.test("package: Driving Stagecraft covers the extend route, and counts the d
 
 // puddleworks-factory#226: after a mid-build revision the work item's spec
 // follows the revised app spec, so the publish gate and the reviewers see it.
+// #246 (Y409 a): implement records it as revised-spec, since Stagecraft
+// refuses a second stage declaring spec, and the readers prefer it.
 Deno.test("package: implement can record the spec again after a revision, and the publish gate checks it", async () => {
   type Stage = {
     id: string;
@@ -1694,28 +1722,33 @@ Deno.test("package: implement can record the spec again after a revision, and th
     definition: { stages: Stage[] };
     scenarios: Array<{ scenario: string; steps: Step[] }>;
   };
-  const spec = (id: string) =>
+  const declared = (id: string, name: string) =>
     definition.definition.stages.find((s) => s.id === id)?.artifacts?.find(
-      (a) => a.name === "spec",
+      (a) => a.name === name,
     );
-  assertEquals(spec("implement")?.schema, spec("intake")?.schema);
-  // A scenario records a second spec after the plan is approved, and refuses
-  // a publish request that names the first.
+  assertEquals(declared("implement", "spec"), undefined);
+  assertEquals(
+    declared("implement", "revised-spec")?.schema,
+    declared("intake", "spec")?.schema,
+  );
+  // A scenario records the spec at intake and revised-spec after the plan is
+  // approved, and refuses a publish request that names the first.
+  const artifact = (st: Step) =>
+    (st.record as { artifact?: string } | undefined)?.artifact;
   const revised = definition.scenarios.find((s) => {
-    const specs = s.steps.flatMap((st, i) =>
-      (st.record as { artifact?: string } | undefined)?.artifact === "spec"
-        ? [i]
-        : []
-    );
+    const first = s.steps.findIndex((st) => artifact(st) === "spec");
+    const again = s.steps.findIndex((st) => artifact(st) === "revised-spec");
     const approve = s.steps.findIndex((st) => st.move === "approve");
-    return specs.length === 2 && approve >= 0 && specs[1] > approve;
+    return first >= 0 && approve > first && again > approve;
   });
   assertEquals(revised !== undefined, true, "a scenario revises the spec");
   const steps = revised!.steps;
   const digest = (st: Step) => (st.payload as { digest: string }).digest;
-  const specs = steps.filter((st) =>
-    (st.record as { artifact?: string } | undefined)?.artifact === "spec"
-  );
+  const specs = [
+    steps.find((st) => artifact(st) === "spec")!,
+    steps.find((st) => artifact(st) === "revised-spec")!,
+  ];
+  assertEquals(digest(specs[0]) !== digest(specs[1]), true);
   const requests = steps.flatMap((st, i) =>
     (st.record as { artifact?: string } | undefined)?.artifact ===
         "publish-request"
@@ -1735,7 +1768,20 @@ Deno.test("package: implement can record the spec again after a revision, and th
   const flat = (await section("Driving Stagecraft")).replace(/\s+/g, " ");
   assertStringIncludes(
     flat,
-    "record `spec` again at `implement`, with the revised app spec's absolute path and its `sha256sum`",
+    "record `revised-spec` at `implement`, with the revised app spec's absolute path and its `sha256sum`",
+  );
+  // The readers prefer the revised spec, and fall back to intake's.
+  const text = await Deno.readTextFile(
+    new URL("docs/stagecraft/factory-build.yaml", ROOT),
+  );
+  const flatDef = text.replace(/\s+/g, " ");
+  assertStringIncludes(
+    flatDef,
+    `"revised-spec" in artifacts ? artifacts["revised-spec"].payload.source : "spec" in artifacts ? artifacts["spec"].payload.source :`,
+  );
+  assertStringIncludes(
+    flatDef,
+    `("revised-spec" in artifacts ? artifacts["revised-spec"].payload.digest : "spec" in artifacts ? artifacts["spec"].payload.digest : null)`,
   );
 });
 

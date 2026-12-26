@@ -2019,16 +2019,19 @@ every required check of step 9 passes. It is `false` when either fails, even
 when the manifest says the choice: a public choice with a failed `secrets` check
 is `false`, and `change` takes it back to `implement`.
 
-**A request revised during the build.** The work item's `spec` is what the
-`pr` stage's gate compares the publish request's `specDigest` with, and the file
-`code-review` gives the reviewer, so it must follow a revision. Once the revise
-workflow has run, take the work item to `implement`: `revise` from
+**A request revised during the build.** The work item's spec is what the `pr`
+stage's gate compares the publish request's `specDigest` with, and the file
+`code-review` gives the reviewer, so it must follow a revision. Both read
+`revised-spec` when the work item has one, and intake's `spec` otherwise. Once
+the revise workflow has run, take the work item to `implement`: `revise` from
 `code-review`, `rework` from `pr` (both manual, so on the user's word), or carry
 on when it gets there from an earlier stage. There, before `change-summary`,
-record `spec` again at `implement`, with the revised app spec's absolute path
+record `revised-spec` at `implement`, with the revised app spec's absolute path
 and its `sha256sum` (`W/spec/app-spec.json`, or `OUTCOME` for `extend`), and
-the same `name`. Then check, review and ask as usual: the publish request names
-that digest, and one that still names the old spec is refused.
+the same `name` as `spec`. `implement` doesn't declare `spec`: Stagecraft
+refuses a definition where two stages declare one artifact name (#246). Then
+check, review and ask as usual: the publish request names that digest, and one
+that still names the old spec is refused.
 
 **A ninth review round.** Run rounds up to the eighth without asking, as step
 10 does. When the round workflow says `Round 9 would pass the limit`, ask the
