@@ -94,6 +94,17 @@ export const ReuseSchema = z.object({
   recordedAt: z.iso.datetime(),
 });
 
+/**
+ * Which factory builds a request, from its outcome spec's
+ * specification.change (lib/prefill.ts, ADR 0036).
+ */
+export const RouteSchema = z.object({
+  change: z.enum(["new", "update", "unknown"]),
+  extension: z.string().nullable(),
+  /** The extension being updated has no factory of its own yet. */
+  needsOwnFactory: z.boolean(),
+});
+
 export const PrefillSchema = z.object({
   /** The app name the starter suggests. */
   name: z.string(),
@@ -111,11 +122,7 @@ export const PrefillSchema = z.object({
    * Which factory builds it, from the outcome spec's specification.change
    * (lib/prefill.ts). Absent on records written before the field.
    */
-  route: z.object({
-    change: z.enum(["new", "update", "unknown"]),
-    extension: z.string().nullable(),
-    needsOwnFactory: z.boolean(),
-  }).optional(),
+  route: RouteSchema.optional(),
   prefilledAt: z.iso.datetime(),
 });
 
@@ -357,6 +364,12 @@ export const LaterRequestSchema = z.object({
    * published is that request's work, whatever is being built.
    */
   published: z.string().optional(),
+  /**
+   * Which factory builds it, from its outcome spec's specification.change;
+   * for an update, that the extension needs a factory of its own. Absent on
+   * records written before the field.
+   */
+  route: RouteSchema.optional(),
 });
 
 /**

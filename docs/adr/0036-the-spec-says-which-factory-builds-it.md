@@ -42,10 +42,17 @@ it needs one:
 
 - `prefill` records a `route` (`change`, `extension`, `needsOwnFactory`) in its
   `prefill` resource and warns that the starter is not for a new app.
+- `extend` and `revise` record the same `route` on the request's entry in the
+  app's `requests` resource, so the update path has the record too, though it
+  never runs `prefill`.
 - `extend`'s change plan opens with **Which factory builds it**, kept in the
-  extension's repo with the request.
-- The `factory-build` skill passes an update's extension to `assess` as
-  `extend`, and its final report says the extension needs a factory of its own.
+  extension's repo with the request. It compares the spec's extension with the
+  app's whole package name, scope included.
+- The `factory-build` skill passes an update's extension to `assess` as `extend`
+  when it is in one of our collectives. When it isn't, or `assess` refuses it,
+  the skill shows the reason and asks the user which extension the request
+  changes, rather than stop. Its final report says the extension needs a factory
+  of its own.
 
 Since no extension has a factory of its own yet, Factory treats every update
 this way. It doesn't guess how to find one.
@@ -68,4 +75,5 @@ choose.
 - `assess` doesn't read the field itself. The skill passes it as `extend`, so an
   exact fit elsewhere still wins and the user still decides on the verdict.
 - `revise`'s change plan has no **Which factory builds it** section. A revision
-  is of a request the app already has, so the skill's report says it instead.
+  is of a request the app already has, so its `requests` entry and the skill's
+  report say it instead.

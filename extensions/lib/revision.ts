@@ -387,13 +387,17 @@ function kindsOfChange(at: ChangeAt): string[] {
  * The plan's lines on which factory builds the request, from the outcome
  * spec's specification.change; none when the spec doesn't say.
  */
-function factorySection(name: string, now: OutcomeSpec): string[] {
+function factorySection(
+  name: string,
+  extension: string | undefined,
+  now: OutcomeSpec,
+): string[] {
   const route = routeOf(now);
   if (route.change === "unknown") return [];
   const text = route.change === "new"
     ? `The spec says this request is for a new extension, not a change to ${name}. ` +
       "Agree with the user whether to build a new app instead before planning."
-    : route.extension!.split("/")[1] !== name
+    : route.extension !== extension
     ? `The spec says this request updates ${route.extension}, not ${name}. ` +
       "Agree with the user which extension it changes before planning."
     : `The spec says this request updates ${route.extension}. ` +
@@ -405,7 +409,8 @@ function factorySection(name: string, now: OutcomeSpec): string[] {
  * The plan, as Markdown, for a later request that changes an app another
  * request built: what the request asks for, what the app is today, where the
  * change goes, what must stay compatible, the app's invariants, and what that
- * means for the builder. `app` is the app's own spec as it stands; `at` is
+ * means for the builder. `app` is the app's own spec as it stands, with its
+ * package name; `at` is
  * step 2's assessment, or null when none was named; `profile` is the app's
  * builder profile, or null for an app with none.
  */
@@ -416,6 +421,8 @@ export function extensionPlan(
     outOfScope: string[];
     inputs?: string[];
     settings?: string[];
+    /** The app's package, `@<scope>/<name>`, to compare with the spec's change. */
+    extension?: string;
   },
   now: OutcomeSpec,
   at: ChangeAt | null = null,
@@ -436,7 +443,7 @@ export function extensionPlan(
     "it, and everything the app does for the requests before this one must " +
     "keep working.",
     "",
-    ...factorySection(name, now),
+    ...factorySection(name, app.extension, now),
     "## What the request asks for",
     "",
     `Problem: ${s.problemStatement}`,

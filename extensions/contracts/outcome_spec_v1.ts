@@ -24,8 +24,8 @@ const ChangeSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("new") }),
   z.object({
     kind: z.literal("update"),
-    extension: z.string().regex(/^@[a-z0-9-]+\/[a-z0-9-]+$/, {
-      message: "must be an extension's name, @<scope>/<name>",
+    extension: z.string().regex(/^@[a-z0-9-]+(\/[a-z0-9-]+)+$/, {
+      message: "must be an extension's name, such as @<scope>/<name>",
     }),
   }),
 ]);

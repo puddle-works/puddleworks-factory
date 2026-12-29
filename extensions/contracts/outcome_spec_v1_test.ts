@@ -170,6 +170,7 @@ Deno.test("outcome-spec: a change is new, or an update naming its extension", ()
     const change of [
       { kind: "new" },
       { kind: "update", extension: "@puddleworks/stock-count" },
+      { kind: "update", extension: "@puddleworks/stock/count" },
     ]
   ) {
     const spec = structuredClone(EXAMPLE);
@@ -184,6 +185,7 @@ Deno.test("outcome-spec: a change is new, or an update naming its extension", ()
     const change of [
       { kind: "update" },
       { kind: "update", extension: "stock-count" },
+      { kind: "update", extension: "@puddleworks/" },
       { kind: "update", extension: "@puddleworks/Stock count" },
       { kind: "rewrite" },
       "update",

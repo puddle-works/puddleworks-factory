@@ -772,6 +772,19 @@ Deno.test("package: the reviewers setting is subagent by default, or herdr, and 
   );
 });
 
+// ADR 0036: an update is never refused. When assess can't take its extension,
+// the skill asks the user rather than stop.
+Deno.test("package: step 2 passes an update's extension to assess, and asks rather than stop when it can't", async () => {
+  const flat = (await section("Step 2:")).replace(/\s+/g, " ");
+  for (
+    const want of [
+      "`--input extend=EXT` when `EXT`'s scope is `$COLLECTIVE`",
+      "don't stop the build: show the user assess's reason",
+      "ask which extension the request changes",
+    ]
+  ) assertStringIncludes(flat, want);
+});
+
 /** One of the skill's sections, from its heading to the next ## heading. */
 async function section(heading: string): Promise<string> {
   const skill = await Deno.readTextFile(SKILL);

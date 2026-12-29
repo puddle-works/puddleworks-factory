@@ -154,6 +154,9 @@ Deno.test("prefill: records an update's route, and that its extension needs a fa
       model.resources.prefill.schema.safeParse(w.data).success,
       true,
     );
+    // A record written before the field still parses.
+    const { route: _route, ...old } = w.data;
+    assertEquals(model.resources.prefill.schema.safeParse(old).success, true);
     // A change added after the agreement isn't the specification agreed.
     outcome.specification.change = { kind: "new" };
     await assertRejects(

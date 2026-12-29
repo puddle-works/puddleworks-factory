@@ -444,6 +444,28 @@ Deno.test("extend: records the request as the one being built, and leaves the fi
   });
 });
 
+// ADR 0036: an update to this app, which has no factory of its own, is
+// built here; the plan says so and the record says it needs one.
+Deno.test("extend: an update says the app has no factory of its own, in the plan and the record", async () => {
+  await withApp("flat", async (dir, ctx) => {
+    const pkg = `@puddleworks/${NAME}`;
+    await run(ctx, {
+      outcomeSpec: await requestB((b) => {
+        b.specification.change = { kind: "update", extension: pkg };
+      }),
+    });
+    const plan = await Deno.readTextFile(`${dir}/${B_DIR}/change-plan.v1.md`);
+    assertStringIncludes(plan, "## Which factory builds it");
+    assertStringIncludes(plan, `${pkg} has no factory of its own yet`);
+    const entry = requests(ctx).requests[0] as Record<string, unknown>;
+    assertEquals(entry.route, {
+      change: "update",
+      extension: pkg,
+      needsOwnFactory: true,
+    });
+  });
+});
+
 Deno.test("extend: an app built from an app spec alone has no first request to move", async () => {
   await withApp("none", async (dir, ctx) => {
     await run(ctx, { outcomeSpec: await requestB() });

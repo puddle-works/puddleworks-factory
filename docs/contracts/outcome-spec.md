@@ -62,28 +62,28 @@ app that several requests change keeps them apart.
 
 ## Shape
 
-| Field                                   | Meaning                                                                                                                          |
-| --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| `format`                                | Always `puddleworks.dev/outcome-spec/v1`                                                                                         |
-| `request`                               | `id`, `title`, `initialDescription`, `currentProcess`, and `url`                                                                 |
-| `request.url`                           | The page where the request was discussed and agreed; an `http` or `https` URL                                                    |
-| `request.requestedPhrase`               | Optional. The phrase the recipe must answer as asked, when a router raised the request                                           |
-| `specification.version`                 | Which agreed version this is; a positive whole number                                                                            |
-| `specification.changeSummary`           | Optional. Why this version differs from the one before, as the revision said; missing on version 1 and on older exports          |
-| `specification`                         | `problemStatement`, `desiredOutcome`, `scope.in`, `scope.out`, `constraints`, `assumptions`, `acceptanceCriteria` (`id`, `text`) |
-| `specification.kind`                    | Optional. `recipe` (a chat recipe) or `app`; none means `recipe`, as on every spec agreed before kinds                           |
-| `specification.risk`                    | Optional. `low`, `medium` or `high`                                                                                              |
-| `specification.complexity`              | Optional. `small` or `large`                                                                                                     |
-| `specification.security`                | Optional. Security points agreed, as a list of text                                                                              |
-| `specification.approvers`               | Optional. Who must approve, as a list of text                                                                                    |
-| `specification.environment`             | Optional. Where it runs, as text                                                                                                 |
-| `specification.operationalExpectations` | Optional. How it is expected to run, as a list of text                                                                           |
-| `specification.recipe`                  | Optional. `examples` (`phrase`, `answer`), `pieces`, `whenEmpty`, `candidateExtensions`                                          |
-| `specification.change`                  | Optional. `kind`: `new` (a new extension) or `update`, with `extension`, the `@<scope>/<name>` it changes; none means unknown    |
-| `agreement`                             | `agreedBy` (`name`, `email`), `agreedAt`, and `specHash`, which is not empty                                                     |
-| `participants`                          | `name`, `email` and `role` of everyone involved                                                                                  |
-| `openQuestions`                         | `question`, `askedBy`, `askedAt`; empty when nothing is open                                                                     |
-| `exportedAt`                            | When the file was exported                                                                                                       |
+| Field                                   | Meaning                                                                                                                                          |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `format`                                | Always `puddleworks.dev/outcome-spec/v1`                                                                                                         |
+| `request`                               | `id`, `title`, `initialDescription`, `currentProcess`, and `url`                                                                                 |
+| `request.url`                           | The page where the request was discussed and agreed; an `http` or `https` URL                                                                    |
+| `request.requestedPhrase`               | Optional. The phrase the recipe must answer as asked, when a router raised the request                                                           |
+| `specification.version`                 | Which agreed version this is; a positive whole number                                                                                            |
+| `specification.changeSummary`           | Optional. Why this version differs from the one before, as the revision said; missing on version 1 and on older exports                          |
+| `specification`                         | `problemStatement`, `desiredOutcome`, `scope.in`, `scope.out`, `constraints`, `assumptions`, `acceptanceCriteria` (`id`, `text`)                 |
+| `specification.kind`                    | Optional. `recipe` (a chat recipe) or `app`; none means `recipe`, as on every spec agreed before kinds                                           |
+| `specification.risk`                    | Optional. `low`, `medium` or `high`                                                                                                              |
+| `specification.complexity`              | Optional. `small` or `large`                                                                                                                     |
+| `specification.security`                | Optional. Security points agreed, as a list of text                                                                                              |
+| `specification.approvers`               | Optional. Who must approve, as a list of text                                                                                                    |
+| `specification.environment`             | Optional. Where it runs, as text                                                                                                                 |
+| `specification.operationalExpectations` | Optional. How it is expected to run, as a list of text                                                                                           |
+| `specification.recipe`                  | Optional. `examples` (`phrase`, `answer`), `pieces`, `whenEmpty`, `candidateExtensions`                                                          |
+| `specification.change`                  | Optional. `kind`: `new` (a new extension) or `update`, with `extension`, the `@<scope>/<name>` it changes (nested names too); none means unknown |
+| `agreement`                             | `agreedBy` (`name`, `email`), `agreedAt`, and `specHash`, which is not empty                                                                     |
+| `participants`                          | `name`, `email` and `role` of everyone involved                                                                                                  |
+| `openQuestions`                         | `question`, `askedBy`, `askedAt`; empty when nothing is open                                                                                     |
+| `exportedAt`                            | When the file was exported                                                                                                                       |
 
 `request.requestedPhrase`, `specification.kind` and `specification.recipe` are
 optional, and so are `risk`, `complexity`, `security`, `approvers`,
@@ -131,8 +131,12 @@ that the extension has no factory of its own yet and records that it needs one:
   factory builds it**: the extension has no factory of its own yet and needs
   one. When the spec names another extension than the one being changed, or says
   `new`, the plan says to agree with the user which it is before planning.
-- The skill's step 2 passes an update's extension to `assess` as `extend`, and
-  step 13 reports that the extension needs a factory of its own.
+- `extend` and `revise` record the same `route` on the request's entry in the
+  app's `requests` resource.
+- The skill's step 2 passes an update's extension to `assess` as `extend` when
+  it is in one of our collectives, and asks the user rather than stop when it
+  isn't or `assess` refuses it. Step 13 reports that the extension needs a
+  factory of its own.
 
 ## Changing the contract
 

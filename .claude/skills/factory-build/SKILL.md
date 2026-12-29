@@ -433,7 +433,12 @@ anyone else's, still wins, since it builds no code. When you know the request
 changes one of our own extensions that is already built but no method of it
 was a candidate, add `--input extend=$COLLECTIVE/NAME`, with `NAME` that app's
 name. For a spec whose `specification.change` is `update EXT` (see Input), add
-`--input extend=EXT`: the spec says which extension it changes. With home candidates, `extend` must name one of them. An extension outside
+`--input extend=EXT` when `EXT`'s scope is `$COLLECTIVE` or one the model's
+`ourCollectives` lists: the spec says which extension it changes. When it is
+outside them, or assess refuses `EXT` because the home candidates name another
+extension, don't stop the build: show the user assess's reason, or that `EXT`
+isn't in one of our collectives, and ask which extension the request changes,
+as Input says for a spec and user that differ. With home candidates, `extend` must name one of them. An extension outside
 our collectives (`$COLLECTIVE` and any the model's `ourCollectives` lists) is
 refused. Show the user the verdict,
 its reason, the recipe each phrase matched and each candidate with the checks it

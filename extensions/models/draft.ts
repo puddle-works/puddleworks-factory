@@ -61,7 +61,7 @@ import {
   sourceLabel,
   type SpecIo,
 } from "../lib/spec_source.ts";
-import { prefillAppSpec, slugFrom } from "../lib/prefill.ts";
+import { prefillAppSpec, routeOf, slugFrom } from "../lib/prefill.ts";
 import {
   assess,
   CandidateSchema,
@@ -5955,6 +5955,7 @@ export const model = {
                 ),
                 targetDir: root,
                 recordedAt,
+                route: routeOf(now),
                 ...(onRecord && entry?.published !== undefined
                   ? { published: entry.published }
                   : {}),
@@ -6193,6 +6194,7 @@ export const model = {
               ),
               targetDir: root,
               recordedAt: new Date().toISOString(),
+              route: routeOf(now),
               // Started again where its folder is missing: what was
               // published at this version and hash still is.
               ...(met && entry?.published !== undefined
@@ -6221,6 +6223,7 @@ export const model = {
                 settings: (checked.spec.specification.settings ?? []).map((
                   x,
                 ) => x.name),
+                extension: draft.data.modelType,
                 // The plan goes in the app's repo, so it shows the request's
                 // text without people in it, as the copy beside it does.
               },

@@ -218,7 +218,11 @@ Deno.test("revision: the plan for another request says where the change goes, wh
 // BUILD-TARGET a: the plan says which factory builds the request, from
 // specification.change, and says nothing when the spec doesn't say.
 Deno.test("revision: the plan for another request says which factory builds it", () => {
-  const app = { purpose: "Count.", outOfScope: [] };
+  const app = {
+    purpose: "Count.",
+    outOfScope: [],
+    extension: "@puddleworks/stock",
+  };
   const b = structuredClone(V1);
   b.request.id = "req-b";
   const section = (plan: string) =>
@@ -241,6 +245,12 @@ Deno.test("revision: the plan for another request says which factory builds it",
   const other = section(extensionPlan("stock", app, b));
   assertStringIncludes(other, "updates @puddleworks/till, not stock");
   assertEquals(other.includes("no factory of its own"), false, other);
+
+  // The same name in another scope is another extension.
+  b.specification.change = { kind: "update", extension: "@other/stock" };
+  const scope = section(extensionPlan("stock", app, b));
+  assertStringIncludes(scope, "updates @other/stock, not stock");
+  assertEquals(scope.includes("no factory of its own"), false, scope);
 
   b.specification.change = { kind: "new" };
   const fresh = section(extensionPlan("stock", app, b));
