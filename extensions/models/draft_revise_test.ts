@@ -846,7 +846,14 @@ Deno.test("revise: a later request's new version goes to its own folder, entry a
     const appBefore = JSON.parse(
       await Deno.readTextFile(`${dir}/spec/app-spec.json`),
     );
-    await run(ctx, { outcomeSpec: await requestB(2) });
+    // ADR 0036: version 2 says it updates the app, and revise records it.
+    const v2 = JSON.parse(await requestB(2));
+    v2.specification.change = {
+      kind: "update",
+      extension: `@puddleworks/${NAME}`,
+    };
+    v2.agreement.specHash = await outcomeSpecHash(v2);
+    await run(ctx, { outcomeSpec: JSON.stringify(v2) });
     const b = `${dir}/spec/requests/${B_ID}`;
     assertEquals(
       [...Deno.readDirSync(b)].map((e) => e.name).sort(),
@@ -875,6 +882,11 @@ Deno.test("revise: a later request's new version goes to its own folder, entry a
     assertEquals(recorded.building, B_ID);
     assertEquals(recorded.requests[0].source.version, 2);
     assertEquals(recorded.requests[0].examples, ["send orders v2"]);
+    assertEquals((recorded.requests[0] as Record<string, unknown>).route, {
+      change: "update",
+      extension: `@puddleworks/${NAME}`,
+      needsOwnFactory: true,
+    });
     await assertRejects(
       () => requestB(2).then((b2) => run(ctx, { outcomeSpec: b2 })),
       Error,
