@@ -2,12 +2,13 @@
 
 ## Status
 
-Accepted (2026-12-29), as the owner's answer BUILD-TARGET a: Capture adds an
-optional field to the agreed spec, and Factory reads it to route the build. The
-owner added that an existing extension may not have a factory yet. Capture adds
-the field in its own repository; this records Factory's side. How Factory knows
-which extensions have a factory of their own follows the owner's answer Y1588 a,
-the same day. It is not released yet.
+Decided by the owner's answers BUILD-TARGET (a) and Y1588 (a), 29 Dec 2026. For
+BUILD-TARGET the owner wrote "BUILD-TARGETa - keep in mind that the existing
+extension may not yet have a factory"; Y1588 (a) came through the owner's "Rec".
+Capture adds an optional field to the agreed spec, and Factory reads it to route
+the build. Capture adds the field in its own repository; this records Factory's
+side. How Factory knows which extensions have a factory of their own follows
+Y1588 (a). It ships in 2026.12.29.1.
 
 ## Context
 
