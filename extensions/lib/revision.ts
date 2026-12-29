@@ -9,6 +9,7 @@
 import type { OutcomeSpec } from "../contracts/outcome_spec_v1.ts";
 import { requestDir } from "./requests.ts";
 import { FIT_CHECK_TEXT, FIT_CHECKS } from "./assess.ts";
+import { noFactoryYet, routeOf } from "./prefill.ts";
 import type { FactoryProfile } from "../contracts/factory_profile_v1.ts";
 
 /**
@@ -383,6 +384,24 @@ function kindsOfChange(at: ChangeAt): string[] {
 }
 
 /**
+ * The plan's lines on which factory builds the request, from the outcome
+ * spec's specification.change; none when the spec doesn't say.
+ */
+function factorySection(name: string, now: OutcomeSpec): string[] {
+  const route = routeOf(now);
+  if (route.change === "unknown") return [];
+  const text = route.change === "new"
+    ? `The spec says this request is for a new extension, not a change to ${name}. ` +
+      "Agree with the user whether to build a new app instead before planning."
+    : route.extension!.split("/")[1] !== name
+    ? `The spec says this request updates ${route.extension}, not ${name}. ` +
+      "Agree with the user which extension it changes before planning."
+    : `The spec says this request updates ${route.extension}. ` +
+      `${noFactoryYet(route.extension!)} Say so when you report the build.`;
+  return ["## Which factory builds it", "", text, ""];
+}
+
+/**
  * The plan, as Markdown, for a later request that changes an app another
  * request built: what the request asks for, what the app is today, where the
  * change goes, what must stay compatible, the app's invariants, and what that
@@ -417,6 +436,7 @@ export function extensionPlan(
     "it, and everything the app does for the requests before this one must " +
     "keep working.",
     "",
+    ...factorySection(name, now),
     "## What the request asks for",
     "",
     `Problem: ${s.problemStatement}`,

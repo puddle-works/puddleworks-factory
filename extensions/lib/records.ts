@@ -107,6 +107,15 @@ export const PrefillSchema = z.object({
   toDecide: z.array(z.string()),
   /** Things in the outcome spec to sort out before building. */
   warnings: z.array(z.string()),
+  /**
+   * Which factory builds it, from the outcome spec's specification.change
+   * (lib/prefill.ts). Absent on records written before the field.
+   */
+  route: z.object({
+    change: z.enum(["new", "update", "unknown"]),
+    extension: z.string().nullable(),
+    needsOwnFactory: z.boolean(),
+  }).optional(),
   prefilledAt: z.iso.datetime(),
 });
 

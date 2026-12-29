@@ -13,6 +13,7 @@ import {
   assertStringIncludes,
 } from "jsr:@std/assert@1.0.19";
 import { model } from "./draft.ts";
+import { outcomeSpecHash } from "../lib/spec_source.ts";
 
 const OUTCOME_TEXT = await Deno.readTextFile(
   new URL("../../docs/contracts/outcome-spec.v1.example.json", import.meta.url),
@@ -119,6 +120,50 @@ Deno.test("prefill: records what is left to decide in a prefill resource", async
     assertEquals(
       model.resources.prefill.schema.safeParse(w.data).success,
       true,
+    );
+  });
+});
+
+// BUILD-TARGET a: the record says which factory builds an agreed update, and
+// that the extension needs one of its own; specHash covers the change.
+Deno.test("prefill: records an update's route, and that its extension needs a factory", async () => {
+  await inTempDir(async (dir) => {
+    const outcome = JSON.parse(OUTCOME_TEXT);
+    outcome.specification.change = {
+      kind: "update",
+      extension: "@puddleworks/stock-count",
+    };
+    outcome.agreement.specHash = await outcomeSpecHash(outcome);
+    const ctx = makeContext();
+    const out = `${dir}/app-spec.json`;
+    await model.methods.prefill.execute(
+      args(out, { outcomeSpec: JSON.stringify(outcome) }),
+      ctx,
+    );
+    const [w] = ctx.writes;
+    assertEquals(w.data.route, {
+      change: "update",
+      extension: "@puddleworks/stock-count",
+      needsOwnFactory: true,
+    });
+    assertStringIncludes(
+      (w.data.warnings as string[]).join(" "),
+      "has no factory of its own yet",
+    );
+    assertEquals(
+      model.resources.prefill.schema.safeParse(w.data).success,
+      true,
+    );
+    // A change added after the agreement isn't the specification agreed.
+    outcome.specification.change = { kind: "new" };
+    await assertRejects(
+      () =>
+        model.methods.prefill.execute(
+          args(`${dir}/b.json`, { outcomeSpec: JSON.stringify(outcome) }),
+          makeContext(),
+        ),
+      Error,
+      "is not the specification agreed",
     );
   });
 });

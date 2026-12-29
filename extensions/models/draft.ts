@@ -5138,7 +5138,7 @@ export const model = {
               "Pass overwrite=true to replace it.",
           );
         }
-        const { spec, toDecide, warnings } = prefillAppSpec(outcome);
+        const { spec, route, toDecide, warnings } = prefillAppSpec(outcome);
         // swamp keeps the name latest, so a draft could never be recorded
         // under it; refuse before the starter spec is written.
         if (spec.name === SWAMP_RESERVED_NAME) {
@@ -5151,6 +5151,7 @@ export const model = {
           source: spec.source,
           toDecide,
           warnings,
+          route,
           prefilledAt: new Date().toISOString(),
         });
         await writeFileIn(args.out, JSON.stringify(spec, null, 2) + "\n");

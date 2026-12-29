@@ -215,6 +215,38 @@ Deno.test("revision: the plan for another request says where the change goes, wh
   assertStringIncludes(bare, "## Invariants");
 });
 
+// BUILD-TARGET a: the plan says which factory builds the request, from
+// specification.change, and says nothing when the spec doesn't say.
+Deno.test("revision: the plan for another request says which factory builds it", () => {
+  const app = { purpose: "Count.", outOfScope: [] };
+  const b = structuredClone(V1);
+  b.request.id = "req-b";
+  const section = (plan: string) =>
+    plan.includes("## Which factory builds it")
+      ? plan.slice(
+        plan.indexOf("## Which factory builds it"),
+        plan.indexOf("## What the request asks for"),
+      )
+      : "";
+  assertEquals(section(extensionPlan("stock", app, b)), "");
+
+  b.specification.change = { kind: "update", extension: "@puddleworks/stock" };
+  const own = section(extensionPlan("stock", app, b));
+  assertStringIncludes(own, "updates @puddleworks/stock.");
+  assertStringIncludes(own, "@puddleworks/stock has no factory of its own yet");
+  assertStringIncludes(own, "needs a factory of its own");
+  assertStringIncludes(own, "Say so when you report the build.");
+
+  b.specification.change = { kind: "update", extension: "@puddleworks/till" };
+  const other = section(extensionPlan("stock", app, b));
+  assertStringIncludes(other, "updates @puddleworks/till, not stock");
+  assertEquals(other.includes("no factory of its own"), false, other);
+
+  b.specification.change = { kind: "new" };
+  const fresh = section(extensionPlan("stock", app, b));
+  assertStringIncludes(fresh, "for a new extension, not a change to stock");
+});
+
 Deno.test("revision: a request with no phrases or criteria says so in its plan", () => {
   const b = structuredClone(V1);
   b.specification.acceptanceCriteria = [];

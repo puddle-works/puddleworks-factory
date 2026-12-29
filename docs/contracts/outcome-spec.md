@@ -28,7 +28,8 @@ swamp workflow run @puddleworks/puddleworks-factory-prefill \
 It refuses to replace an existing `out`, which may hold the builder's edits,
 unless you pass `--input overwrite=true`. It records a `prefill` resource
 (`prefill-<name>`) listing what is left to decide (`toDecide`) and what to sort
-out first (`warnings`: open questions, no acceptance criteria).
+out first (`warnings`: open questions, no acceptance criteria, an update to an
+extension), and which factory builds it (`route`, below).
 
 | App spec field             | From the outcome spec                                             |
 | -------------------------- | ----------------------------------------------------------------- |
@@ -78,6 +79,7 @@ app that several requests change keeps them apart.
 | `specification.environment`             | Optional. Where it runs, as text                                                                                                 |
 | `specification.operationalExpectations` | Optional. How it is expected to run, as a list of text                                                                           |
 | `specification.recipe`                  | Optional. `examples` (`phrase`, `answer`), `pieces`, `whenEmpty`, `candidateExtensions`                                          |
+| `specification.change`                  | Optional. `kind`: `new` (a new extension) or `update`, with `extension`, the `@<scope>/<name>` it changes; none means unknown    |
 | `agreement`                             | `agreedBy` (`name`, `email`), `agreedAt`, and `specHash`, which is not empty                                                     |
 | `participants`                          | `name`, `email` and `role` of everyone involved                                                                                  |
 | `openQuestions`                         | `question`, `askedBy`, `askedAt`; empty when nothing is open                                                                     |
@@ -91,9 +93,11 @@ the app's own recipe and to check each example phrase reaches the app, but not
 its `candidateExtensions`. `kind` is `recipe` or `app`, and none means `recipe`.
 An `app` spec gets no recipe, even when it has one: `prefill` leaves it out and
 warns that it did, and the skill's last step says the outcome owner records an
-acceptance test, which releases an app in Capture, not a router test. All the
-other fields are required. A spec with another `format`, including an app spec,
-is refused by name.
+acceptance test, which releases an app in Capture, not a router test.
+`specification.change` is optional too: see
+[Which factory builds it](#which-factory-builds-it). All the other fields are
+required. A spec with another `format`, including an app spec, is refused by
+name.
 
 `agreement.specHash` is the SHA-256 of the specification as agreed: its JSON
 with keys sorted at every depth, without `version` and `changeSummary`, which
@@ -101,6 +105,34 @@ are added on export. It covers every other field of the specification, those
 Factory doesn't know included. Factory works it out again from the spec as it
 reads it, and refuses a spec whose hash differs: it was changed after it was
 agreed. Export it again rather than editing it.
+
+## Which factory builds it
+
+`specification.change` says whether the request is for a new extension or an
+update to one that is already published, and Factory reads it to choose who
+builds it ([ADR 0036](../adr/0036-the-spec-says-which-factory-builds-it.md)).
+Capture writes it, and `agreement.specHash` covers it like any other field.
+
+| `specification.change`                       | Who builds it                                                                              |
+| -------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| missing                                      | The main Factory, as before the field: unknown, not new                                    |
+| `{"kind": "new"}`                            | The main Factory, as a new app                                                             |
+| `{"kind": "update", "extension": "@s/name"}` | That extension's own factory; with none yet, the main Factory, in the extension's own repo |
+
+No extension has a factory of its own yet, so for now every update is built by
+the main Factory in the extension's own repo, through the skill's **Changing an
+app for another request** (or **Revising an app that is already built**, for a
+request the app already has). The build is not refused. Factory says clearly
+that the extension has no factory of its own yet and records that it needs one:
+
+- `prefill` records a `route` (`change`, `extension`, `needsOwnFactory`) in its
+  `prefill` resource, and warns that the starter is not for a new app.
+- `extend`'s change plan, the build plan for an update, opens with **Which
+  factory builds it**: the extension has no factory of its own yet and needs
+  one. When the spec names another extension than the one being changed, or says
+  `new`, the plan says to agree with the user which it is before planning.
+- The skill's step 2 passes an update's extension to `assess` as `extend`, and
+  step 13 reports that the extension needs a factory of its own.
 
 ## Changing the contract
 

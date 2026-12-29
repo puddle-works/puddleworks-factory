@@ -194,6 +194,55 @@ Deno.test("prefill: the example has nothing to warn about", () => {
   assertEquals(prefillAppSpec(OUTCOME).warnings, []);
 });
 
+// BUILD-TARGET a: specification.change says which factory builds it. No
+// extension has a factory of its own yet, so an update is built by the main
+// Factory in the extension's repo, and recorded as needing one.
+Deno.test("prefill: a spec with no change, or a new one, goes to the main Factory as before", () => {
+  const unknown = prefillAppSpec(OUTCOME);
+  assertEquals(unknown.route, {
+    change: "unknown",
+    extension: null,
+    needsOwnFactory: false,
+  });
+  const outcome = structuredClone(OUTCOME);
+  outcome.specification.change = { kind: "new" };
+  const fresh = prefillAppSpec(outcome);
+  assertEquals(fresh.route, {
+    change: "new",
+    extension: null,
+    needsOwnFactory: false,
+  });
+  assertEquals(fresh.warnings, []);
+  assertEquals(fresh.spec, unknown.spec);
+});
+
+Deno.test("prefill: an update says the extension has no factory yet and is changed in its own repo", () => {
+  const outcome = structuredClone(OUTCOME);
+  outcome.specification.change = {
+    kind: "update",
+    extension: "@puddleworks/stock-count",
+  };
+  const { route, warnings, spec } = prefillAppSpec(outcome);
+  assertEquals(route, {
+    change: "update",
+    extension: "@puddleworks/stock-count",
+    needsOwnFactory: true,
+  });
+  assertEquals(warnings.length, 1);
+  for (
+    const want of [
+      "updates @puddleworks/stock-count",
+      "build no new app",
+      "Changing an app for another request",
+      "@puddleworks/stock-count has no factory of its own yet",
+      "in @puddleworks/stock-count's own repo",
+      "needs a factory of its own",
+    ]
+  ) assertStringIncludes(warnings[0], want);
+  // The build isn't refused: the starter is written as before.
+  assertEquals(spec, prefillAppSpec(OUTCOME).spec);
+});
+
 Deno.test("slug: titles become slugs the app spec accepts", () => {
   const cases: Array<[string, string]> = [
     ["Weekly stock count", "weekly-stock-count"],

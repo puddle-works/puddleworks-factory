@@ -19,6 +19,17 @@ export const OUTCOME_SPEC_V1 = "puddleworks.dev/outcome-spec/v1";
 
 const PersonSchema = z.object({ name: z.string(), email: z.string() });
 
+/** A new extension, or an update to the one it names. */
+const ChangeSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("new") }),
+  z.object({
+    kind: z.literal("update"),
+    extension: z.string().regex(/^@[a-z0-9-]+\/[a-z0-9-]+$/, {
+      message: "must be an extension's name, @<scope>/<name>",
+    }),
+  }),
+]);
+
 /** One agreed outcome spec, as exported. */
 export const OutcomeSpecSchema = z.object({
   format: z.literal(OUTCOME_SPEC_V1),
@@ -65,6 +76,12 @@ export const OutcomeSpecSchema = z.object({
      * specs may have none.
      */
     recipe: RecipeSchema.optional(),
+    /**
+     * Whether the build makes a `new` extension or is an `update` to the
+     * published `extension` it names, `@<scope>/<name>`. Optional: older
+     * specs have none, and none means unknown, not new.
+     */
+    change: ChangeSchema.optional(),
   }),
   agreement: z.object({
     agreedBy: PersonSchema,

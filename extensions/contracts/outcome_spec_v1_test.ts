@@ -163,6 +163,40 @@ Deno.test("outcome-spec: a kind that isn't recipe or app is refused", () => {
   assertStringIncludes(problems[0], "specification.kind");
 });
 
+// BUILD-TARGET a: Capture records whether a build is new or an update, and
+// which extension an update changes.
+Deno.test("outcome-spec: a change is new, or an update naming its extension", () => {
+  for (
+    const change of [
+      { kind: "new" },
+      { kind: "update", extension: "@puddleworks/stock-count" },
+    ]
+  ) {
+    const spec = structuredClone(EXAMPLE);
+    spec.specification.change = change;
+    const result = parseOutcomeSpec(spec);
+    assertEquals(result.ok, true, JSON.stringify(change));
+    if (result.ok) {
+      assertEquals<unknown>(result.spec.specification.change, change);
+    }
+  }
+  for (
+    const change of [
+      { kind: "update" },
+      { kind: "update", extension: "stock-count" },
+      { kind: "update", extension: "@puddleworks/Stock count" },
+      { kind: "rewrite" },
+      "update",
+    ]
+  ) {
+    const spec = structuredClone(EXAMPLE);
+    spec.specification.change = change;
+    const problems = problemsOf(spec);
+    assertEquals(problems.length, 1, JSON.stringify(change));
+    assertStringIncludes(problems[0], "specification.change");
+  }
+});
+
 Deno.test("outcome-spec: the contract doc says which fields are optional", async () => {
   const doc = (await Deno.readTextFile(
     new URL("../../docs/contracts/outcome-spec.md", import.meta.url),
@@ -170,6 +204,7 @@ Deno.test("outcome-spec: the contract doc says which fields are optional", async
   assertStringIncludes(doc, "`request.requestedPhrase`");
   assertStringIncludes(doc, "`specification.recipe`");
   assertStringIncludes(doc, "`specification.kind`");
+  assertStringIncludes(doc, "`specification.change`");
   for (const field of Object.keys(DEFINE)) {
     assertStringIncludes(doc, `\`specification.${field}\``);
   }

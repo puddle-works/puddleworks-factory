@@ -243,6 +243,30 @@ Fill in the blanks the run lists (see
 [outcome-spec.md](https://github.com/puddle-works/puddleworks-factory/blob/main/docs/contracts/outcome-spec.md)),
 then build from that file.
 
+#### New extension or update
+
+An outcome spec can say whether the request is for a new extension or an update
+to one that is already published, in `specification.change`. The tool the spec
+came from records it when the request is agreed. Factory uses it to decide who
+builds the request:
+
+- **No `change`** (every spec agreed before the field): Factory works as it
+  always has, and you or the skill's reuse check decide.
+- **`new`**: the main Factory, this one, builds a new app.
+- **`update` to an extension**: the update belongs to that extension's own
+  factory. No extension has one yet, so the main Factory builds the update in
+  the extension's own repo, the way it changes any app that is already built
+  (see
+  [Change an app that is already built](#change-an-app-that-is-already-built)).
+  It doesn't refuse the build. It tells you the extension has no factory of its
+  own yet and needs one: in prefill's warnings and its record's `route`, at the
+  top of the change plan, and in the skill's final report.
+
+If the spec says one thing and you know another, such as an update to a
+different extension, the skill and the change plan ask you which it is before
+anything is planned
+([ADR 0036](https://github.com/puddle-works/puddleworks-factory/blob/main/docs/adr/0036-the-spec-says-which-factory-builds-it.md)).
+
 ### From an app spec
 
 Build from a spec on disk, at an https URL, or inline. `targetDir` is a checkout

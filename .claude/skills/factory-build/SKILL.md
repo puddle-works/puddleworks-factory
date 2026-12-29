@@ -209,6 +209,26 @@ find APP/spec -name 'outcome-spec.v*.json' -exec jq -r .request.id {} + | sort -
   `extend`, then follow **Changing an app for another request** below instead
   of steps 3 to 5.
 
+The spec may say which it is, in `specification.change`
+(`docs/contracts/outcome-spec.md`, **Which factory builds it**):
+
+```bash
+jq -r '.specification.change // {kind: "unknown"} | .kind + " " + (.extension // "")' SPEC_FILE
+```
+
+- `unknown`: the spec doesn't say. Carry on as above, as before the field.
+- `new`: a new extension, built here by the main Factory.
+- `update EXT`: a change to the published extension `EXT`. It belongs to
+  `EXT`'s own factory, and no extension has one yet, so build it here, in
+  `EXT`'s own repo, as above: `APP` is that repo's checkout and `NAME` is
+  `EXT`'s name after the `/`. Don't refuse it. Tell the user now that `EXT` has
+  no factory of its own yet, so the main Factory builds this update, and that
+  `EXT` needs a factory of its own; step 13 says it again.
+
+When what the spec says and what the user says differ (an update to another
+extension, or `new` for a request they say changes this app), ask the user
+which it is before step 2, rather than choose.
+
 Below:
 
 - `SP` is this run's scratch folder: `$HOME/.factory-build/ID`, where `ID` is
@@ -412,7 +432,8 @@ the home method with the fewest failed checks, then the first listed, is
 anyone else's, still wins, since it builds no code. When you know the request
 changes one of our own extensions that is already built but no method of it
 was a candidate, add `--input extend=$COLLECTIVE/NAME`, with `NAME` that app's
-name. With home candidates, `extend` must name one of them. An extension outside
+name. For a spec whose `specification.change` is `update EXT` (see Input), add
+`--input extend=EXT`: the spec says which extension it changes. With home candidates, `extend` must name one of them. An extension outside
 our collectives (`$COLLECTIVE` and any the model's `ourCollectives` lists) is
 refused. Show the user the verdict,
 its reason, the recipe each phrase matched and each candidate with the checks it
@@ -468,7 +489,9 @@ swamp data query "behavior(\"puddleworks-factory\") && name == \"prefill-$(jq -r
 
 If `warnings` lists open questions, show them and ask whether to go on; they are
 better answered by whoever agreed the spec first. A warning that an app's
-recipe was left out needs nothing: an app spec (`kind: app`) has no recipe. Then read the whole outcome
+recipe was left out needs nothing: an app spec (`kind: app`) has no recipe. A
+warning that the spec updates an extension means build no new app from this
+starter: go back to Input's `update EXT` and change `EXT` in its own repo. Then read the whole outcome
 spec (problem, desired outcome, scope, constraints, assumptions, acceptance
 criteria) and **propose** a value for each `toDecide` field, in one message:
 
@@ -1825,7 +1848,10 @@ jq -r '.specification.kind // "recipe"' OUTCOME
 Tell the user: the package and version, its visibility and why (for private,
 that a copy already pulled keeps working after someone leaves the collective), the PR (which
 they merge), the build result file and whether Capture took it, how long the
-run took, and anything skipped (the real run, a check). The build result's
+run took, and anything skipped (the real run, a check). For a spec whose
+`specification.change` is `update EXT`, say that `EXT` has no factory of its
+own yet, so the main Factory built this update in `EXT`'s own repo, and that
+`EXT` needs a factory of its own. The build result's
 `examples` come from the last readiness check, and each passed one's `detail`
 says whether the app ran: say if a recipe's answers were not tried for real,
 and if `Recipe: none`, say why. For a request in Capture, say what the outcome
@@ -2421,6 +2447,12 @@ app does today, from its code and README, and show it to the user as step 3
 does. On their yes, set `recordedBy` and `recordedAt` to theirs, delete the
 `starter` line, commit it on the branch, and run extend again with
 `adopt=true`. Steps 6 to 13 then run as for any later request.
+
+When the spec has a `specification.change`, the change plan opens with
+`## Which factory builds it`. For an update to this app, it says the app has no
+factory of its own yet, so the main Factory builds the update here, and that it
+needs one. For an update to another extension, or a spec that says `new`, it
+says to agree with the user which it is: do that before planning.
 
 Commit what it wrote untouched, so the diff shows it:
 

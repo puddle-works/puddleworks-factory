@@ -42,9 +42,51 @@ export interface StarterSpec {
   source: SpecSource;
 }
 
+/**
+ * Which factory builds a request, from the outcome spec's
+ * `specification.change`. A `new` extension, and a spec that doesn't say,
+ * go to the main Factory, as before the field. An `update` goes to the
+ * extension's own factory, and no extension has one yet, so the main Factory
+ * builds it in the extension's own repo and records that it needs one.
+ */
+export interface Route {
+  /** What the spec says: `new`, `update`, or `unknown` when it has no change. */
+  change: "new" | "update" | "unknown";
+  /** The extension an update changes, `@<scope>/<name>`; null otherwise. */
+  extension: string | null;
+  /** The extension being updated has no factory of its own yet. */
+  needsOwnFactory: boolean;
+}
+
+/** The route an outcome spec's `specification.change` gives. Pure. */
+export function routeOf(outcome: OutcomeSpec): Route {
+  const change = outcome.specification.change;
+  if (change?.kind !== "update") {
+    return {
+      change: change?.kind ?? "unknown",
+      extension: null,
+      needsOwnFactory: false,
+    };
+  }
+  return {
+    change: "update",
+    extension: change.extension,
+    needsOwnFactory: true,
+  };
+}
+
+/** What to say about an update to an extension with no factory of its own. */
+export function noFactoryYet(extension: string): string {
+  return `${extension} has no factory of its own yet, so the main Factory ` +
+    `builds this update in ${extension}'s own repo, and ${extension} needs a ` +
+    "factory of its own.";
+}
+
 /** What prefilling gave, and what is left. */
 export interface Prefill {
   spec: StarterSpec;
+  /** Which factory builds it. */
+  route: Route;
   /** One line per field the builder must check or fill in, `<field>: <why>`. */
   toDecide: string[];
   /** Things in the outcome spec to sort out before building. */
@@ -119,6 +161,15 @@ export function prefillAppSpec(outcome: OutcomeSpec): Prefill {
       "The outcome spec is for an app (kind: app), so its recipe was left out: Capture releases an app on its outcome owner's acceptance test, not on a recipe.",
     );
   }
+  const route = routeOf(outcome);
+  if (route.extension) {
+    warnings.push(
+      `The outcome spec updates ${route.extension} (specification.change), ` +
+        `so build no new app from this starter: change ${route.extension} ` +
+        "for this request instead (the factory-build skill's Changing an app " +
+        `for another request). ${noFactoryYet(route.extension)}`,
+    );
+  }
   if (s.acceptanceCriteria.length === 0) {
     warnings.push(
       "The outcome spec has no acceptance criteria, so nothing says when the build is done.",
@@ -148,6 +199,7 @@ export function prefillAppSpec(outcome: OutcomeSpec): Prefill {
         specHash: agreement.specHash,
       },
     },
+    route,
     toDecide,
     warnings,
   };
