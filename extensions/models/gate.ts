@@ -154,11 +154,17 @@ const recordOf = (app: string) => `gate-${app}`;
 /** The behavior type: whether a build is ready at one commit. */
 export const model = {
   type: "@puddleworks/puddleworks-factory/gate",
-  version: "2026.12.26.4",
+  version: "2026.12.29.1",
   upgrades: [
     {
       toVersion: "2026.12.26.4",
       description: "The first version of this behavior. Nothing to migrate.",
+      upgradeAttributes: (old: Record<string, unknown>) => old,
+    },
+    {
+      toVersion: "2026.12.29.1",
+      description:
+        "No change to this behavior; the version moves with the package. No data migration required.",
       upgradeAttributes: (old: Record<string, unknown>) => old,
     },
   ],

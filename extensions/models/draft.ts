@@ -4280,7 +4280,7 @@ async function checkPush(args: PushCheckArgs, context: MethodContext) {
  */
 export const model = {
   type: "@puddleworks/puddleworks-factory/draft",
-  version: "2026.12.26.4",
+  version: "2026.12.29.1",
   upgrades: [
     {
       toVersion: "2026.10.16.2",
@@ -4923,6 +4923,16 @@ export const model = {
       toVersion: "2026.12.26.4",
       description:
         "No change to this behavior; the version moves with the package, which adds the gate behavior. No data migration required.",
+      upgradeAttributes: (old: Record<string, unknown>) => old,
+    },
+    {
+      toVersion: "2026.12.29.1",
+      description:
+        "Records which factory builds each request: prefill reads specification.change, " +
+        "an update to an extension named in ownFactories is handed to that extension's own " +
+        "factory before adoption writes a starter, and any other update is built here and " +
+        "recorded as needing a factory of its own; revise records the route too. " +
+        "Existing records are valid as they are: no data migration required.",
       upgradeAttributes: (old: Record<string, unknown>) => old,
     },
   ],
