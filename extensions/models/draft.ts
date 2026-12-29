@@ -6098,6 +6098,13 @@ export const model = {
           name: args.name,
           source: sourceLabel(args.outcomeSpec),
         });
+        // An update another factory builds is handed there before anything
+        // is read from the checkout or written, adoption's starter included.
+        const { spec: now, raw: agreed } = await loadOutcomeSpec(
+          args.outcomeSpec,
+          io,
+        );
+        handOff(now, context.globalArgs.ownFactories);
         const { draft: data, adopted } = await recordOrAdopted(
           context,
           args,
@@ -6109,11 +6116,6 @@ export const model = {
           "",
         );
         await checkDraftTarget(root, draft.data);
-        const { spec: now, raw: agreed } = await loadOutcomeSpec(
-          args.outcomeSpec,
-          io,
-        );
-        handOff(now, context.globalArgs.ownFactories);
         const id = now.request.id;
         if (args.needsOutOfScope.length) {
           throw new Error(

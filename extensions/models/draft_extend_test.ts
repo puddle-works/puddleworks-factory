@@ -1511,6 +1511,35 @@ Deno.test("extend: an app with no draft record here is adopted only on adopt=tru
   }, false);
 });
 
+// Y1588 review F1: a listed update is handed off before adoption, which
+// would write a starter app spec into a checkout without one.
+Deno.test("extend: adopting for an update another factory builds writes no starter", async () => {
+  await withApp("folders", async (dir) => {
+    const ctx = makeContext(); // another swamp repo: nothing recorded
+    await Deno.remove(`${dir}/spec/app-spec.json`);
+    const before = await snapshot(dir);
+    const pkg = `@puddleworks/${NAME}`;
+    const at = `https://ampcode.com/@puddleworks/${NAME}`;
+    const b = await requestB((s) => {
+      s.specification.change = { kind: "update", extension: pkg };
+    });
+    await assertRejects(
+      () =>
+        run({
+          ...ctx,
+          globalArgs: {
+            ...ctx.globalArgs,
+            ownFactories: [{ extension: pkg, at }],
+          },
+        } as Ctx, { outcomeSpec: b, adopt: true, targetDir: dir }),
+      Error,
+      `${pkg} has its own factory, at ${at}`,
+    );
+    assertEquals(ctx.store.size, 0);
+    assertEquals(await snapshot(dir), before);
+  }, false);
+});
+
 Deno.test("extend: adoption refuses a checkout whose manifest or app spec is another app's, and writes nothing", async () => {
   await withApp("folders", async (dir) => {
     const ctx = makeContext();

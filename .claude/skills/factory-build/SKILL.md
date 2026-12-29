@@ -223,9 +223,11 @@ jq -r '.specification.change // {kind: "unknown"} | .kind + " " + (.extension //
   that have one, with where each lives:
 
   ```bash
-  swamp model get puddleworks-factory --json | jq -r --arg e "EXT" \
-    '[.globalArguments.ownFactories // [] | .[] | select(.extension == $e) | .at][0] // "none"'
+  swamp model get puddleworks-factory --json 2>/dev/null | jq -rn --arg e "EXT" \
+    '[inputs | .globalArguments.ownFactories // [] | .[] | select(.extension == $e) | .at][0] // "none"'
   ```
+
+  Before step 1 has made the model there is none, and it prints `none`.
 
   A URL means `EXT` has its own factory there: build nothing here. Tell the
   user the update goes to `EXT`'s factory at that URL, and stop this run;
@@ -1865,8 +1867,8 @@ Tell the user: the package and version, its visibility and why (for private,
 that a copy already pulled keeps working after someone leaves the collective), the PR (which
 they merge), the build result file and whether Capture took it, how long the
 run took, and anything skipped (the real run, a check). For a spec whose
-`specification.change` is `update EXT`, say that `EXT` has no factory of its
-own yet, so the main Factory built this update in `EXT`'s own repo, and that
+`specification.change` is `update EXT`, when `ownFactories` doesn't list `EXT`
+(a listed one stopped at Input), say that `EXT` has no factory of its own yet, so the main Factory built this update in `EXT`'s own repo, and that
 `EXT` needs a factory of its own. The build result's
 `examples` come from the last readiness check, and each passed one's `detail`
 says whether the app ran: say if a recipe's answers were not tried for real,

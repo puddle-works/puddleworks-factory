@@ -131,8 +131,9 @@ request** (or **Revising an app that is already built**, for a request the app
 already has). The build is not refused. Factory says clearly that the extension
 has no factory of its own yet and records that it needs one:
 
-- `prefill` records a `route` (`change`, `extension`, `needsOwnFactory`) in its
-  `prefill` resource, and warns that the starter is not for a new app.
+- `prefill` records a `route` (`change`, `extension`, `factory`,
+  `needsOwnFactory`) in its `prefill` resource, and warns that the starter is
+  not for a new app.
 - `extend`'s change plan, the build plan for an update, opens with **Which
   factory builds it**: the extension has no factory of its own yet and needs
   one. When the spec names another extension than the one being changed, or says

@@ -53,8 +53,9 @@ it already has (`extend`, or `revise` for a request the app already has). It
 says clearly that the extension has no factory of its own yet and records that
 it needs one:
 
-- `prefill` records a `route` (`change`, `extension`, `needsOwnFactory`) in its
-  `prefill` resource and warns that the starter is not for a new app.
+- `prefill` records a `route` (`change`, `extension`, `factory`,
+  `needsOwnFactory`) in its `prefill` resource and warns that the starter is not
+  for a new app.
 - `extend` and `revise` record the same `route` on the request's entry in the
   app's `requests` resource, so the update path has the record too, though it
   never runs `prefill`.
