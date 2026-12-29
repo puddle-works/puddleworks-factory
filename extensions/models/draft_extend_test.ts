@@ -461,8 +461,39 @@ Deno.test("extend: an update says the app has no factory of its own, in the plan
     assertEquals(entry.route, {
       change: "update",
       extension: pkg,
+      factory: null,
       needsOwnFactory: true,
     });
+  });
+});
+
+// Y1588 a: an update to an extension that has its own factory is handed
+// there: extend names the place and builds nothing.
+Deno.test("extend: an update to an extension with its own factory names it and writes nothing", async () => {
+  await withApp("flat", async (dir, ctx) => {
+    const pkg = `@puddleworks/${NAME}`;
+    const at = `https://ampcode.com/@puddleworks/${NAME}`;
+    const before = await snapshot(dir);
+    const spec = await requestB((b) => {
+      b.specification.change = { kind: "update", extension: pkg };
+    });
+    const listed = {
+      ...ctx,
+      globalArgs: {
+        ...ctx.globalArgs,
+        ownFactories: [{ extension: pkg, at }],
+      },
+    };
+    await assertRejects(
+      () => run(listed as Ctx, { outcomeSpec: spec }),
+      Error,
+      `${pkg} has its own factory, at ${at}`,
+    );
+    assertEquals(await snapshot(dir), before);
+    assertEquals(ctx.store.has(`requests-${NAME}`), false);
+    // Not listed, the same update is built here, as before.
+    await run(ctx, { outcomeSpec: spec });
+    assertEquals(ctx.store.has(`requests-${NAME}`), true);
   });
 });
 

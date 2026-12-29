@@ -253,14 +253,30 @@ builds the request:
 - **No `change`** (every spec agreed before the field): Factory works as it
   always has, and you or the skill's reuse check decide.
 - **`new`**: the main Factory, this one, builds a new app.
-- **`update` to an extension**: the update belongs to that extension's own
-  factory. No extension has one yet, so the main Factory builds the update in
-  the extension's own repo, the way it changes any app that is already built
-  (see
+- **`update` to an extension with a factory of its own**: that factory builds
+  it. You list these extensions yourself, in the draft model's `ownFactories`
+  setting (below). Factory builds nothing for them: prefill tells you where the
+  update goes, and `extend` and `revise` stop and name the place.
+- **`update` to any other extension**: the main Factory builds the update in the
+  extension's own repo, the way it changes any app that is already built (see
   [Change an app that is already built](#change-an-app-that-is-already-built)).
   It doesn't refuse the build. It tells you the extension has no factory of its
   own yet and needs one: in prefill's warnings and its record's `route`, at the
   top of the change plan, and in the skill's final report.
+
+`ownFactories` starts empty, so until you add an extension, every update is
+built by the main Factory. To add one, run
+`swamp model edit puddleworks-factory` and add an entry under `globalArguments`,
+with the extension and the https address of the repo or Amp project where its
+factory lives:
+
+```yaml
+ownFactories:
+  - extension: "@your-collective/stock-count"
+    at: "https://github.com/your-org/stock-count"
+```
+
+Each extension may be listed once.
 
 If the spec says one thing and you know another, such as an update to a
 different extension, the skill and the change plan ask you which it is before

@@ -839,6 +839,42 @@ const requestsRecord = (ctx: ReturnType<typeof makeContext>) =>
     }>;
   };
 
+// Y1588 a: a new version of an update to an extension with its own factory
+// is handed there too: revise names the place and changes nothing.
+Deno.test("revise: an update to an extension with its own factory names it and changes nothing", async () => {
+  await withApp(async (dir, ctx) => {
+    await extend(ctx, await requestB(1));
+    const pkg = `@puddleworks/${NAME}`;
+    const at = `https://github.com/puddle-works/${NAME}`;
+    const v2 = JSON.parse(await requestB(2));
+    v2.specification.change = { kind: "update", extension: pkg };
+    v2.agreement.specHash = await outcomeSpecHash(v2);
+    const records = structuredClone([...ctx.store.entries()]);
+    const files = [...Deno.readDirSync(`${dir}/spec/requests/${B_ID}`)]
+      .map((e) => e.name).sort();
+    await assertRejects(
+      () =>
+        run({
+          ...ctx,
+          globalArgs: {
+            ...ctx.globalArgs,
+            ownFactories: [{ extension: pkg, at }],
+          },
+        } as ReturnType<typeof makeContext>, {
+          outcomeSpec: JSON.stringify(v2),
+        }),
+      Error,
+      `${pkg} has its own factory, at ${at}`,
+    );
+    assertEquals([...ctx.store.entries()], records);
+    assertEquals(
+      [...Deno.readDirSync(`${dir}/spec/requests/${B_ID}`)].map((e) => e.name)
+        .sort(),
+      files,
+    );
+  });
+});
+
 Deno.test("revise: a later request's new version goes to its own folder, entry and record, not the draft's", async () => {
   await withApp(async (dir, ctx) => {
     await extend(ctx, await requestB(1));
@@ -885,6 +921,7 @@ Deno.test("revise: a later request's new version goes to its own folder, entry a
     assertEquals((recorded.requests[0] as Record<string, unknown>).route, {
       change: "update",
       extension: `@puddleworks/${NAME}`,
+      factory: null,
       needsOwnFactory: true,
     });
     await assertRejects(

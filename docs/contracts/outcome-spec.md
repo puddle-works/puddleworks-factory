@@ -113,17 +113,23 @@ update to one that is already published, and Factory reads it to choose who
 builds it ([ADR 0036](../adr/0036-the-spec-says-which-factory-builds-it.md)).
 Capture writes it, and `agreement.specHash` covers it like any other field.
 
-| `specification.change`                       | Who builds it                                                                              |
-| -------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| missing                                      | The main Factory, as before the field: unknown, not new                                    |
-| `{"kind": "new"}`                            | The main Factory, as a new app                                                             |
-| `{"kind": "update", "extension": "@s/name"}` | That extension's own factory; with none yet, the main Factory, in the extension's own repo |
+| `specification.change`                       | Who builds it                                                                                                                   |
+| -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| missing                                      | The main Factory, as before the field: unknown, not new                                                                         |
+| `{"kind": "new"}`                            | The main Factory, as a new app                                                                                                  |
+| `{"kind": "update", "extension": "@s/name"}` | That extension's own factory, when the model's `ownFactories` lists it; otherwise the main Factory, in the extension's own repo |
 
-No extension has a factory of its own yet, so for now every update is built by
-the main Factory in the extension's own repo, through the skill's **Changing an
-app for another request** (or **Revising an app that is already built**, for a
-request the app already has). The build is not refused. Factory says clearly
-that the extension has no factory of its own yet and records that it needs one:
+The draft model's `ownFactories` setting lists the extensions that have a
+factory of their own, each with where it lives (`at`, a repo's or an Amp
+project's https URL). It starts empty. An update to a listed extension is handed
+there: `prefill` warns and records the place in its `route.factory`, and
+`extend` and `revise` stop with the place named and write nothing.
+
+An update to an extension that isn't listed is built by the main Factory in the
+extension's own repo, through the skill's **Changing an app for another
+request** (or **Revising an app that is already built**, for a request the app
+already has). The build is not refused. Factory says clearly that the extension
+has no factory of its own yet and records that it needs one:
 
 - `prefill` records a `route` (`change`, `extension`, `needsOwnFactory`) in its
   `prefill` resource, and warns that the starter is not for a new app.

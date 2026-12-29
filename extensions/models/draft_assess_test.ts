@@ -404,6 +404,37 @@ Deno.test("assess: ourCollectives defaults to none besides typeScope", () => {
   );
 });
 
+// Y1588 a: the extensions that have a factory of their own, and where each
+// lives. It starts empty, so every update is built here, as before.
+Deno.test("ownFactories defaults to none, and each names one extension and where its factory lives", () => {
+  const parse = (ownFactories: unknown) =>
+    model.globalArguments.safeParse({ typeScope: "@acme", ownFactories });
+  assertEquals(
+    model.globalArguments.parse({ typeScope: "@acme" }).ownFactories,
+    [],
+  );
+  for (
+    const at of [
+      "https://github.com/acme/stock",
+      "https://ampcode.com/@acme/stock",
+    ]
+  ) {
+    assertEquals(parse([{ extension: "@acme/stock", at }]).success, true, at);
+  }
+  for (
+    const bad of [
+      [{ extension: "stock", at: "https://github.com/acme/stock" }],
+      [{ extension: "@acme/stock" }],
+      [{ extension: "@acme/stock", at: "http://github.com/acme/stock" }],
+      [{ extension: "@acme/stock", at: "/srv/stock" }],
+      [
+        { extension: "@acme/stock", at: "https://github.com/acme/stock" },
+        { extension: "@acme/stock", at: "https://github.com/acme/other" },
+      ],
+    ]
+  ) assertEquals(parse(bad).success, false, JSON.stringify(bad));
+});
+
 // An instance made before ourCollectives gets none of the builder's
 // collectives: only its own typeScope is ours (USERKEY).
 Deno.test("assess: the upgrade gives an existing instance no other collectives", () => {

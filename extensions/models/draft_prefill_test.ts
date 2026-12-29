@@ -144,6 +144,7 @@ Deno.test("prefill: records an update's route, and that its extension needs a fa
     assertEquals(w.data.route, {
       change: "update",
       extension: "@puddleworks/stock-count",
+      factory: null,
       needsOwnFactory: true,
     });
     assertStringIncludes(
@@ -168,6 +169,33 @@ Deno.test("prefill: records an update's route, and that its extension needs a fa
       Error,
       "is not the specification agreed",
     );
+  });
+});
+
+// Y1588 a: the model's ownFactories setting says where an update goes.
+Deno.test("prefill: an update to a listed extension records where its factory lives", async () => {
+  await inTempDir(async (dir) => {
+    const outcome = JSON.parse(OUTCOME_TEXT);
+    outcome.specification.change = {
+      kind: "update",
+      extension: "@puddleworks/stock-count",
+    };
+    outcome.agreement.specHash = await outcomeSpecHash(outcome);
+    const at = "https://github.com/puddle-works/stock-count";
+    const ctx = makeContext();
+    await model.methods.prefill.execute(
+      args(`${dir}/app-spec.json`, { outcomeSpec: JSON.stringify(outcome) }),
+      {
+        ...ctx,
+        globalArgs: {
+          ...ctx.globalArgs,
+          ownFactories: [{ extension: "@puddleworks/stock-count", at }],
+        },
+      },
+    );
+    const route = ctx.writes[0].data.route as Record<string, unknown>;
+    assertEquals(route.factory, at);
+    assertEquals(route.needsOwnFactory, false);
   });
 });
 

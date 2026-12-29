@@ -219,11 +219,22 @@ jq -r '.specification.change // {kind: "unknown"} | .kind + " " + (.extension //
 - `unknown`: the spec doesn't say. Carry on as above, as before the field.
 - `new`: a new extension, built here by the main Factory.
 - `update EXT`: a change to the published extension `EXT`. It belongs to
-  `EXT`'s own factory, and no extension has one yet, so build it here, in
-  `EXT`'s own repo, as above: `APP` is that repo's checkout and `NAME` is
-  `EXT`'s name after the `/`. Don't refuse it. Tell the user now that `EXT` has
-  no factory of its own yet, so the main Factory builds this update, and that
-  `EXT` needs a factory of its own; step 13 says it again.
+  `EXT`'s own factory. The model's `ownFactories` setting lists the extensions
+  that have one, with where each lives:
+
+  ```bash
+  swamp model get puddleworks-factory --json | jq -r --arg e "EXT" \
+    '[.globalArguments.ownFactories // [] | .[] | select(.extension == $e) | .at][0] // "none"'
+  ```
+
+  A URL means `EXT` has its own factory there: build nothing here. Tell the
+  user the update goes to `EXT`'s factory at that URL, and stop this run;
+  extend and revise refuse it too, naming the place. `none` means `EXT` has no
+  factory of its own yet, so build it here, in `EXT`'s own repo, as above:
+  `APP` is that repo's checkout and `NAME` is `EXT`'s name after the `/`. Don't
+  refuse it. Tell the user now that `EXT` has no factory of its own yet, so the
+  main Factory builds this update, and that `EXT` needs a factory of its own;
+  step 13 says it again.
 
 When what the spec says and what the user says differ (an update to another
 extension, or `new` for a request they say changes this app), ask the user

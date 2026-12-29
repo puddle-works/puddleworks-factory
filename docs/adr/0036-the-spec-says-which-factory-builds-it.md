@@ -5,8 +5,9 @@
 Accepted (2026-12-29), as the owner's answer BUILD-TARGET a: Capture adds an
 optional field to the agreed spec, and Factory reads it to route the build. The
 owner added that an existing extension may not have a factory yet. Capture adds
-the field in its own repository; this records Factory's side. It is not released
-yet.
+the field in its own repository; this records Factory's side. How Factory knows
+which extensions have a factory of their own follows the owner's answer Y1588 a,
+the same day. It is not released yet.
 
 ## Context
 
@@ -17,8 +18,10 @@ only by habit: a title prefix, a description naming the extension, and the
 extension listed in `recipe.candidateExtensions`. That field also lists
 dependencies a build reuses, and Factory drops it when it reads the spec.
 
-No extension has a factory of its own yet, and nothing yet says what one is or
-how Factory would find it.
+No extension has a factory of its own yet. At first nothing said how Factory
+would know that one has, so every update was treated as having none. Y1588 asked
+how Factory should know: a list Factory keeps (a), a marker in the extension's
+repo (b), a field Capture records (c), or no change (d). The owner chose (a).
 
 ## Decision
 
@@ -33,6 +36,16 @@ specification.
 
 **A new extension, and a spec that doesn't say, go to the main Factory.** An
 update goes to the extension's own factory.
+
+**Factory keeps the list of extensions with a factory of their own (Y1588 a).**
+The draft model's `ownFactories` setting, like `ourCollectives`, lists each such
+extension once with `at`, where its factory lives: a repo's or an Amp project's
+https URL. It starts empty, and the spec doesn't change. An update to a listed
+extension is handed to its factory, and Factory names the place instead of
+building: `prefill` warns and records it as `route.factory`, `extend` and
+`revise` stop before writing anything with a message naming it, and the skill
+reads the setting before step 2 and stops the run there. A `new` spec, or one
+without the field, is never handed elsewhere.
 
 **An update to an extension with no factory of its own is built, not refused.**
 The main Factory builds it in the extension's own repo, through the change path
@@ -54,8 +67,8 @@ it needs one:
   changes, rather than stop. Its final report says the extension needs a factory
   of its own.
 
-Since no extension has a factory of its own yet, Factory treats every update
-this way. It doesn't guess how to find one.
+An extension `ownFactories` doesn't list counts as having none. Factory doesn't
+look anywhere else for one.
 
 **A spec that disagrees with the build is a question for the user.** When
 `extend` changes one app but the spec names another extension, or says `new`,
@@ -66,12 +79,14 @@ choose.
 
 - Capture's agreed spec, not habit, says whether a build is new or an update,
   and the requester agrees it with the rest of the spec.
-- Every update today is built by the main Factory and reported as needing a
-  factory of its own. That list is what the per-extension factories are built
-  from.
-- When the first extension has a factory of its own, Factory needs a way to know
-  it has one, and to send the update there. That is a later decision, and this
-  ADR changes then.
+- Every update to an unlisted extension is built by the main Factory and
+  reported as needing a factory of its own. Those reports say which factories to
+  build next.
+- When an extension gets a factory of its own, the builder adds it to
+  `ownFactories`, and from then on its updates are handed there. Factory doesn't
+  check that the place is a working factory; it names it.
+- The list belongs to each Factory instance, so two instances can disagree. An
+  instance without the setting has none listed, as before it existed.
 - `assess` doesn't read the field itself. The skill passes it as `extend`, so an
   exact fit elsewhere still wins and the user still decides on the verdict.
 - `revise`'s change plan has no **Which factory builds it** section. A revision

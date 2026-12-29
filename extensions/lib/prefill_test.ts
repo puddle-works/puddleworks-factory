@@ -202,6 +202,7 @@ Deno.test("prefill: a spec with no change, or a new one, goes to the main Factor
   assertEquals(unknown.route, {
     change: "unknown",
     extension: null,
+    factory: null,
     needsOwnFactory: false,
   });
   const outcome = structuredClone(OUTCOME);
@@ -210,6 +211,7 @@ Deno.test("prefill: a spec with no change, or a new one, goes to the main Factor
   assertEquals(fresh.route, {
     change: "new",
     extension: null,
+    factory: null,
     needsOwnFactory: false,
   });
   assertEquals(fresh.warnings, []);
@@ -226,6 +228,7 @@ Deno.test("prefill: an update says the extension has no factory yet and is chang
   assertEquals(route, {
     change: "update",
     extension: "@puddleworks/stock-count",
+    factory: null,
     needsOwnFactory: true,
   });
   assertEquals(warnings.length, 1);
@@ -241,6 +244,44 @@ Deno.test("prefill: an update says the extension has no factory yet and is chang
   ) assertStringIncludes(warnings[0], want);
   // The build isn't refused: the starter is written as before.
   assertEquals(spec, prefillAppSpec(OUTCOME).spec);
+});
+
+// Y1588 a: an update to an extension with a factory of its own is handed
+// there; the route names where, and nothing says it needs one.
+Deno.test("prefill: an update to an extension with its own factory names where that factory lives", () => {
+  const outcome = structuredClone(OUTCOME);
+  outcome.specification.change = {
+    kind: "update",
+    extension: "@puddleworks/stock-count",
+  };
+  const at = "https://ampcode.com/@puddleworks/stock-count";
+  const listed = prefillAppSpec(outcome, [
+    { extension: "@puddleworks/other", at: "https://github.com/x/other" },
+    { extension: "@puddleworks/stock-count", at },
+  ]);
+  assertEquals(listed.route, {
+    change: "update",
+    extension: "@puddleworks/stock-count",
+    factory: at,
+    needsOwnFactory: false,
+  });
+  assertEquals(listed.warnings.length, 1);
+  assertStringIncludes(listed.warnings[0], `has its own factory, at ${at}`);
+  assertStringIncludes(listed.warnings[0], "not the main Factory");
+  assertEquals(listed.warnings[0].includes("no factory of its own"), false);
+  // Another extension listed changes nothing for this one.
+  const unlisted = prefillAppSpec(outcome, [
+    { extension: "@puddleworks/other", at: "https://github.com/x/other" },
+  ]);
+  assertEquals(unlisted.route.factory, null);
+  assertEquals(unlisted.route.needsOwnFactory, true);
+  // A new extension is never handed elsewhere.
+  outcome.specification.change = { kind: "new" };
+  assertEquals(
+    prefillAppSpec(outcome, [{ extension: "@puddleworks/stock-count", at }])
+      .route.factory,
+    null,
+  );
 });
 
 Deno.test("slug: titles become slugs the app spec accepts", () => {

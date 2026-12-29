@@ -61,7 +61,13 @@ import {
   sourceLabel,
   type SpecIo,
 } from "../lib/spec_source.ts";
-import { prefillAppSpec, routeOf, slugFrom } from "../lib/prefill.ts";
+import {
+  type OwnFactory,
+  ownFactoryAt,
+  prefillAppSpec,
+  routeOf,
+  slugFrom,
+} from "../lib/prefill.ts";
 import {
   assess,
   CandidateSchema,
@@ -1539,6 +1545,25 @@ const GlobalArgsSchema = z.object({
         'a recipe in their repo or extend them, e.g. ["@your-other-collective"]. ' +
         "typeScope always is. Defaults to none: typeScope alone.",
     ),
+  /**
+   * The extensions that have a factory of their own, and where each lives
+   * (ADR 0036, Y1588 a). An update to one is handed there.
+   */
+  ownFactories: z.array(z.object({
+    extension: z.string().regex(/^@[a-z0-9-]+(\/[a-z0-9-]+)+$/),
+    at: z.url({ protocol: /^https$/ }),
+  })).refine(
+    (list) => new Set(list.map((f) => f.extension)).size === list.length,
+    "each extension is listed once",
+  ).default([]).describe(
+    "The extensions that have a factory of their own, each with where that " +
+      "factory lives, a repo's or an Amp project's https URL, e.g. " +
+      '[{"extension": "@your-collective/stock", "at": ' +
+      '"https://github.com/your-org/stock"}]. An update to a listed ' +
+      "extension is handed to its factory: prefill says where, and extend " +
+      "and revise name it and build nothing. Defaults to none: every update " +
+      "is built by the main Factory.",
+  ),
 });
 
 const PrefillArgsSchema = z.object({
@@ -2443,7 +2468,11 @@ export const io: SpecIo = {
 };
 
 interface MethodContext {
-  globalArgs: { typeScope: string; ourCollectives?: string[] };
+  globalArgs: {
+    typeScope: string;
+    ourCollectives?: string[];
+    ownFactories?: OwnFactory[];
+  };
   logger: {
     debug: (msg: string, props?: Record<string, unknown>) => void;
     info: (msg: string, props?: Record<string, unknown>) => void;
@@ -3723,6 +3752,19 @@ function listedWith(
   return list.some((r) => r?.id === id)
     ? list.map((r) => r?.id === id ? entry : r)
     : [...list, entry];
+}
+
+/**
+ * Stop before anything is written when the spec updates an extension that
+ * has a factory of its own: that factory builds it (ADR 0036, Y1588 a).
+ */
+function handOff(outcome: OutcomeSpec, factories: OwnFactory[] = []): void {
+  const { factory, extension } = routeOf(outcome, factories);
+  if (factory) {
+    throw new Error(
+      `${ownFactoryAt(extension!, factory)} Nothing was written.`,
+    );
+  }
 }
 
 /** A requests record's list with one request recorded: in its place, or last. */
@@ -5138,7 +5180,10 @@ export const model = {
               "Pass overwrite=true to replace it.",
           );
         }
-        const { spec, route, toDecide, warnings } = prefillAppSpec(outcome);
+        const { spec, route, toDecide, warnings } = prefillAppSpec(
+          outcome,
+          context.globalArgs.ownFactories,
+        );
         // swamp keeps the name latest, so a draft could never be recorded
         // under it; refuse before the starter spec is written.
         if (spec.name === SWAMP_RESERVED_NAME) {
@@ -5756,6 +5801,7 @@ export const model = {
           args.outcomeSpec,
           io,
         );
+        handOff(now, context.globalArgs.ownFactories);
         const id = now.request.id;
         const entry = recorded?.requests.find((r) => r.id === id) ?? null;
         const root = (known ?? entry?.targetDir ?? draft.data.targetDir)
@@ -5955,7 +6001,7 @@ export const model = {
                 ),
                 targetDir: root,
                 recordedAt,
-                route: routeOf(now),
+                route: routeOf(now, context.globalArgs.ownFactories),
                 ...(onRecord && entry?.published !== undefined
                   ? { published: entry.published }
                   : {}),
@@ -6067,6 +6113,7 @@ export const model = {
           args.outcomeSpec,
           io,
         );
+        handOff(now, context.globalArgs.ownFactories);
         const id = now.request.id;
         if (args.needsOutOfScope.length) {
           throw new Error(
@@ -6194,7 +6241,7 @@ export const model = {
               ),
               targetDir: root,
               recordedAt: new Date().toISOString(),
-              route: routeOf(now),
+              route: routeOf(now, context.globalArgs.ownFactories),
               // Started again where its folder is missing: what was
               // published at this version and hash still is.
               ...(met && entry?.published !== undefined

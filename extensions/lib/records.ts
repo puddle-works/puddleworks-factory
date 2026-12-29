@@ -101,6 +101,11 @@ export const ReuseSchema = z.object({
 export const RouteSchema = z.object({
   change: z.enum(["new", "update", "unknown"]),
   extension: z.string().nullable(),
+  /**
+   * Where the updated extension's own factory lives; null when it has none.
+   * Absent on records written before the ownFactories setting.
+   */
+  factory: z.string().nullable().optional(),
   /** The extension being updated has no factory of its own yet. */
   needsOwnFactory: z.boolean(),
 });
